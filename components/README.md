@@ -1,8 +1,8 @@
 # Components
 
-**Status: none implemented.** No component runtime exists yet. `cruntime` is a scaffold with no WASM dependency.
+The [FEC INDIV parser](../docs/components/fec-indiv.md) runs as a WASM component in `cruntime`. [Vact component releases](../docs/components/vact.md) are built and signed in the Vact repository and registered at runtime. They are not kept in this directory.
 
-This directory will hold capabilities implemented as **composable WASM components**. Components are the default way to implement a capability in Codiak. See invariants 04 and 05 and "Component Primacy and Service Justification" in [INVARIANTS.md](../INVARIANTS.md).
+This directory holds capabilities implemented as **composable WASM components**. Components are the default way to implement a capability in Codiak. See invariants 04 and 05 and "Component Primacy and Service Justification" in [INVARIANTS.md](../INVARIANTS.md).
 
 ## Intended model
 

@@ -1,7 +1,8 @@
 //! # codiak — application entry point and composition root
 //!
-//! **Status: scaffold only.** This binary currently does nothing and exits
-//! successfully. No application behavior is implemented.
+//! **Status: partial.** A local CLI for the FEC INDIV workflow and for
+//! operator-registered Vact components and Sact services. It also provides
+//! Wallace, MCP, artifact management, and run inspection.
 //!
 //! ## Purpose
 //!
@@ -28,4 +29,236 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
-fn main() {}
+use std::io::Write;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, Result, bail, ensure};
+use clap::{Parser, Subcommand};
+use cpm::{Actor, Coordinator, DEFAULT_LIMITS, HostConfig};
+use rmcp::ServiceExt;
+use rmcp::model::{CallToolRequestParams, ClientInfo, JsonObject};
+use serde_json::{Value, json};
+
+#[derive(Parser)]
+#[command(about = "Codiak's FEC INDIV workflow and registered tools")]
+struct Cli {
+    #[arg(long, default_value = ".codiak")]
+    state: PathBuf,
+    #[arg(long, default_value = "target/fec-indiv.component.wasm")]
+    component: PathBuf,
+    #[arg(long, default_value_t = 4096)]
+    max_download_mib: u64,
+    #[arg(long)]
+    allow_full_import: bool,
+    /// Registered calls that may load, compile, or execute at once. Further
+    /// calls wait as queued attempts.
+    #[arg(long, default_value_t = 4)]
+    execution_slots: usize,
+    /// Bound on cached compiled components, weighted by artifact size.
+    #[arg(long, default_value_t = 64)]
+    compiled_cache_mib: u64,
+    /// Largest component input, refused before it is read. Vact guests
+    /// buffer whole inputs.
+    #[arg(long, default_value_t = 1024)]
+    max_input_kib: u64,
+    #[command(subcommand)]
+    command: Command,
+}
+
+#[derive(Subcommand)]
+enum Command {
+    /// Hand an objective to Wallace. The chosen model must support tool calls.
+    Wallace {
+        #[arg(long)]
+        model: String,
+        objective: String,
+    },
+    /// Call one of the same MCP tools directly with JSON arguments.
+    Call {
+        tool: String,
+        #[arg(default_value = "{}")]
+        arguments: String,
+    },
+    /// Serve the same tools over stdio for another local MCP client.
+    Mcp,
+    /// Read a persisted run and its ordered tool attempts.
+    Inspect { run_id: i64 },
+    /// Verify a signed Vact release and approve it as a component tool.
+    Register {
+        /// Release JSON printed by `vactl publish`.
+        #[arg(long)]
+        release: PathBuf,
+        /// Directory holding the release objects by object key.
+        #[arg(long)]
+        objects: PathBuf,
+        /// Trusted signing keys: {"key-id": "<base64 Ed25519 public key>"}.
+        #[arg(long)]
+        keyring: PathBuf,
+    },
+    /// Approve a configured, independently running Sact service binding.
+    RegisterService {
+        #[arg(long)]
+        config: PathBuf,
+    },
+    /// List registered component releases.
+    Releases,
+    /// Add or read content-addressed artifacts.
+    Artifact {
+        #[command(subcommand)]
+        command: ArtifactCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum ArtifactCommand {
+    /// Copy a local file into Codiak and print its digest.
+    Add { path: PathBuf },
+    /// Write a recorded artifact to stdout after verifying its digest.
+    Get { digest: String },
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let cli = Cli::parse();
+    // Read-only commands never take the state directory's writer lock.
+    match &cli.command {
+        Command::Inspect { run_id } => return print_json(&cpm::inspect(&cli.state, *run_id)?),
+        Command::Releases => return print_json(&cpm::releases(&cli.state)?),
+        Command::Artifact {
+            command: ArtifactCommand::Get { digest },
+        } => {
+            let bytes = cpm::read_artifact(&cli.state, digest)?;
+            std::io::stdout().write_all(&bytes)?;
+            return Ok(());
+        }
+        _ => {}
+    }
+
+    ensure!(
+        (1..=16384).contains(&cli.max_download_mib),
+        "--max-download-mib must be between 1 and 16384"
+    );
+    ensure!(
+        (1..=1024).contains(&cli.execution_slots),
+        "--execution-slots must be between 1 and 1024"
+    );
+    ensure!(
+        (1..=65536).contains(&cli.max_input_kib),
+        "--max-input-kib must be between 1 and 65536"
+    );
+    let coordinator = Arc::new(Coordinator::open(
+        &cli.state,
+        cli.component,
+        cli.max_download_mib * 1024 * 1024,
+        HostConfig {
+            execution_slots: cli.execution_slots,
+            compiled_cache_bytes: cli.compiled_cache_mib.max(1) * 1024 * 1024,
+            max_input_bytes: cli.max_input_kib * 1024,
+            limits: DEFAULT_LIMITS,
+        },
+    )?);
+    // Operator commands act on CPM directly and do not create a run.
+    match &cli.command {
+        Command::Register {
+            release,
+            objects,
+            keyring,
+        } => return print_json(&coordinator.register_release(release, objects, keyring)?),
+        Command::RegisterService { config } => {
+            return print_json(&coordinator.register_service(config)?);
+        }
+        Command::Artifact {
+            command: ArtifactCommand::Add { path },
+        } => return print_json(&coordinator.add_artifact(path)?),
+        _ => {}
+    }
+    let (actor, objective) = match &cli.command {
+        Command::Wallace { objective, .. } => (Actor::Wallace, objective.as_str()),
+        Command::Call { tool, .. } => (Actor::Human, tool.as_str()),
+        Command::Mcp => (Actor::McpClient, "local MCP session"),
+        _ => unreachable!("handled above"),
+    };
+    let run = Arc::new(coordinator.begin(actor, objective, cli.allow_full_import)?);
+    eprintln!("Codiak run {}", run.id);
+    let server = cmcp::Server::new(Arc::clone(&coordinator), Arc::clone(&run));
+
+    let serving = matches!(cli.command, Command::Mcp);
+    let result = execute(server, cli.command).await;
+    if serving {
+        // Live runtime counters for the session; durable state is in SQLite.
+        eprintln!(
+            "Codiak run {} runtime: {}",
+            run.id,
+            serde_json::to_string(&coordinator.host_stats())?
+        );
+    }
+    match result {
+        Ok(output) => {
+            coordinator.finish(&run, true, &output.to_string())?;
+            if !output.is_null() {
+                print_json(&json!({"run_id": run.id, "output": output}))?;
+            }
+            Ok(())
+        }
+        Err(error) => {
+            coordinator.finish(&run, false, &format!("{error:#}"))?;
+            Err(error).with_context(|| format!("run {}", run.id))
+        }
+    }
+}
+
+async fn execute(server: cmcp::Server, command: Command) -> Result<Value> {
+    if matches!(command, Command::Mcp) {
+        server
+            .serve(rmcp::transport::stdio())
+            .await?
+            .waiting()
+            .await?;
+        return Ok(Value::Null);
+    }
+
+    let (server_io, client_io) = tokio::io::duplex(64 * 1024);
+    let (server, client) = tokio::try_join!(
+        async { Ok::<_, anyhow::Error>(server.serve(server_io).await?) },
+        async { Ok::<_, anyhow::Error>(ClientInfo::default().serve(client_io).await?) }
+    )?;
+    let result = match command {
+        Command::Wallace { model, objective } => {
+            wallace::pursue(client.peer().clone(), &model, &objective)
+                .await
+                .map(|answer| json!({"answer": answer}))
+        }
+        Command::Call { tool, arguments } => call(client.peer(), tool, &arguments).await,
+        _ => unreachable!("only model and tool commands use an in-process client"),
+    };
+    let _ = client.cancel().await;
+    let _ = server.cancel().await;
+    result
+}
+
+async fn call(client: &rmcp::service::ServerSink, tool: String, arguments: &str) -> Result<Value> {
+    let args: JsonObject =
+        serde_json::from_str(arguments).context("tool arguments must be a JSON object")?;
+    let output = client
+        .call_tool(CallToolRequestParams::new(tool).with_arguments(args))
+        .await?;
+    if output.is_error == Some(true) {
+        let text = output
+            .content
+            .iter()
+            .filter_map(|block| block.as_text())
+            .map(|text| text.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n");
+        bail!("{text}");
+    }
+    output
+        .structured_content
+        .context("MCP tool returned no structured result")
+}
+
+fn print_json(value: &Value) -> Result<()> {
+    println!("{}", serde_json::to_string_pretty(value)?);
+    Ok(())
+}

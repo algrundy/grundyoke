@@ -1,0 +1,275 @@
+//! Verification of signed Vact releases read from a local object directory.
+//!
+//! The wire format is Valle core's `ComponentRelease`, produced by `vactl`.
+//! The keyring and digest checks are ported from Valle's
+//! `vworker/src/adapters/cache/{keyring,aux}.rs`; the WIT and ABI checks match
+//! `vworker/src/adapters/wasmtime.rs`. Nothing here touches durable state:
+//! CPM decides whether a verified release is approved and records it.
+
+use std::collections::{BTreeSet, HashMap};
+use std::fs::File;
+use std::io::Read;
+use std::path::{Component as PathComponent, Path};
+
+use anyhow::{Context, Result, ensure};
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use sha2::{Digest as _, Sha256};
+use valle_core::components::{ComponentDescriptor, HostCapability};
+use valle_core::objects::{ContentDigest, DigestAlgorithm, ObjectRef, SignedObjectRef};
+use valle_core::releases::{
+    COMPONENT_DESCRIPTOR_PAYLOAD_KIND, COMPONENT_DESCRIPTOR_SCHEMA_VERSION, ComponentRelease,
+    descriptor_signature_payload,
+};
+
+/// Largest single release object (descriptor, WIT, or component) accepted.
+pub const MAX_RELEASE_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
+
+/// Host capabilities Codiak's local Vact host implements. A release that
+/// requires anything else (database clients, approved HTTP) is refused at
+/// registration rather than failing at invocation.
+pub const SUPPORTED_CAPABILITIES: [HostCapability; 5] = [
+    HostCapability::ReadInputObject,
+    HostCapability::WriteOutputObject,
+    HostCapability::EmitProgress,
+    HostCapability::StructuredLog,
+    HostCapability::MonotonicClock,
+];
+
+/// Trusted Ed25519 descriptor-signing keys, in Vworker's keyring JSON format:
+/// `{"key-id": "<base64 32-byte public key>"}`.
+pub struct Keyring {
+    keys: HashMap<String, (VerifyingKey, String)>,
+}
+
+impl Keyring {
+    pub fn from_json(value: &str) -> Result<Self> {
+        let encoded: HashMap<String, String> = serde_json::from_str(value)?;
+        ensure!(!encoded.is_empty(), "descriptor keyring is empty");
+        let mut keys = HashMap::with_capacity(encoded.len());
+        for (id, value) in encoded {
+            ensure!(
+                !id.is_empty()
+                    && id
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
+                "descriptor key id `{id}` is empty or contains an unsupported character"
+            );
+            let bytes = STANDARD
+                .decode(value.trim())
+                .with_context(|| format!("invalid descriptor key `{id}`"))?;
+            let bytes: [u8; 32] = bytes.try_into().map_err(|bytes: Vec<u8>| {
+                anyhow::anyhow!(
+                    "descriptor key `{id}` is {} bytes; Ed25519 keys are 32 bytes",
+                    bytes.len()
+                )
+            })?;
+            let key = VerifyingKey::from_bytes(&bytes)?;
+            keys.insert(id, (key, value.trim().to_owned()));
+        }
+        Ok(Self { keys })
+    }
+
+    /// Verifies the signature and returns the base64 public key that matched.
+    fn verify(&self, reference: &SignedObjectRef) -> Result<&str> {
+        reference.validate()?;
+        ensure!(
+            reference.payload_kind == COMPONENT_DESCRIPTOR_PAYLOAD_KIND,
+            "signed object is not a component descriptor"
+        );
+        ensure!(
+            reference.schema_version == COMPONENT_DESCRIPTOR_SCHEMA_VERSION,
+            "unsupported component descriptor schema version {}",
+            reference.schema_version
+        );
+        let (key, encoded) = self.keys.get(&reference.signing_key_id).with_context(|| {
+            format!(
+                "descriptor signing key `{}` is not in the operator keyring",
+                reference.signing_key_id
+            )
+        })?;
+        let signature = Signature::from_slice(&reference.signature)?;
+        key.verify(&descriptor_signature_payload(reference)?, &signature)
+            .context("descriptor signature does not verify")?;
+        Ok(encoded)
+    }
+}
+
+/// A release whose signature, descriptor, WIT, and component bytes have all
+/// been checked. The bytes are retained so CPM can store exactly what was
+/// verified.
+pub struct VerifiedRelease {
+    pub release: ComponentRelease,
+    pub signing_public_key: String,
+    pub descriptor_bytes: Vec<u8>,
+    pub wit_bytes: Vec<u8>,
+    pub component_bytes: Vec<u8>,
+}
+
+/// Verifies a `vactl` release against objects laid out by object key under
+/// `objects` (the same layout `vactl publish` writes to its bucket).
+pub fn verify_release(
+    release_json: &str,
+    objects: &Path,
+    keyring: &Keyring,
+) -> Result<VerifiedRelease> {
+    let release: ComponentRelease =
+        serde_json::from_str(release_json).context("parse Vact component release")?;
+    release.validate()?;
+    let signing_public_key = keyring.verify(&release.descriptor_ref)?.to_owned();
+
+    // The signature covers the descriptor object reference. The embedded
+    // descriptor is only trusted once it equals that exact signed object.
+    let descriptor_bytes = read_object(objects, &release.descriptor_ref.object, "descriptor")?;
+    let signed: ComponentDescriptor =
+        serde_json::from_slice(&descriptor_bytes).context("parse signed descriptor object")?;
+    ensure!(
+        signed == release.descriptor,
+        "release descriptor differs from the signed descriptor object"
+    );
+    let descriptor = &release.descriptor;
+    ensure!(
+        descriptor.abi.as_str() == vact_host_bindings::ABI,
+        "unsupported component ABI {}; Codiak hosts {}",
+        descriptor.abi.as_str(),
+        vact_host_bindings::ABI
+    );
+    let wit_bytes = read_object(objects, &descriptor.wit_contract, "WIT contract")?;
+    ensure!(
+        wit_bytes == vact_host_bindings::WIT.as_bytes(),
+        "published WIT contract does not match the {} host bindings",
+        vact_host_bindings::ABI
+    );
+    let component_bytes = read_object(objects, &descriptor.artifact, "component")?;
+    ensure!(
+        !descriptor.accepts.is_empty(),
+        "component accepts no input contract"
+    );
+    let supported = BTreeSet::from(SUPPORTED_CAPABILITIES);
+    let unsupported: Vec<_> = descriptor
+        .required_capabilities
+        .difference(&supported)
+        .collect();
+    ensure!(
+        unsupported.is_empty(),
+        "component requires host capabilities Codiak does not provide: {unsupported:?}"
+    );
+    Ok(VerifiedRelease {
+        release,
+        signing_public_key,
+        descriptor_bytes,
+        wit_bytes,
+        component_bytes,
+    })
+}
+
+fn read_object(root: &Path, object: &ObjectRef, label: &str) -> Result<Vec<u8>> {
+    ensure!(
+        object.size_bytes() <= MAX_RELEASE_OBJECT_BYTES,
+        "{label} exceeds the {MAX_RELEASE_OBJECT_BYTES}-byte release object limit"
+    );
+    let key = Path::new(object.object_key());
+    ensure!(
+        key.components()
+            .all(|part| matches!(part, PathComponent::Normal(_))),
+        "{label} object key is not a relative path"
+    );
+    let path = root.join(key);
+    let bytes = read_capped(&path, object.size_bytes())
+        .with_context(|| format!("read {label} at {}", path.display()))?;
+    verify_bytes(&bytes, object.digest(), object.size_bytes())
+        .with_context(|| format!("{label} at {}", path.display()))?;
+    Ok(bytes)
+}
+
+/// Reads at most `expected` bytes and fails if the file is longer. The size
+/// check runs before any allocation proportional to the file.
+pub fn read_capped(path: &Path, expected: u64) -> Result<Vec<u8>> {
+    let file = File::open(path)?;
+    let actual = file.metadata()?.len();
+    ensure!(
+        actual == expected,
+        "size is {actual} bytes; the pinned reference has {expected}"
+    );
+    let mut bytes = Vec::with_capacity(usize::try_from(expected)?);
+    file.take(expected + 1).read_to_end(&mut bytes)?;
+    ensure!(bytes.len() as u64 == expected, "size changed while reading");
+    Ok(bytes)
+}
+
+pub fn verify_bytes(bytes: &[u8], digest: &ContentDigest, size_bytes: u64) -> Result<()> {
+    ensure!(
+        bytes.len() as u64 == size_bytes,
+        "object size does not match its reference"
+    );
+    ensure!(
+        hex_digest(digest.algorithm(), bytes) == digest.hex(),
+        "object {} digest mismatch",
+        label(digest)
+    );
+    Ok(())
+}
+
+pub fn hex_digest(algorithm: DigestAlgorithm, bytes: &[u8]) -> String {
+    match algorithm {
+        DigestAlgorithm::Blake3 => blake3::hash(bytes).to_hex().to_string(),
+        DigestAlgorithm::Sha256 => format!("{:x}", Sha256::digest(bytes)),
+    }
+}
+
+pub fn blake3(bytes: &[u8]) -> ContentDigest {
+    ContentDigest::blake3(blake3::hash(bytes).to_hex().to_string()).expect("BLAKE3 hex is valid")
+}
+
+/// Codiak's text form of a digest. The algorithm always travels with the
+/// value, for example `blake3:07ae…`.
+pub fn label(digest: &ContentDigest) -> String {
+    let algorithm = match digest.algorithm() {
+        DigestAlgorithm::Blake3 => "blake3",
+        DigestAlgorithm::Sha256 => "sha256",
+    };
+    format!("{algorithm}:{}", digest.hex())
+}
+
+pub fn parse_label(value: &str) -> Result<ContentDigest> {
+    let (algorithm, hex) = value
+        .split_once(':')
+        .context("digest must be written ALGORITHM:HEX, for example blake3:<64 hex>")?;
+    let algorithm = match algorithm {
+        "blake3" => DigestAlgorithm::Blake3,
+        "sha256" => DigestAlgorithm::Sha256,
+        other => anyhow::bail!("unsupported digest algorithm `{other}`"),
+    };
+    ensure!(
+        hex.bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
+        "digest hex must be lowercase"
+    );
+    ContentDigest::new(algorithm, hex.to_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn digest_labels_round_trip_and_reject_ambiguity() -> Result<()> {
+        let digest = blake3(b"codiak");
+        assert_eq!(parse_label(&label(&digest))?, digest);
+        assert!(parse_label(digest.hex()).is_err());
+        assert!(parse_label(&format!("blake3:{}", digest.hex().to_uppercase())).is_err());
+        assert!(parse_label(&format!("md5:{}", digest.hex())).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn capped_reads_refuse_files_that_differ_from_the_reference() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let path = dir.path().join("input");
+        std::fs::write(&path, b"abcdef")?;
+        assert_eq!(read_capped(&path, 6)?, b"abcdef");
+        assert!(read_capped(&path, 5).is_err());
+        assert!(verify_bytes(b"abcdef", &blake3(b"abcdeg"), 6).is_err());
+        Ok(())
+    }
+}

@@ -5,6 +5,12 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# No dependencies. Permitted internal dependencies are documented in
-# ARCHITECTURE.md; add them only when an implementation requires them.
 [dependencies]
+anyhow.workspace = true
+clap.workspace = true
+cmcp = { path = "../cmcp" }
+cpm = { path = "../cpm" }
+rmcp.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+wallace = { path = "../wallace" }

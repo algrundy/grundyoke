@@ -1,6 +1,6 @@
 # Policies
 
-**Status: none defined.** Starlark has been chosen as the initial language direction but is not yet integrated (`crules` is a scaffold).
+**Status:** two local policies are evaluated by `crules` and enforced by CPM. `local-fec.star` gates the FEC INDIV tools, and `local-components.star` gates calls to operator-registered component releases. CPM stores each policy's source by SHA-256, and every attempt records the digest it was evaluated under.
 
 This directory will hold persistent **Starlark policy definitions**.
 

@@ -1,7 +1,7 @@
 # Codiak — Architecture
 
 > **Status: DRAFT, pending human review.**
-> This document describes the *proposed* architecture. **Nothing described here is implemented yet.** The repository is a compilable scaffold. Each crate contains only its documentation, and the `codiak` binary does nothing.
+> The [FEC INDIV slice](docs/components/fec-indiv.md) and [signed Vact component releases](docs/components/vact.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
 > Binding requirements are in [INVARIANTS.md](INVARIANTS.md). Where this document and the invariants disagree, the invariants win. Report the disagreement; don't settle it silently.
 
 ## 1. Overview
@@ -25,17 +25,17 @@ The architecture separates five concerns:
 | Path | Purpose |
 |---|---|
 | `crates/` | The Rust workspace crates (see §3). |
-| `components/` | Capabilities implemented as WASM components (none yet). |
-| `services/` | Capabilities that need an independently managed process (none yet). |
+| `components/` | Local WASM component code, including the initial FEC INDIV implementation. |
+| `services/` | Guidance for independently managed capabilities. |
 | `recipes/` | Persistent Starlark recipe definitions (none yet). |
-| `policies/` | Persistent Starlark policy definitions (none yet). |
+| `policies/` | Starlark policy definitions. |
 | `ui/` | The eventual user interface (no framework selected). |
 | `docs/decisions/` | Architectural decision records. |
 | `docs/components/` | Per-component documentation. |
 | `work/` | Durable coordination between humans and development agents. |
-| `tests/` | Cross-crate and user-facing workflow tests (none yet). |
+| `tests/` | Cross-crate and user-facing workflow tests. `vact-csv-to-json/` drives a real `codiak mcp` process. |
 
-All of these stay in this one repository for now. There are no separate repositories or release pipelines.
+Codiak owns coordination and execution. Vact and Sact stay in separate repositories and publish capabilities through their respective contracts. Signed Vact releases run in-process. Operator-configured Sact services run independently and are called through their native HTTP contract. See [decision 0004](docs/decisions/0004-external-components-and-services.md).
 
 ## 3. Crate responsibilities
 
@@ -51,7 +51,7 @@ Each crate's `lib.rs` or `main.rs` holds the authoritative short description of 
 
 ## 4. Dependency boundaries
 
-These are **architectural permissions**, not current Cargo dependencies. Today **no crate depends on any other crate**, and the workspace has no third-party dependencies. Add a dependency edge only when an implementation needs it, and only if this table permits it.
+These are **architectural permissions**, not a list of current Cargo dependencies. Add a dependency edge only when an implementation needs it, and only if this table permits it. External contract crates are not internal edges: `cruntime` depends on Vact's `vact-host-bindings` and Valle's `core` for the Vact ABI and release format ([decision 0003](docs/decisions/0003-vact-component-hosting.md)), and `cpm` uses them only through `cruntime::vact`.
 
 | Crate | Permitted internal dependencies |
 |---|---|
@@ -103,7 +103,9 @@ Under invariant 22 ("Components must have clear ownership and boundaries"), ever
 | Configuration | `codiak` | — | Process-level only. |
 | Wallace's memory, knowledge, procedural knowledge | **Undecided** | Must be (invariant 01) | See §10. |
 
-No durable storage has been chosen or implemented.
+The FEC slice stores local runs, policy revisions, source metadata, receipts, and contribution rows in SQLite. Archived bytes are retained on disk by SHA-256.
+
+For components, CPM also owns the `artifacts`, `component_releases`, `component_calls`, and `component_outputs` tables. Artifact bytes live under `<state>/artifacts/<algorithm>/<hex>` and are published before SQL refers to them. `cruntime` owns the shared Wasmtime engine, the byte-bounded compiled-component cache, and the execution slots. None of these are durable.
 
 ## 6. Wallace's relationship to CPM
 
@@ -116,8 +118,8 @@ No durable storage has been chosen or implemented.
 ## 7. The roles of Sact, Starlark, and MCP
 
 - **Sact** describes capabilities: what they need, what they produce, their effects, and how they are invoked. It gives Wallace enough information to decide whether a capability applies ("Action semantics" in the invariants). It also gives CPM and `cruntime` a shared contract that doesn't depend on how a capability is implemented.
-- **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. *Starlark is a selected direction, not yet integrated.*
-- **MCP** (in `cmcp`) is how agents, including Wallace, reach Codiak. It translates protocol requests into CPM operations and adds no logic of its own. *Not yet implemented.*
+- **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. The local FEC policy gates the FEC tools, and `policies/local-components.star` gates component calls.
+- **MCP** (in `cmcp`) is how agents, including Wallace, reach Codiak. It translates protocol requests into CPM operations and adds no logic of its own. The FEC tools and one tool per approved component release are served over an in-process MCP connection or stdio.
 
 ## 8. Components versus services
 
@@ -146,14 +148,17 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 1. **Which crate provides Wallace's "MCP client interface"?** `cmcp` is described as the server-side interface to Codiak. The options are a client module in `cmcp`, a separate crate, or a third-party MCP client. It is also undecided whether Wallace, if it runs in the same process as `codiak`, reaches CPM over a real MCP transport or through an in-process equivalent with the same semantics.
 2. **Where does Wallace's durable memory live?** Invariant 01 requires it to be durable and externally accessible. If CPM stores it, CPM must hold it without becoming Wallace-specific. If `wallace` owns its own store, that adds a second owner of durable state, which needs justification.
 3. **Does Wallace run inside the `codiak` process?** The table allows `codiak` to depend on `wallace`, which implies that Wallace runs in the same process. This has not been stated as a decision.
-4. **Where are registered capability contracts persisted?** Probably by CPM, but this is not stated.
-5. **Where will user-facing workflow tests live?** See [tests/README.md](tests/README.md).
+4. **Where are registered capability contracts persisted?** For Vact releases, CPM stores the signed release in `component_releases` (proposed in [0003](docs/decisions/0003-vact-component-hosting.md)). The general answer for other capability kinds is still open.
+5. **Where will user-facing workflow tests live?** [0003](docs/decisions/0003-vact-component-hosting.md) proposes external MCP clients under `tests/` that drive the real binary. See [tests/README.md](tests/README.md).
 
 ## 11. Implemented versus proposed
 
 | Item | State |
 |---|---|
-| Cargo workspace with seven crates, edition 2024, resolver 3 | **Implemented** (compiles, no functionality) |
-| `codiak` binary | **Implemented** as an empty `main`. Does nothing. |
+| Cargo workspace with seven crates, edition 2024, resolver 3 | **Implemented** |
+| `codiak` binary | **Implemented** for local Wallace, direct tool calls, MCP stdio, and run inspection. |
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
-| Everything else in this document | **Proposed** |
+| FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
+| Signed Vact component releases | **Implemented** for local release objects: operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md). |
+| Native Sact services | **Implemented** for independently running services: operator registration, MCP calls, scoped artifact exchange, and durable receipts. Managed startup and parking remain planned. See the [service runbook](docs/components/native-services.md). |
+| Broader runtime, recipes, persistent agent memory, and desktop integration | **Proposed** |

@@ -1,6 +1,9 @@
 //! # cpm — Codiak Project Manager
 //!
-//! **Status: scaffold only.** This crate contains no implementation.
+//! **Status: partial.** Implements local runs, policy-gated attempts, the FEC
+//! INDIV import, and operator-registered Vact component calls (see
+//! `components.rs`). Projects, objectives, recipes, retries, and cancellation
+//! are not implemented.
 //!
 //! ## Purpose
 //!
@@ -35,3 +38,11 @@
 //! - Uses `cruntime` to execute work it has authorized.
 //!
 //! See `ARCHITECTURE.md` at the repository root.
+
+mod components;
+mod local;
+mod services;
+
+pub use components::{read_artifact, releases};
+pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
+pub use local::{Actor, Coordinator, Run, inspect};

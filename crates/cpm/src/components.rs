@@ -1,0 +1,706 @@
+//! Operator-registered Vact components: artifacts, registration, discovery,
+//! and supervised calls.
+//!
+//! ## Ownership
+//!
+//! CPM owns the durable record: artifact rows, approved releases, attempts,
+//! and receipts. Bytes live under `<state>/artifacts/<algorithm>/<hex>` and
+//! are published there before any SQL row refers to them. `cruntime::vact`
+//! verifies releases and executes calls but writes nothing durable.
+//!
+//! ## A call
+//!
+//! 1. Admission, one short transaction: resolve the tool to an approved
+//!    release, pin that release and the input artifact, evaluate
+//!    `policies/local-components.star`, and insert a `queued` attempt.
+//! 2. Wait for a runtime execution slot with no database lock held.
+//! 3. Mark the attempt `running` (short transaction), then execute outside
+//!    the lock.
+//! 4. Publish output bytes by digest, then commit outputs, receipt, and the
+//!    attempt's final status in one short transaction.
+//!
+//! A process that stops between steps leaves a `queued` or `running`
+//! attempt; the next writer marks it `interrupted`.
+
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use cruntime::vact::{
+    self, Completed, ComponentFailure, ComponentRelease, ContentDigest, ContractId, InputArtifact,
+    Invocation, Keyring,
+};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use sact::{ComponentArgs, ComponentTool, DERIVE_ARTIFACT, component_tool_name};
+use serde_json::{Value, json};
+use tempfile::NamedTempFile;
+
+use crate::local::{Actor, Coordinator, Run, finish_attempt};
+
+impl Coordinator {
+    /// Copies a local file into the artifact store and records it. Returns
+    /// the digest a caller passes as a component input.
+    pub fn add_artifact(&self, path: &Path) -> Result<Value> {
+        let mut file = File::open(path).with_context(|| format!("open {}", path.display()))?;
+        let (digest, bytes) = put_reader(&self.state, &mut file)?;
+        let label = vact::label(&digest);
+        let origin = format!(
+            "operator file {}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        let db = self.lock()?;
+        db.execute(
+            "INSERT OR IGNORE INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, ?3)",
+            params![label, bytes, origin],
+        )?;
+        Ok(json!({"digest": label, "bytes": bytes}))
+    }
+
+    /// Verifies a signed `vactl` release and approves it on the operator's
+    /// authority. Registration is data: no rebuild of Codiak is involved.
+    pub fn register_release(
+        &self,
+        release_path: &Path,
+        objects: &Path,
+        keyring_path: &Path,
+    ) -> Result<Value> {
+        let release_json = fs::read_to_string(release_path)
+            .with_context(|| format!("read release {}", release_path.display()))?;
+        let keyring = Keyring::from_json(
+            &fs::read_to_string(keyring_path)
+                .with_context(|| format!("read keyring {}", keyring_path.display()))?,
+        )?;
+        let verified = vact::verify_release(&release_json, objects, &keyring)?;
+        self.host
+            .check_component(&verified.component_bytes)
+            .context("the release's component does not compile or link against this host")?;
+        let release = &verified.release;
+        let descriptor = &release.descriptor;
+        let objects = [
+            (
+                &verified.descriptor_bytes,
+                release.descriptor_ref.object.digest(),
+                "descriptor",
+            ),
+            (
+                &verified.wit_bytes,
+                descriptor.wit_contract.digest(),
+                "WIT contract",
+            ),
+            (
+                &verified.component_bytes,
+                descriptor.artifact.digest(),
+                "component",
+            ),
+        ];
+        for (bytes, digest, _) in &objects {
+            put_bytes(&self.state, bytes, digest)?;
+        }
+
+        let tool = component_tool_name(&release.component_id);
+        let descriptor_digest = vact::label(release.descriptor_ref.object.digest());
+        let mut db = self.lock()?;
+        let tx = db.transaction()?;
+        super::services::check_service_tool_available(&tx, &tool)?;
+        if let Some((id, existing)) = tx
+            .query_row(
+                "SELECT id, descriptor_digest FROM component_releases WHERE component_id=?1 AND version=?2",
+                params![release.component_id, release.version],
+                |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+            )
+            .optional()?
+        {
+            ensure!(
+                existing == descriptor_digest,
+                "{}@{} is already registered with descriptor {existing}; a release version cannot change",
+                release.component_id,
+                release.version
+            );
+            let summary = release_summary(&tx, id)?;
+            return Ok(json!({"already_registered": true, "release": summary}));
+        }
+        if let Some(other) = tx
+            .query_row(
+                "SELECT component_id FROM component_releases WHERE tool=?1 AND component_id<>?2 LIMIT 1",
+                params![tool, release.component_id],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()?
+        {
+            bail!("tool name {tool} is already used by component {other}");
+        }
+        for (bytes, digest, label) in &objects {
+            tx.execute(
+                "INSERT OR IGNORE INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, ?3)",
+                params![
+                    vact::label(digest),
+                    bytes.len() as u64,
+                    format!("{label} of {}@{}", release.component_id, release.version)
+                ],
+            )?;
+        }
+        tx.execute(
+            "INSERT INTO component_releases(component_id, version, tool, abi, effect,
+                descriptor_digest, artifact_digest, wit_digest, signing_key_id,
+                signing_public_key, release, approved_by)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'operator')",
+            params![
+                release.component_id,
+                release.version,
+                tool,
+                descriptor.abi.as_str(),
+                DERIVE_ARTIFACT,
+                descriptor_digest,
+                vact::label(descriptor.artifact.digest()),
+                vact::label(descriptor.wit_contract.digest()),
+                release.descriptor_ref.signing_key_id,
+                verified.signing_public_key,
+                release_json,
+            ],
+        )?;
+        let summary = release_summary(&tx, tx.last_insert_rowid())?;
+        tx.commit()?;
+        Ok(json!({"already_registered": false, "release": summary}))
+    }
+
+    /// Tools for approved component releases and external service bindings.
+    pub fn registered_tools(&self) -> Result<Vec<ComponentTool>> {
+        let db = self.lock()?;
+        let mut statement = db.prepare(
+            "SELECT r.tool, r.release,
+                (SELECT group_concat(v.version, ', ') FROM component_releases v
+                 WHERE v.tool=r.tool AND v.status='approved')
+             FROM component_releases r
+             WHERE r.id IN (SELECT max(id) FROM component_releases WHERE status='approved' GROUP BY tool)
+             ORDER BY r.tool",
+        )?;
+        let rows = statement.query_map([], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+            ))
+        })?;
+        let mut tools = Vec::new();
+        for row in rows {
+            let (name, release, versions) = row?;
+            let release: ComponentRelease = serde_json::from_str(&release)?;
+            let descriptor = &release.descriptor;
+            let list = |contracts: &std::collections::BTreeSet<ContractId>| {
+                contracts
+                    .iter()
+                    .map(ContractId::as_str)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            tools.push(ComponentTool {
+                name,
+                description: format!(
+                    "{}: {} Input: the digest of one Codiak artifact with contract {}. Output: {} written as a new artifact; the call returns a committed receipt with the output digest, input digest, and exact release, not the data itself. Release {}@{} ({}), approved versions: {}.",
+                    descriptor.catalog.display_name,
+                    descriptor.catalog.description,
+                    list(&descriptor.accepts),
+                    list(&descriptor.emits),
+                    release.component_id,
+                    release.version,
+                    descriptor.abi.as_str(),
+                    versions,
+                ),
+                effect: DERIVE_ARTIFACT,
+            });
+        }
+        tools.extend(super::services::service_tools(&db)?);
+        Ok(tools)
+    }
+
+    /// Supervises one component call. See the module documentation for the
+    /// transaction boundaries.
+    pub async fn invoke(
+        self: &Arc<Self>,
+        run: &Run,
+        tool: String,
+        arguments: Value,
+    ) -> Result<Value> {
+        let (run_id, actor) = (run.id, run.actor);
+        let admitted = self
+            .blocking(move |this, db| this.admit(db, run_id, actor, &tool, arguments))
+            .await?;
+        let attempt_id = admitted.attempt_id;
+
+        let slot = self.host.acquire().await;
+        let acquired = epoch_ms();
+        let active = slot.active_at_start;
+        self.blocking(move |_, db| {
+            db.execute(
+                "UPDATE attempts SET status='running' WHERE id=?1",
+                [attempt_id],
+            )?;
+            db.execute(
+                "UPDATE component_calls SET started_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?1 / 1000.0, 'unixepoch'),
+                    active_at_start=?2 WHERE attempt_id=?3",
+                params![acquired, active as i64, attempt_id],
+            )?;
+            Ok(())
+        })
+        .await?;
+
+        let descriptor = &admitted.release.descriptor;
+        let component_path = artifact_path(&self.state, descriptor.artifact.digest());
+        let wit_path = artifact_path(&self.state, descriptor.wit_contract.digest());
+        let result = self
+            .host
+            .run(
+                &slot,
+                Invocation {
+                    descriptor,
+                    component_path: &component_path,
+                    wit_path: &wit_path,
+                    input: admitted.input,
+                    job_id: format!("codiak-attempt-{attempt_id}"),
+                    execution_id: attempt_id.to_string(),
+                    trace_id: format!("codiak-run-{run_id}"),
+                    binding_id: admitted.tool,
+                },
+            )
+            .await;
+        let released = epoch_ms();
+        drop(slot);
+        self.blocking(move |this, db| this.complete(db, attempt_id, released, result))
+            .await
+    }
+
+    fn admit(
+        &self,
+        db: &mut Connection,
+        run_id: i64,
+        actor: Actor,
+        tool: &str,
+        arguments: Value,
+    ) -> Result<Admitted> {
+        let tx = db.transaction()?;
+        let active: bool = tx.query_row(
+            "SELECT status='running' FROM runs WHERE id=?1",
+            [run_id],
+            |row| row.get(0),
+        )?;
+        ensure!(active, "this run has ended");
+        let args = serde_json::from_value::<ComponentArgs>(arguments.clone());
+        let requested_version = args.as_ref().ok().and_then(|args| args.version.clone());
+        // Prefer an approved release; an unapproved match is still selected so
+        // the policy records why it was refused.
+        let (release_id, version, status, effect, release) = tx
+            .query_row(
+                "SELECT id, version, status, effect, release FROM component_releases
+                 WHERE tool=?1 AND (?2 IS NULL OR version=?2)
+                 ORDER BY status='approved' DESC, id DESC LIMIT 1",
+                params![tool, requested_version],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                    ))
+                },
+            )
+            .optional()?
+            .with_context(|| match &requested_version {
+                Some(version) => format!("no registered release of {tool} has version {version}"),
+                None => format!("unknown Codiak capability {tool}"),
+            })?;
+        tx.execute(
+            "INSERT INTO attempts(run_id, capability, version, arguments, effect, policy_sha256, status)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, 'queued')",
+            params![
+                run_id,
+                tool,
+                version,
+                arguments.to_string(),
+                effect,
+                self.component_policy_sha256
+            ],
+        )?;
+        let attempt_id = tx.last_insert_rowid();
+
+        let pinned = (|| -> Result<_> {
+            let release: ComponentRelease = serde_json::from_str(&release)?;
+            let args = args?;
+            let digest = vact::parse_label(&args.input)
+                .context("input must be an artifact digest such as blake3:<64 hex>")?;
+            let bytes: u64 = tx
+                .query_row(
+                    "SELECT bytes FROM artifacts WHERE digest=?1",
+                    [vact::label(&digest)],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .with_context(|| format!("Codiak holds no artifact {}", args.input))?;
+            let accepts = &release.descriptor.accepts;
+            let contract = match args.contract {
+                Some(contract) => ContractId::declared(contract)?,
+                None if accepts.len() == 1 => accepts.iter().next().cloned().expect("one contract"),
+                None => bail!(
+                    "contract is required; this release accepts {}",
+                    accepts
+                        .iter()
+                        .map(ContractId::as_str)
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ),
+            };
+            ensure!(
+                accepts.contains(&contract),
+                "this release does not accept {}",
+                contract.as_str()
+            );
+            Ok((release, digest, bytes, contract))
+        })();
+        let (release, digest, bytes, contract) = match pinned {
+            Ok(pinned) => pinned,
+            Err(error) => {
+                finish_attempt(
+                    &tx,
+                    attempt_id,
+                    "failed",
+                    &json!({"error": format!("{error:#}")}),
+                )?;
+                tx.commit()?;
+                bail!("attempt {attempt_id} failed: {error:#}");
+            }
+        };
+
+        let decision = match crules::decide_component(actor.name(), &effect, &status) {
+            Ok(decision) => decision,
+            Err(error) => {
+                let error = format!("policy evaluation: {error:#}");
+                finish_attempt(&tx, attempt_id, "failed", &json!({"error": error}))?;
+                tx.commit()?;
+                bail!("attempt {attempt_id} failed: {error}");
+            }
+        };
+        tx.execute(
+            "UPDATE attempts SET decision=?1 WHERE id=?2",
+            params![decision.reason, attempt_id],
+        )?;
+        if !decision.allowed {
+            finish_attempt(
+                &tx,
+                attempt_id,
+                "denied",
+                &json!({"error": decision.reason}),
+            )?;
+            tx.commit()?;
+            bail!("attempt {attempt_id} denied: {}", decision.reason);
+        }
+        tx.execute(
+            "INSERT INTO component_calls(attempt_id, release_id, input_digest, input_bytes, input_contract)
+             VALUES(?1, ?2, ?3, ?4, ?5)",
+            params![attempt_id, release_id, vact::label(&digest), bytes, contract.as_str()],
+        )?;
+        tx.commit()?;
+        Ok(Admitted {
+            attempt_id,
+            tool: tool.to_owned(),
+            input: InputArtifact {
+                path: artifact_path(&self.state, &digest),
+                digest,
+                size_bytes: bytes,
+                contract,
+            },
+            release,
+        })
+    }
+
+    fn complete(
+        &self,
+        db: &mut Connection,
+        attempt_id: i64,
+        released: i64,
+        result: Result<Completed, ComponentFailure>,
+    ) -> Result<Value> {
+        // Output bytes are published before the transaction that refers to
+        // them. A crash in between leaves an unreferenced file, never a
+        // receipt that points at missing bytes.
+        let published = result
+            .map_err(|failure| json!({"code": failure.code, "message": failure.message, "retryable": failure.retryable}))
+            .and_then(|completed| {
+                let outputs = completed
+                    .outputs
+                    .iter()
+                    .map(|output| {
+                        let (digest, bytes) = put_reader(&self.state, &mut output.bytes.as_ref())?;
+                        Ok((output, digest, bytes))
+                    })
+                    .collect::<Result<Vec<_>>>()
+                    .map_err(|error| json!({"code": "output_publication_failed", "message": format!("{error:#}"), "retryable": true}))?;
+                Ok((completed.compiled_cache, completed.fuel_consumed, completed.limits.clone(), outputs
+                    .into_iter()
+                    .map(|(output, digest, bytes)| (output.contract.clone(), output.emitted_records, digest, bytes))
+                    .collect::<Vec<_>>()))
+            });
+
+        let tx = db.transaction()?;
+        tx.execute(
+            "UPDATE component_calls SET released_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?1 / 1000.0, 'unixepoch')
+             WHERE attempt_id=?2",
+            params![released, attempt_id],
+        )?;
+        match published {
+            Err(error) => {
+                tx.execute(
+                    "UPDATE component_calls SET finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                        failure_code=?1 WHERE attempt_id=?2",
+                    params![error["code"].as_str(), attempt_id],
+                )?;
+                finish_attempt(&tx, attempt_id, "failed", &json!({"error": error}))?;
+                tx.commit()?;
+                bail!(
+                    "attempt {attempt_id} failed: {}: {}",
+                    error["code"].as_str().unwrap_or_default(),
+                    error["message"].as_str().unwrap_or_default()
+                )
+            }
+            Ok((cache, fuel, limits, outputs)) => {
+                for (ordinal, (contract, records, digest, bytes)) in outputs.iter().enumerate() {
+                    let label = vact::label(digest);
+                    tx.execute(
+                        "INSERT OR IGNORE INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, ?3)",
+                        params![label, bytes, format!("output of attempt {attempt_id}")],
+                    )?;
+                    tx.execute(
+                        "INSERT INTO component_outputs VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                        params![
+                            attempt_id,
+                            ordinal as i64,
+                            contract.as_str(),
+                            label,
+                            bytes,
+                            records
+                        ],
+                    )?;
+                }
+                tx.execute(
+                    "UPDATE component_calls SET finished_at=strftime('%Y-%m-%dT%H:%M:%fZ','now'),
+                        compiled_cache=?1, fuel_consumed=?2, limits=?3 WHERE attempt_id=?4",
+                    params![
+                        cache.as_str(),
+                        fuel,
+                        serde_json::to_string(&limits)?,
+                        attempt_id
+                    ],
+                )?;
+                let output =
+                    json!({"attempt_id": attempt_id, "receipt": receipt(&tx, attempt_id)?});
+                finish_attempt(&tx, attempt_id, "completed", &output)?;
+                tx.commit()?;
+                Ok(output)
+            }
+        }
+    }
+
+    /// Runs a short database step on the blocking pool so no async worker
+    /// waits on the SQLite mutex. Callers queue on an async gate first, so a
+    /// burst of calls waits as futures instead of parking one blocking-pool
+    /// thread each on the mutex.
+    pub(crate) async fn blocking<T: Send + 'static>(
+        self: &Arc<Self>,
+        step: impl FnOnce(&Self, &mut Connection) -> Result<T> + Send + 'static,
+    ) -> Result<T> {
+        let _turn = self
+            .db_gate
+            .acquire()
+            .await
+            .context("CPM database gate closed")?;
+        let this = Arc::clone(self);
+        tokio::task::spawn_blocking(move || {
+            let mut db = this.lock()?;
+            step(&this, &mut db)
+        })
+        .await
+        .context("CPM worker ended unexpectedly")?
+    }
+}
+
+fn epoch_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis() as i64)
+}
+
+struct Admitted {
+    attempt_id: i64,
+    tool: String,
+    input: InputArtifact,
+    release: ComponentRelease,
+}
+
+fn release_summary(db: &Connection, id: i64) -> Result<Value> {
+    let json: String = db.query_row(
+        "SELECT json_object('release_id', id, 'component_id', component_id, 'version', version,
+            'tool', tool, 'abi', abi, 'effect', effect, 'status', status,
+            'descriptor', descriptor_digest, 'artifact', artifact_digest, 'wit_contract', wit_digest,
+            'signing_key_id', signing_key_id, 'approved_by', approved_by, 'approved_at', approved_at)
+         FROM component_releases WHERE id=?1",
+        [id],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+/// The committed receipt: exact release identity, pinned input, outputs, and
+/// execution facts.
+fn receipt(db: &Connection, attempt_id: i64) -> Result<Value> {
+    let json: String = db.query_row(
+        "SELECT json_object(
+            'release', json_object('release_id', r.id, 'component_id', r.component_id,
+                'version', r.version, 'abi', r.abi, 'descriptor', r.descriptor_digest,
+                'artifact', r.artifact_digest, 'wit_contract', r.wit_digest,
+                'signing_key_id', r.signing_key_id),
+            'input', json_object('digest', c.input_digest, 'bytes', c.input_bytes,
+                'contract', c.input_contract),
+            'outputs', (SELECT json_group_array(json(item)) FROM (
+                SELECT json_object('contract', o.contract, 'digest', o.digest, 'bytes', o.bytes,
+                    'emitted_records', o.emitted_records,
+                    'path', 'artifacts/' || replace(o.digest, ':', '/')) AS item
+                FROM component_outputs o WHERE o.attempt_id = c.attempt_id ORDER BY o.ordinal)),
+            'compiled_cache', c.compiled_cache, 'fuel_consumed', c.fuel_consumed,
+            'limits', json(c.limits), 'active_at_start', c.active_at_start,
+            'admitted_at', c.admitted_at, 'started_at', c.started_at,
+            'released_at', c.released_at, 'finished_at', c.finished_at)
+         FROM component_calls c JOIN component_releases r ON r.id = c.release_id
+         WHERE c.attempt_id = ?1",
+        [attempt_id],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&json)?)
+}
+
+/// Lists registered releases without taking the writer lock.
+pub fn releases(state: &Path) -> Result<Value> {
+    let db = read_only(state)?;
+    let mut statement = db.prepare("SELECT id FROM component_releases ORDER BY id")?;
+    let ids = statement
+        .query_map([], |row| row.get::<_, i64>(0))?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let releases = ids
+        .into_iter()
+        .map(|id| release_summary(&db, id))
+        .collect::<Result<Vec<_>>>()?;
+    Ok(json!({"releases": releases}))
+}
+
+/// Reads a recorded artifact and verifies it against its digest, without
+/// taking the writer lock.
+pub fn read_artifact(state: &Path, digest: &str) -> Result<Vec<u8>> {
+    let digest = vact::parse_label(digest)?;
+    let db = read_only(state)?;
+    let bytes: u64 = db
+        .query_row(
+            "SELECT bytes FROM artifacts WHERE digest=?1",
+            [vact::label(&digest)],
+            |row| row.get(0),
+        )
+        .optional()?
+        .with_context(|| format!("Codiak holds no artifact {}", vact::label(&digest)))?;
+    let content = vact::read_capped(&artifact_path(state, &digest), bytes)?;
+    vact::verify_bytes(&content, &digest, bytes)?;
+    Ok(content)
+}
+
+fn read_only(state: &Path) -> Result<Connection> {
+    let db = Connection::open_with_flags(
+        state.join("codiak.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_ONLY,
+    )?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    Ok(db)
+}
+
+pub(crate) fn artifact_path(state: &Path, digest: &ContentDigest) -> PathBuf {
+    let label = vact::label(digest);
+    let (algorithm, hex) = label.split_once(':').expect("labels contain a colon");
+    state.join("artifacts").join(algorithm).join(hex)
+}
+
+/// Streams bytes into the store under their BLAKE3 digest.
+fn put_reader(state: &Path, reader: &mut impl Read) -> Result<(ContentDigest, u64)> {
+    let incoming = state.join("artifacts").join(".incoming");
+    fs::create_dir_all(&incoming)?;
+    let mut temp = NamedTempFile::new_in(&incoming)?;
+    let mut hasher = blake3::Hasher::new();
+    let mut buffer = [0; 64 * 1024];
+    let mut bytes = 0_u64;
+    loop {
+        let read = reader.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        hasher.update(&buffer[..read]);
+        temp.write_all(&buffer[..read])?;
+        bytes += read as u64;
+    }
+    let digest = ContentDigest::blake3(hasher.finalize().to_hex().to_string())?;
+    publish(state, temp, &digest, bytes)?;
+    Ok((digest, bytes))
+}
+
+/// Stores already-verified bytes under their declared digest, which keeps a
+/// non-BLAKE3 digest's algorithm.
+pub(crate) fn put_bytes(state: &Path, bytes: &[u8], digest: &ContentDigest) -> Result<()> {
+    vact::verify_bytes(bytes, digest, bytes.len() as u64)?;
+    let incoming = state.join("artifacts").join(".incoming");
+    fs::create_dir_all(&incoming)?;
+    let mut temp = NamedTempFile::new_in(&incoming)?;
+    temp.write_all(bytes)?;
+    publish(state, temp, digest, bytes.len() as u64)
+}
+
+fn publish(state: &Path, temp: NamedTempFile, digest: &ContentDigest, bytes: u64) -> Result<()> {
+    temp.as_file().sync_all()?;
+    let mut permissions = temp.as_file().metadata()?.permissions();
+    permissions.set_readonly(true);
+    temp.as_file().set_permissions(permissions)?;
+    let path = artifact_path(state, digest);
+    let directory = path.parent().expect("artifact paths have a parent");
+    fs::create_dir_all(directory)?;
+    if let Err(error) = temp.persist_noclobber(&path) {
+        ensure!(
+            error.error.kind() == std::io::ErrorKind::AlreadyExists,
+            "publish artifact {}: {}",
+            vact::label(digest),
+            error.error
+        );
+        let existing = vact::read_capped(&path, bytes)
+            .and_then(|content| vact::verify_bytes(&content, digest, bytes));
+        existing.with_context(|| {
+            format!(
+                "stored artifact {} no longer matches its digest",
+                vact::label(digest)
+            )
+        })?;
+    }
+    File::open(directory)?.sync_all()?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn artifacts_are_content_addressed_and_idempotent() -> Result<()> {
+        let state = tempfile::tempdir()?;
+        let (digest, bytes) = put_reader(state.path(), &mut &b"cik,name\n1,a\n"[..])?;
+        assert_eq!(bytes, 13);
+        assert_eq!(digest, vact::blake3(b"cik,name\n1,a\n"));
+        let path = artifact_path(state.path(), &digest);
+        assert!(path.ends_with(format!("artifacts/blake3/{}", digest.hex())));
+        put_reader(state.path(), &mut &b"cik,name\n1,a\n"[..])?;
+        assert!(put_bytes(state.path(), b"other", &digest).is_err());
+        Ok(())
+    }
+}

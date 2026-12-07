@@ -1,7 +1,7 @@
 //! # crules — declarative rule and recipe evaluation
 //!
-//! **Status: scaffold only.** This crate contains no implementation and has
-//! no Starlark dependency. Starlark is the selected initial language direction.
+//! **Status: partial.** Evaluates local Starlark policies for FEC, signed
+//! Vact components, and operator-registered Sact services.
 //!
 //! ## Purpose
 //!
@@ -30,3 +30,119 @@
 //! - No custom language, grammar, interpreter, or workflow engine.
 //!
 //! See `ARCHITECTURE.md` at the repository root.
+
+use anyhow::{Context, Result};
+use sha2::{Digest, Sha256};
+use starlark::environment::{Globals, Module};
+use starlark::eval::Evaluator;
+use starlark::syntax::{AstModule, Dialect};
+
+pub const LOCAL_FEC_POLICY: &str = include_str!("../../../policies/local-fec.star");
+/// Governs calls to operator-registered Vact component releases.
+pub const LOCAL_COMPONENT_POLICY: &str = include_str!("../../../policies/local-components.star");
+pub const LOCAL_SERVICE_POLICY: &str = include_str!("../../../policies/local-services.star");
+
+pub fn policy_digest() -> String {
+    digest(LOCAL_FEC_POLICY)
+}
+
+pub fn component_policy_digest() -> String {
+    digest(LOCAL_COMPONENT_POLICY)
+}
+
+pub fn service_policy_digest() -> String {
+    digest(LOCAL_SERVICE_POLICY)
+}
+
+fn digest(source: &str) -> String {
+    format!("{:x}", Sha256::digest(source))
+}
+
+pub struct Decision {
+    pub allowed: bool,
+    pub reason: String,
+}
+
+pub fn decide(
+    actor: &str,
+    effect: &str,
+    full_requested: bool,
+    full_granted: bool,
+) -> Result<Decision> {
+    evaluate(
+        "local-fec.star",
+        LOCAL_FEC_POLICY,
+        &[
+            Arg::Str(actor),
+            Arg::Str(effect),
+            Arg::Bool(full_requested),
+            Arg::Bool(full_granted),
+        ],
+    )
+}
+
+/// Decides whether `actor` may run a release with CPM's recorded status.
+pub fn decide_component(actor: &str, effect: &str, release_status: &str) -> Result<Decision> {
+    evaluate(
+        "local-components.star",
+        LOCAL_COMPONENT_POLICY,
+        &[Arg::Str(actor), Arg::Str(effect), Arg::Str(release_status)],
+    )
+}
+
+pub fn decide_service(actor: &str, effect: &str, status: &str) -> Result<Decision> {
+    evaluate(
+        "local-services.star",
+        LOCAL_SERVICE_POLICY,
+        &[Arg::Str(actor), Arg::Str(effect), Arg::Str(status)],
+    )
+}
+
+/// Evaluates a policy module and calls its `decide` function, which must
+/// return `(allowed, reason)`.
+enum Arg<'a> {
+    Str(&'a str),
+    Bool(bool),
+}
+
+fn evaluate(name: &str, source: &str, arguments: &[Arg<'_>]) -> Result<Decision> {
+    let ast = AstModule::parse(name, source.to_owned(), &Dialect::Standard)
+        .map_err(|error| error.into_anyhow())?;
+    Module::with_temp_heap(|module| {
+        let mut evaluator = Evaluator::new(&module);
+        evaluator
+            .eval_module(ast, &Globals::standard())
+            .map_err(|error| error.into_anyhow())?;
+        let function = module
+            .get("decide")
+            .context("missing Starlark decide function")?;
+        let heap = module.heap();
+        let arguments: Vec<_> = arguments
+            .iter()
+            .map(|argument| match argument {
+                Arg::Str(value) => heap.alloc(*value),
+                Arg::Bool(value) => heap.alloc(*value),
+            })
+            .collect();
+        let value = evaluator
+            .eval_function(function, &arguments, &[])
+            .map_err(|error| error.into_anyhow())?;
+        let (allowed, reason): (bool, String) = serde_json::from_value(value.to_json_value()?)?;
+        Ok(Decision { allowed, reason })
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn component_policy_requires_an_approved_release_and_known_actor() -> Result<()> {
+        assert!(decide_component("wallace", "derive_artifact", "approved")?.allowed);
+        assert!(!decide_component("wallace", "derive_artifact", "revoked")?.allowed);
+        assert!(!decide_component("stranger", "derive_artifact", "approved")?.allowed);
+        assert!(!decide_component("human", "write_dataset", "approved")?.allowed);
+        assert!(decide("human", "write_dataset", false, false)?.allowed);
+        Ok(())
+    }
+}

@@ -5,6 +5,13 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# No dependencies. Permitted internal dependencies are documented in
-# ARCHITECTURE.md; add them only when an implementation requires them.
 [dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+crules = { path = "../crules" }
+cruntime = { path = "../cruntime" }
+rusqlite.workspace = true
+sact = { path = "../sact" }
+serde_json.workspace = true
+tempfile = "3"
+tokio.workspace = true

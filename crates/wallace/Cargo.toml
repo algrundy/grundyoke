@@ -5,6 +5,9 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# No dependencies. Permitted internal dependencies are documented in
-# ARCHITECTURE.md; add them only when an implementation requires them.
 [dependencies]
+anyhow.workspace = true
+rmcp.workspace = true
+rig-agent = { version = "0.44", default-features = false }
+rig-core = { version = "0.44", default-features = false, features = ["reqwest", "rustls"] }
+rig-rmcp = "0.44"

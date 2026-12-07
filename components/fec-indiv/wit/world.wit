@@ -1,0 +1,17 @@
+package codiak:fec-indiv@0.1.0;
+
+world fec-indiv {
+    record contribution {
+        fields: list<string>,
+        amount-cents: option<s64>,
+    }
+
+    // Input records are physical lines, excluding the newline. A failure
+    // identifies the zero-based offset within the submitted batch.
+    record malformed {
+        offset: u32,
+        reason: string,
+    }
+
+    export normalize: func(lines: list<list<u8>>) -> result<list<contribution>, malformed>;
+}

@@ -1,7 +1,8 @@
 //! # cruntime — capability execution environment
 //!
-//! **Status: scaffold only.** This crate contains no implementation and has
-//! no WASM runtime dependency.
+//! **Status: partial.** Hosts the FEC INDIV parser (`fec`) and released Vact
+//! components (`vact`) with Wasmtime. Native and service adapters are not
+//! implemented.
 //!
 //! ## Purpose
 //!
@@ -32,3 +33,7 @@
 //!   managed service reached through an adapter.
 //!
 //! See `ARCHITECTURE.md` at the repository root.
+
+pub mod fec;
+pub mod service;
+pub mod vact;

@@ -5,6 +5,7 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
-# No dependencies. Permitted internal dependencies are documented in
-# ARCHITECTURE.md; add them only when an implementation requires them.
 [dependencies]
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true

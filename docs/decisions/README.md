@@ -35,4 +35,7 @@ What becomes easier, what becomes harder, what follow-up is required.
 
 | # | Title | Status |
 |---|---|---|
-| [0001](0001-repository-structure-and-crate-boundaries.md) | Repository structure and initial crate boundaries | Accepted (structure), Proposed (scaffold details) |
+| [0001](0001-repository-structure-and-crate-boundaries.md) | Repository structure and initial crate boundaries | Accepted (structure, with repository scope superseded by 0004), Proposed (scaffold details) |
+| [0002](0002-fec-indiv-slice.md) | Local FEC INDIV slice | Implemented, not yet accepted |
+| [0003](0003-vact-component-hosting.md) | Hosting signed Vact releases in Codiak | Proposed |
+| [0004](0004-external-components-and-services.md) | External components and services | Accepted |

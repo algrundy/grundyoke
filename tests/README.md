@@ -1,6 +1,6 @@
 # Tests
 
-**Status: no tests yet.**
+**Status:** `vact-csv-to-json/mcp_client.py` is an external MCP client for a real `codiak mcp` process. It runs sequential or concurrent component calls and checks receipts, the execution-slot bound, queued-work visibility, and process resources ([decision 0003](../docs/decisions/0003-vact-component-hosting.md)). It uses only the Python standard library and needs Linux for `/proc` sampling.
 
 This directory is reserved for **cross-crate and user-facing workflow tests**: tests that exercise Codiak through the same operational interfaces available to users (invariant 17). Unit tests and crate-level integration tests belong inside the relevant crate under `crates/`.
 
