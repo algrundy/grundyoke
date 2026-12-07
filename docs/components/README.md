@@ -1,0 +1,13 @@
+# Component documentation
+
+**Status: no components exist yet.**
+
+One document per component (or service) goes here, named after the component. Each should explain, for a reader without access to the author's conversation history:
+
+- Purpose and the capabilities it provides.
+- Its capability contract: inputs, outputs, preconditions, effects, and failure conditions.
+- Implementation form (WASM component, native library, or service) and, for a service, its operational justification and lifecycle policy.
+- Resource requirements and host-provided resources it relies on.
+- Entry points, control flow, and failure modes.
+- How to modify, replace, or remove it (invariant 23).
+- What has been verified through the user-facing path, and what has not.

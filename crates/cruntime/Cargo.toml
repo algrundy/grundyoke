@@ -1,0 +1,10 @@
+[package]
+name = "cruntime"
+description = "Capability execution environment"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# No dependencies. Permitted internal dependencies are documented in
+# ARCHITECTURE.md; add them only when an implementation requires them.
+[dependencies]

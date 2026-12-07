@@ -130,3 +130,54 @@ Every significant capability and piece of persistent state must have an identifi
 Components and abstractions must be designed so they can be replaced or removed without unnecessarily destabilizing unrelated capabilities.
 
 Developers must be willing to delete unnecessary implementations rather than continually accommodate them.
+
+### Component Primacy and Service Justification
+
+Codiak implements capabilities as composable, invocation-based components by default.
+
+A capability may be implemented as an independently managed service only when a demonstrated operational requirement justifies it, including:
+
+- Substantial initialization costs that cannot reasonably be amortized by the component host.
+- A material benefit from maintaining live resources between invocations.
+- Native runtime or dependency requirements incompatible with the component environment.
+- Necessary process isolation, independent resource management, or independent scaling.
+
+Logical separation of functionality alone does not justify service separation.
+
+Where practical, shared resources shall be maintained by the host rather than introducing additional services.
+
+Service implementations must document their justification, resource requirements, startup costs, and lifecycle policy. Continuous operation must be independently justified; services should support on-demand execution where practical.
+
+The distinction between components and services must remain transparent to Wallace and human operators at the capability interface. Both must participate in the same composition, execution, authorization, observability, and provenance mechanisms.
+
+### Separation of Logical and Operational Boundaries
+
+Logical boundaries define responsibility, ownership, and contracts. Operational boundaries define process isolation, deployment, and resource management.
+
+A logical boundary must not automatically create an operational boundary.
+
+Codiak may contain many independently developed components while maintaining a small number of independently running processes.
+
+### Recipe persistence. Recipes are durable, versioned, inspectable objects independent of the agent and language runtime that authored them.
+
+Policy persistence. Policies are durable, versioned objects with explicit scope, authority, and enforcement semantics.
+
+Representation independence. The validity and execution of a recipe must not depend on the interface or language used to author it.
+
+Execution ownership. CPM owns durable execution state. Language runtimes must not become authoritative over job progress or recovery.
+
+Policy precedence. Recipes cannot circumvent or weaken the policies governing their execution.
+
+Constrained autonomy. Wallace must be permitted to determine how objectives are accomplished within explicitly defined capabilities, policies, and operational constraints.
+
+Model independence. Wallace's identity, objectives, knowledge, procedural capabilities, and operational continuity must not depend on a particular inference model.
+
+Action semantics. Capabilities must expose sufficient information for Wallace to determine their applicability, requirements, outputs, effects, and constraints.
+
+Adaptive composition. Wallace must be able to construct and revise plans in response to observations rather than being restricted to predetermined workflows.
+
+Declarative governance. Persistent rules and policies must define the boundaries of permissible behavior without unnecessarily prescribing the sequence of actions.
+
+Observable decisions. Wallace's selected actions, stated rationale, alternatives considered when recorded, observations, and outcomes must be available for human inspection.
+
+Procedural knowledge. Wallace must be capable of retaining, discovering, and reusing successful compositions of capabilities independently of model training.

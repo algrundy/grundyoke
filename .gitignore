@@ -1,0 +1,10 @@
+# Cargo build output
+/target/
+
+# Cargo.lock is committed: the workspace produces a binary (codiak).
+
+# Editor and OS artifacts
+.idea/
+.vscode/
+*.swp
+.DS_Store

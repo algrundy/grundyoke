@@ -1,0 +1,23 @@
+[workspace]
+# Resolver 3 is the default for edition 2024; a virtual manifest must state it explicitly.
+resolver = "3"
+# Members are listed explicitly so that adding a crate is a deliberate, reviewable change.
+members = [
+    "crates/codiak",
+    "crates/cpm",
+    "crates/sact",
+    "crates/cruntime",
+    "crates/crules",
+    "crates/cmcp",
+    "crates/wallace",
+]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+# Nothing in this repository is published; there are no release pipelines.
+publish = false
+
+# Intentionally empty. Third-party dependencies are added only when an
+# implementation task demonstrates the need. See ARCHITECTURE.md.
+[workspace.dependencies]

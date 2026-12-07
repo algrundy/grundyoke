@@ -1,0 +1,38 @@
+# Architectural decision records
+
+Significant architectural decisions are recorded here (invariant 19). Each record states the problem, the alternatives considered, the chosen approach, and its consequences.
+
+## Conventions
+
+- One file per decision: `NNNN-short-title.md`, numbered sequentially.
+- Status is one of: **Proposed** (an agent's or human's recommendation, not yet approved), **Accepted** (approved by a human), **Superseded by NNNN**, or **Rejected**.
+- Agents may write *Proposed* records. Only a human can make a decision *Accepted* (see AGENTS.md, "Human Authority").
+- Do not rewrite an accepted record to reflect a new direction. Write a new record that supersedes it.
+
+## Template
+
+```markdown
+# NNNN — Title
+
+- Status: Proposed | Accepted | Superseded by NNNN | Rejected
+- Date: YYYY-MM-DD
+- Decided by: (human name/role, or "pending")
+
+## Context
+What problem is being solved, and what forces apply.
+
+## Decision
+What was decided.
+
+## Alternatives considered
+What else was considered and why it was not chosen.
+
+## Consequences
+What becomes easier, what becomes harder, what follow-up is required.
+```
+
+## Index
+
+| # | Title | Status |
+|---|---|---|
+| [0001](0001-repository-structure-and-crate-boundaries.md) | Repository structure and initial crate boundaries | Accepted (structure), Proposed (scaffold details) |
