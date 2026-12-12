@@ -47,4 +47,4 @@ mod services;
 
 pub use components::{read_artifact, releases};
 pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
-pub use local::{Actor, Coordinator, Run, inspect};
+pub use local::{Actor, Coordinator, Run, cancel, inspect};

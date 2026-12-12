@@ -41,3 +41,4 @@ What becomes easier, what becomes harder, what follow-up is required.
 | [0004](0004-external-components-and-services.md) | External components and services | Accepted |
 | [0005](0005-table-definitions-and-dataset-revisions.md) | Table definitions, append-only dataset revisions, and links | Proposed |
 | [0006](0006-duckdb-dataset-storage.md) | Typed DuckDB dataset storage and SQLite operational receipts | Implemented |
+| [0007](0007-electron-desktop.md) | Electron live desktop and recorded cancellation | Proposed (the move to Electron directed by the human lead) |

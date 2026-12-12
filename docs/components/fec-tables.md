@@ -14,6 +14,7 @@ All tools are served over the same MCP connection as the [INDIV tools](fec-indiv
 | `fec_profile` | `read_source` | Measures a bounded prefix of a retained member: field counts and, per position, the longest value, empty and distinct counts, uniqueness, and which types every value parses as. |
 | `fec_propose_table` | `record_evidence` | Checks a proposed definition against the latest retained documentation for the archive's dataset and up to 100,000 rows of the archive. Records the definition and the check, whether it passes or not. |
 | `fec_publish_table` | `write_dataset` | Appends a revision (snapshot) under a validated definition, gated by `policies/local-datasets.star`. |
+| `dataset_catalog` | `read_source` | Lists published revisions and saved links, including their IDs, coverage, and counts. |
 | `table_link` | `record_evidence` | Checks and records a many-to-one link from a field of one revision to the key of another revision of the same cycle. |
 | `table_join` | `read_source` | Returns a page of left-joined rows with both source lines. Set `verify` to recompute the full result digest. |
 | `fec_source_lines` | `read_source` | Reopens physical lines of a retained archive by SHA-256 and line number. |
@@ -22,18 +23,15 @@ All tools are served over the same MCP connection as the [INDIV tools](fec-indiv
 
 ## Running the workflow
 
-Build as in the [workspace setup](../../README.md#development). The operator's `--allow-full-import` grant is needed because the Committee Master is published whole.
+From the checkout, run the launcher with Python 3, Rust, and a running Ollama instance with `qwen3.5:9b` installed.
 
-```sh
-OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama \
-  cargo run --locked -p codiak -- --max-download-mib 32 --allow-full-import \
-  wallace --model qwen3.5:9b 'Find and retain the official FEC file descriptions and headers for Committee Master and individual contributions. Fetch both archives for the cycle ending in 1980. ...'
-cargo run --locked -p codiak -- inspect RUN_ID
+```bash
+./run-fec.py
 ```
 
-The whole objective takes about 20 tool calls. With Qwen 3.5 9B, the conversation needed about 33,000 tokens, so set `OLLAMA_CONTEXT_LENGTH` to 65536 or more. At 32768 the final answer is truncated, and Wallace records the run as failed ("the model ended without a final report"). The committed work can still be inspected.
+The launcher builds Codiak once. Two Wallace runs infer and publish the 1980 Committee Master and 25 contribution rows. The launcher then links those revisions, appends the 1982 Committee Master under the validated definition, and verifies the pinned 1980 join. It prints the DuckDB table names and audit commands. The default state directory is `.codiak`. Use `--state PATH` for an isolated run or `--full-indiv` for the full historical contributions archive. Set `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `--model` to use another provider. If a step fails, the Codiak run IDs printed during execution remain available for inspection.
 
-A human runs the same steps with `codiak call`. Each call is its own run.
+A human runs the same steps with `codiak call`. Build as in the [workspace setup](../../README.md#development). Each call is its own run.
 
 ```sh
 C="cargo run --locked -p codiak -- --max-download-mib 32"
@@ -110,5 +108,7 @@ LIMIT 5;
 - **Backup and migration**. Back up both databases and their retained archives together with the writer stopped. See [decision 0006](../decisions/0006-duckdb-dataset-storage.md) for the older-revision migration and failure handling.
 
 ## Verification
+
+The launcher was run with the local Qwen model against a separate test state. The default run matched all 25 contributions. A second invocation from outside the checkout used `--full-indiv`, reused both committee revisions, and retained all 308,696 contributions with 10 unmatched. Both runs verified the pinned 1980 join after the 1982 append.
 
 See [work item 0004](../../work/active/0004-fec-committee-history.md#verification) for the recorded runs.

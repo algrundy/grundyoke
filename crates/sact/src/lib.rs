@@ -52,13 +52,15 @@ pub enum Capability {
     Import,
     ProposeTable,
     PublishTable,
+    DatasetCatalog,
     Link,
     Join,
     SourceLines,
+    SecCompanyConcept,
 }
 
 impl Capability {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 12] = [
         Self::Search,
         Self::Documentation,
         Self::Download,
@@ -66,9 +68,11 @@ impl Capability {
         Self::Import,
         Self::ProposeTable,
         Self::PublishTable,
+        Self::DatasetCatalog,
         Self::Link,
         Self::Join,
         Self::SourceLines,
+        Self::SecCompanyConcept,
     ];
 
     pub fn name(self) -> &'static str {
@@ -80,9 +84,11 @@ impl Capability {
             Self::Import => "fec_import",
             Self::ProposeTable => "fec_propose_table",
             Self::PublishTable => "fec_publish_table",
+            Self::DatasetCatalog => "dataset_catalog",
             Self::Link => "table_link",
             Self::Join => "table_join",
             Self::SourceLines => "fec_source_lines",
+            Self::SecCompanyConcept => "sec_company_concept",
         }
     }
 
@@ -109,6 +115,9 @@ impl Capability {
             Self::PublishTable => {
                 "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
             }
+            Self::DatasetCatalog => {
+                "Discover published dataset revisions and saved links in this Codiak state. Returns 20 newest entries per list, including row counts, coverage, revision IDs, and link IDs. Use offset to page older entries."
+            }
             Self::Link => {
                 "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
             }
@@ -118,14 +127,17 @@ impl Capability {
             Self::SourceLines => {
                 "Reopen physical lines of a retained FEC archive by its SHA-256 and one-based line number, after verifying the archive's digest."
             }
+            Self::SecCompanyConcept => {
+                "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations."
+            }
         }
     }
 
     pub fn effect(self) -> &'static str {
         match self {
             Self::Search => "network_read",
-            Self::Documentation | Self::Download => "retain_source",
-            Self::Profile | Self::Join | Self::SourceLines => "read_source",
+            Self::Documentation | Self::Download | Self::SecCompanyConcept => "retain_source",
+            Self::Profile | Self::DatasetCatalog | Self::Join | Self::SourceLines => "read_source",
             Self::ProposeTable | Self::Link => "record_evidence",
             Self::Import | Self::PublishTable => "write_dataset",
         }
@@ -140,11 +152,39 @@ impl Capability {
             Self::Import => schema_for!(ImportArgs).to_value(),
             Self::ProposeTable => schema_for!(ProposeTableArgs).to_value(),
             Self::PublishTable => schema_for!(PublishTableArgs).to_value(),
+            Self::DatasetCatalog => schema_for!(DatasetCatalogArgs).to_value(),
             Self::Link => schema_for!(LinkArgs).to_value(),
             Self::Join => schema_for!(JoinArgs).to_value(),
             Self::SourceLines => schema_for!(SourceLinesArgs).to_value(),
+            Self::SecCompanyConcept => schema_for!(SecCompanyConceptArgs).to_value(),
         }
     }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct DatasetCatalogArgs {
+    /// Number of entries to skip in each newest-first list.
+    pub offset: Option<u32>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SecCompanyConceptArgs {
+    /// SEC issuer CIK, such as 1043277 for C.H. Robinson.
+    pub cik: u64,
+    /// XBRL taxonomy, such as us-gaap.
+    pub taxonomy: String,
+    /// Exact XBRL concept tag.
+    pub concept: String,
+    /// Reported unit, such as USD.
+    pub unit: String,
+    /// Exact reporting period end in YYYY-MM-DD form.
+    pub period_end: String,
+    /// Reporting period start in YYYY-MM-DD form. Omit when only the end date is known.
+    pub period_start: Option<String>,
+    /// Filing form, such as 10-K. Omit to include observations from all forms.
+    pub form: Option<String>,
 }
 
 /// An FEC bulk dataset that Codiak knows how to acquire.

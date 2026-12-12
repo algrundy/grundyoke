@@ -1,0 +1,29 @@
+# 0006 — Full-cycle donor ranking
+
+- Status **backlog**, proposed 2026-12-12 by the development agent at the human lead's request. No owner.
+
+## Objective
+
+Answer "who are the top individual donors in a cycle?" from a **complete** INDIV snapshot. Use a deterministic DuckDB aggregation whose receipt pins the revision and states its coverage.
+
+## Context
+
+On 2026-12-12 a desktop question asked for the top 10 individual donors in the 2026 cycle. This is run 2 in the local `.codiak` state. Wallace did the following:
+
+- Retained the 2.7 GB `indiv26.zip` archive.
+- Called the legacy `fec_import` twice. Both calls failed because the legacy INDIV parser component (`target/fec-indiv.component.wasm`) was not built.
+- Validated a definition on the second proposal.
+- Published a 50,000-row prefix (revision 1, coverage `prefix`).
+
+A ranking from a prefix is not a ranking of the cycle. No tool aggregates a revision, so the model would have to rank rows itself.
+
+## Proposed scope
+
+- Publish a complete INDIV snapshot for a modern cycle under the existing full-import grant. Measure load time, disk size, and peak memory. This is also the benchmark open in [0004](../active/0004-fec-committee-history.md).
+- Add a read-only aggregation tool. It groups a pinned revision by documented fields (for example `NAME`, `ZIP_CODE`), sums `TRANSACTION_AMT`, and returns the top N. The receipt records the revision ID, coverage, the query, and source lines for each group's contributing rows.
+- Refuse an unqualified ranking over a `prefix` revision, or state the coverage explicitly.
+- Decide with the human how to treat donor identity. FEC names are not unique people, so a ranking by name and ZIP is a ranking of name strings.
+
+## Open questions
+
+- Whether `fec_import` should stay visible to Wallace while its component is not built. The 0003 cutover would remove it.

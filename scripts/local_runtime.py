@@ -1,0 +1,45 @@
+"""Shared setup for the local Codiak launchers."""
+
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+
+ROOT = Path(__file__).resolve().parents[1]
+LOCAL_MODEL_URL = "http://127.0.0.1:11434/v1"
+
+
+def model_environment():
+    env = os.environ.copy()
+    if not env.get("OPENAI_BASE_URL") and not env.get("OPENAI_API_KEY"):
+        env["OPENAI_BASE_URL"] = LOCAL_MODEL_URL
+    local_urls = (LOCAL_MODEL_URL, "http://localhost:11434/v1")
+    if env.get("OPENAI_BASE_URL", "").rstrip("/") in local_urls and not env.get("OPENAI_API_KEY"):
+        env["OPENAI_API_KEY"] = "ollama"
+    return env
+
+
+def run_json(command, env):
+    result = subprocess.run(
+        command, cwd=ROOT, env=env, text=True, stdout=subprocess.PIPE, check=True
+    )
+    return json.loads(result.stdout)
+
+
+def build_codiak(env):
+    env.setdefault("DUCKDB_DOWNLOAD_LIB", "1")
+    metadata = run_json([
+        "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1",
+    ], env)
+    target = Path(metadata["target_directory"])
+    print("Building Codiak", flush=True)
+    subprocess.run(["cargo", "build", "--locked", "-p", "codiak"],
+                   cwd=ROOT, env=env, check=True)
+    variable = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
+    paths = [str(target / "debug" / "deps")]
+    if env.get(variable):
+        paths.append(env[variable])
+    env[variable] = os.pathsep.join(paths)
+    return target / "debug" / "codiak", variable

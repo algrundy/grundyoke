@@ -4,14 +4,16 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use cruntime::fec;
 use cruntime::vact::{HostConfig, HostStats, VactHost};
-use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
+use cruntime::{fec, sec};
+use rusqlite::{
+    Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
+};
 use sact::{
     Capability, DEFAULT_JOIN_ROWS, DEFAULT_PROFILE_ROWS, DEFAULT_SAMPLE_ROWS, Dataset,
-    DocumentationArgs, DownloadArgs, ImportArgs, JoinArgs, LinkArgs, MAX_JOIN_ROWS,
-    MAX_PROFILE_ROWS, MAX_SAMPLE_ROWS, MAX_SOURCE_LINES, ProfileArgs, ProposeTableArgs,
-    PublishTableArgs, SearchArgs, Source, SourceLinesArgs, TableDefinition,
+    DatasetCatalogArgs, DocumentationArgs, DownloadArgs, ImportArgs, JoinArgs, LinkArgs,
+    MAX_JOIN_ROWS, MAX_PROFILE_ROWS, MAX_SAMPLE_ROWS, MAX_SOURCE_LINES, ProfileArgs,
+    ProposeTableArgs, PublishTableArgs, SearchArgs, Source, SourceLinesArgs, TableDefinition,
 };
 use serde_json::{Value, json};
 
@@ -75,6 +77,7 @@ impl Coordinator {
         state_lock
             .try_lock()
             .context("another Codiak process is using this state directory")?;
+        remove_partial_files(state)?;
         let mut db = Connection::open(state.join("codiak.sqlite3"))?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch(
@@ -362,6 +365,27 @@ impl Coordinator {
                     })
                 })
             }
+            Capability::DatasetCatalog => {
+                let args: DatasetCatalogArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| {
+                    datasets::catalog(tx, args.offset.unwrap_or(0))
+                })
+            }
+            Capability::SecCompanyConcept => {
+                let fetched = sec::fetch(serde_json::from_value(arguments)?)?;
+                let (digest, bytes) = put_reader(&self.state, &mut fetched.bytes.as_slice())?;
+                let digest = cruntime::vact::label(&digest);
+                complete(db, attempt, |tx| {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, ?3)",
+                        params![digest, bytes, fetched.url],
+                    )?;
+                    let mut result = serde_json::to_value(fetched.result)?;
+                    result["source"] =
+                        json!({"url": fetched.url, "digest": digest, "bytes": bytes});
+                    Ok(result)
+                })
+            }
             Capability::Link => {
                 let args: LinkArgs = serde_json::from_value(arguments)?;
                 complete(db, attempt, |tx| {
@@ -621,12 +645,66 @@ fn resolve_source(db: &Connection, cycle: u16, digest: &str) -> Result<Source> {
     })
 }
 
+/// Removes partial downloads and staged artifacts left by a writer that was
+/// stopped or cancelled. Only the holder of the writer lock calls this, so
+/// no live process owns them.
+fn remove_partial_files(state: &Path) -> Result<()> {
+    for directory in [
+        state.join("archives"),
+        state.join("artifacts").join(".incoming"),
+    ] {
+        let Ok(entries) = fs::read_dir(&directory) else {
+            continue;
+        };
+        for entry in entries {
+            let entry = entry?;
+            if entry.file_name().to_string_lossy().starts_with(".tmp")
+                && entry.file_type()?.is_file()
+            {
+                fs::remove_file(entry.path())?;
+            }
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn finish_attempt(db: &Connection, id: i64, status: &str, output: &Value) -> Result<()> {
     db.execute(
         "UPDATE attempts SET status=?1, output=?2, finished_at=CURRENT_TIMESTAMP WHERE id=?3",
         params![status, output.to_string(), id],
     )?;
     Ok(())
+}
+
+/// Records that the operator stopped a run before it finished.
+///
+/// This opens its own connection because the coordinator's connection may be
+/// held by the attempt being stopped. The caller exits the process
+/// afterwards, so SQLite rolls back any work an attempt had not committed.
+/// An attempt that commits before the exit keeps its own final status.
+/// Returns false if the run had already ended.
+pub fn cancel(state: &Path, run_id: i64, reason: &str) -> Result<bool> {
+    let mut db = Connection::open_with_flags(
+        state.join("codiak.sqlite3"),
+        OpenFlags::SQLITE_OPEN_READ_WRITE,
+    )?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute_batch("PRAGMA synchronous=FULL;")?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
+    let cancelled = tx.execute(
+        "UPDATE runs SET status='cancelled', result=?2, finished_at=CURRENT_TIMESTAMP
+         WHERE id=?1 AND status='running'",
+        params![run_id, reason],
+    )? == 1;
+    if cancelled {
+        tx.execute(
+            "UPDATE attempts SET status='cancelled', output=?2, finished_at=CURRENT_TIMESTAMP
+             WHERE run_id=?1 AND status IN ('queued', 'running')",
+            params![run_id, json!({ "error": reason }).to_string()],
+        )?;
+    }
+    tx.commit()?;
+    Ok(cancelled)
 }
 
 pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
@@ -666,4 +744,47 @@ pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
         "attempts": attempts,
         "datasets": datasets::evidence(&tx, run_id)?,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn cancel_records_the_run_and_its_unfinished_attempts() -> Result<()> {
+        let directory = tempfile::tempdir()?;
+        let db = Connection::open(directory.path().join("codiak.sqlite3"))?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch(
+            "INSERT INTO runs(actor, objective, full_granted) VALUES('wallace', 'q', 0);
+             INSERT INTO attempts(run_id, capability, version, arguments, effect, status, output)
+                 VALUES(1, 'fec_search', '0', '{}', 'network_read', 'completed', '{}');
+             INSERT INTO attempts(run_id, capability, version, arguments, effect)
+                 VALUES(1, 'fec_download', '0', '{}', 'retain_source');",
+        )?;
+        assert!(cancel(
+            directory.path(),
+            1,
+            "cancelled by the operator (SIGTERM)"
+        )?);
+        let report = inspect(directory.path(), 1)?;
+        assert_eq!(report["run"]["status"], "cancelled");
+        assert_eq!(
+            report["run"]["result"],
+            "cancelled by the operator (SIGTERM)"
+        );
+        assert_eq!(report["attempts"][0]["status"], "completed");
+        assert_eq!(report["attempts"][1]["status"], "cancelled");
+        assert_eq!(
+            report["attempts"][1]["output"]["error"],
+            "cancelled by the operator (SIGTERM)"
+        );
+        // A run that already ended keeps its outcome.
+        assert!(!cancel(directory.path(), 1, "again")?);
+        assert_eq!(
+            inspect(directory.path(), 1)?["run"]["result"],
+            "cancelled by the operator (SIGTERM)"
+        );
+        Ok(())
+    }
 }

@@ -30,7 +30,7 @@
 //! See `ARCHITECTURE.md` at the repository root.
 
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail, ensure};
@@ -190,12 +190,25 @@ async fn main() -> Result<()> {
         Command::Mcp => (Actor::McpClient, "local MCP session"),
         _ => unreachable!("handled above"),
     };
+    let serving = matches!(cli.command, Command::Mcp);
+    // Listen before the run exists so a stop request is never missed. The
+    // MCP server keeps the default signal behavior of a stdio server.
+    let mut stop = if serving {
+        None
+    } else {
+        Some(StopSignals::listen()?)
+    };
     let run = Arc::new(coordinator.begin(actor, objective, cli.allow_full_import)?);
     eprintln!("Codiak run {}", run.id);
     let server = cmcp::Server::new(Arc::clone(&coordinator), Arc::clone(&run));
 
-    let serving = matches!(cli.command, Command::Mcp);
-    let result = execute(server, cli.command).await;
+    let result = match stop.as_mut() {
+        None => execute(server, cli.command).await,
+        Some(stop) => tokio::select! {
+            result = execute(server, cli.command) => result,
+            signal = stop.recv() => cancel(&cli.state, run.id, signal),
+        },
+    };
     if serving {
         // Live runtime counters for the session; durable state is in SQLite.
         eprintln!(
@@ -269,6 +282,61 @@ async fn call(client: &rmcp::service::ServerSink, tool: String, arguments: &str)
         .context("MCP tool returned no structured result")
 }
 
+/// Records an operator's stop request in CPM and exits. The attempt in
+/// progress, if any, ends with the process: SQLite rolls back whatever it
+/// had not committed, and CPM's record says the run was cancelled.
+fn cancel(state: &Path, run_id: i64, signal: &str) -> ! {
+    let reason = format!("cancelled by the operator ({signal})");
+    match cpm::cancel(state, run_id, &reason) {
+        Ok(true) => eprintln!("Codiak run {run_id} cancelled"),
+        Ok(false) => eprintln!("Codiak run {run_id} had already ended"),
+        Err(error) => eprintln!(
+            "Codiak run {run_id} stopped without recording the cancellation: {error:#}. \
+             The next Codiak process records it as interrupted."
+        ),
+    }
+    std::process::exit(if signal == "SIGINT" { 130 } else { 143 });
+}
+
+#[cfg(unix)]
+struct StopSignals {
+    terminate: tokio::signal::unix::Signal,
+    interrupt: tokio::signal::unix::Signal,
+}
+
+#[cfg(unix)]
+impl StopSignals {
+    fn listen() -> Result<Self> {
+        use tokio::signal::unix::{SignalKind, signal};
+        Ok(Self {
+            terminate: signal(SignalKind::terminate())?,
+            interrupt: signal(SignalKind::interrupt())?,
+        })
+    }
+
+    async fn recv(&mut self) -> &'static str {
+        tokio::select! {
+            _ = self.terminate.recv() => "SIGTERM",
+            _ = self.interrupt.recv() => "SIGINT",
+        }
+    }
+}
+
+#[cfg(not(unix))]
+struct StopSignals;
+
+#[cfg(not(unix))]
+impl StopSignals {
+    fn listen() -> Result<Self> {
+        Ok(Self)
+    }
+
+    async fn recv(&mut self) -> &'static str {
+        let _ = tokio::signal::ctrl_c().await;
+        "Ctrl-C"
+    }
+}
+
 fn print_json(value: &Value) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
@@ -277,7 +345,10 @@ fn print_json(value: &Value) -> Result<()> {
 fn summarize_inspection(report: &mut Value) {
     if let Some(attempts) = report["attempts"].as_array_mut() {
         for attempt in attempts {
-            let failed = matches!(attempt["status"].as_str(), Some("failed" | "denied"));
+            let failed = matches!(
+                attempt["status"].as_str(),
+                Some("failed" | "denied" | "cancelled" | "interrupted")
+            );
             if let Some(fields) = attempt.as_object_mut() {
                 fields.remove("arguments");
                 fields.remove("policy");

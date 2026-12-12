@@ -18,7 +18,7 @@ The architecture separates five concerns:
 | Execution | How is authorized work actually run? | `cruntime` |
 | Decision-making | Which actions should be taken to pursue an objective? | `wallace` or a human |
 
-`cmcp` and the eventual UI are interfaces. `codiak` assembles everything into one application.
+`cmcp` and the desktop in `ui/desktop/` are interfaces. `codiak` assembles the backend. The Electron desktop runs each question through the normal `codiak wallace` command, follows the active attempt with read-only `codiak inspect`, and shows the persisted receipt. Cancellation is recorded by Codiak in CPM. See [Live Codiak desktop](docs/desktop.md) and [decision 0007](docs/decisions/0007-electron-desktop.md).
 
 ## 2. Repository layout
 

@@ -326,6 +326,24 @@ pub(crate) fn migrate_rows(db: &mut Connection, state: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Bounded discovery of committed revisions and links from operational state.
+pub(crate) fn catalog(db: &Connection, offset: u32) -> Result<Value> {
+    let text: String = db.query_row(
+        "SELECT json_object('offset',?1,'page_size',20,
+             'revisions',json((SELECT json_group_array(json_object('revision_id',id,'table',table_name,
+                 'cycle',scope,'coverage',coverage,'rows',rows)) FROM (
+                     SELECT id,table_name,scope,coverage,rows FROM dataset_revisions WHERE status='published'
+                     ORDER BY id DESC LIMIT 20 OFFSET ?1))),
+             'links',json((SELECT json_group_array(json_object('link_id',id,'left_revision',left_revision,
+                 'right_revision',right_revision,'matched',matched,'unmatched',unmatched,'empty',empty)) FROM (
+                     SELECT id,left_revision,right_revision,matched,unmatched,empty FROM table_links
+                     ORDER BY id DESC LIMIT 20 OFFSET ?1))))",
+        [offset],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&text)?)
+}
+
 /// A revision's receipt.
 pub(crate) fn revision(db: &Connection, id: i64) -> Result<Value> {
     let text: String = db

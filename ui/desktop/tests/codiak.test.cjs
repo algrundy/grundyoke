@@ -1,0 +1,127 @@
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const test = require('node:test');
+const { CodiakRuns, validQuestion, validRunId } = require('../electron/codiak.cjs');
+const { fileForRequest } = require('../electron/assets.cjs');
+
+const binary = path.join(__dirname, 'fixtures', 'fake-codiak.cjs');
+
+function harness(options = {}) {
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'codiak-desktop-'));
+  const events = [];
+  let resolveFinished;
+  const finished = new Promise((resolve) => { resolveFinished = resolve; });
+  const waiters = [];
+  const runs = new CodiakRuns({ binary, state, model: 'test-model', fullImport: false }, (event) => {
+    events.push(event);
+    if (event.type === 'finished') resolveFinished(event);
+    for (const waiter of waiters.splice(0)) waiter();
+  }, { pollMs: 40, graceMs: 300, ...options });
+  const until = async (predicate) => {
+    while (!predicate()) await new Promise((resolve) => waiters.push(resolve));
+  };
+  return { runs, events, finished, until };
+}
+
+test('a question reports its run, the active tool, and the recorded answer', async () => {
+  const { runs, events, finished } = harness();
+  runs.ask('answer');
+  assert.throws(() => runs.ask('again'), /already working/);
+  const done = await finished;
+  assert.deepEqual(events[0].type, 'started');
+  assert.ok(events.some((event) => event.type === 'run' && event.runId === 7));
+  const tools = events.filter((event) => event.type === 'activity' && event.attempt).map((event) => event.attempt.capability);
+  assert.ok(tools.includes('dataset_catalog'), `saw ${tools}`);
+  assert.equal(done.status, 'completed');
+  assert.equal(done.runId, 7);
+  assert.equal(done.answer, 'Link **2** matched 25 of 25.');
+  assert.equal(done.receipt.attempts.length, 2);
+  assert.equal(done.receipt.attempts[0].arguments, '{"link":2}');
+  assert.equal(done.receipt.links[0].digest, 'f4116d7f9af171c0add4d1d2');
+  assert.equal(runs.active, null);
+});
+
+test('cancel stops the run and shows the outcome CPM recorded', async () => {
+  const { runs, events, finished, until } = harness();
+  runs.ask('hang');
+  await until(() => events.some((event) => event.type === 'activity'));
+  assert.equal(runs.cancel(), true);
+  const done = await finished;
+  assert.ok(events.some((event) => event.type === 'cancelling'));
+  assert.equal(done.status, 'cancelled');
+  assert.equal(done.error, 'cancelled by the operator (SIGTERM)');
+  assert.equal(done.receipt.attempts[0].status, 'cancelled');
+  assert.equal(runs.cancel(), false);
+});
+
+test('a failure surfaces the recorded error, the failed attempt, and the run ID', async () => {
+  const { runs, finished } = harness();
+  runs.ask('fail');
+  const done = await finished;
+  assert.equal(done.status, 'failed');
+  assert.equal(done.runId, 7);
+  assert.match(done.error, /ended without a final report/);
+  assert.match(done.receipt.attempts[0].error, /fec-indiv\.component\.wasm/);
+});
+
+test('a process that never starts a run reports Codiak\'s error', async () => {
+  const { runs, finished } = harness();
+  runs.ask('nostart');
+  const done = await finished;
+  assert.equal(done.status, 'failed');
+  assert.equal(done.runId, null);
+  assert.match(done.error, /another Codiak process/);
+});
+
+test('a run that ignores cancellation is killed and reported as unrecorded', async () => {
+  const { runs, events, finished, until } = harness();
+  runs.ask('stubborn');
+  await until(() => events.some((event) => event.type === 'run'));
+  runs.cancel();
+  const done = await finished;
+  assert.equal(done.status, 'stopped');
+  assert.match(done.error, /records run 7 as interrupted/);
+});
+
+test('reopening reads the run from the record', async () => {
+  const { runs, finished } = harness();
+  runs.ask('answer');
+  await finished;
+  const receipt = await runs.open('7');
+  assert.equal(receipt.status, 'completed');
+  assert.equal(receipt.answer, 'Link **2** matched 25 of 25.');
+  assert.equal(receipt.objective, 'answer');
+  await assert.rejects(runs.open(99), /find run by ID/);
+});
+
+test('an interrupted run explains its missing outcome', () => {
+  const { receipt } = require('../electron/codiak.cjs');
+  const recorded = receipt({ run: { id: 2, objective: 'q', status: 'interrupted', result: null }, attempts: [], datasets: {} });
+  assert.match(recorded.error, /stopped without recording an outcome/);
+});
+
+test('inputs are validated before reaching Codiak', () => {
+  assert.throws(() => validQuestion('   '), /Type a question/);
+  assert.throws(() => validQuestion('x'.repeat(12001)), /limited/);
+  assert.throws(() => validQuestion({}), /text/);
+  assert.equal(validRunId(' 12 '), 12);
+  for (const bad of ['0', '-1', '1.5', 'abc', '', 1.5, null, '1; rm']) assert.throws(() => validRunId(bad), /positive run ID/);
+});
+
+test('the protocol serves only files inside the bundle', () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codiak-bundle-'));
+  fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html>');
+  fs.mkdirSync(path.join(root, 'assets'));
+  fs.writeFileSync(path.join(root, 'assets', 'app.js'), '');
+  assert.equal(fileForRequest(root, 'codiak://app/'), path.join(root, 'index.html'));
+  assert.equal(fileForRequest(root, 'codiak://app/assets/app.js'), path.join(root, 'assets', 'app.js'));
+  assert.equal(fileForRequest(root, 'codiak://app/assets/missing.js'), null);
+  // Dot segments are normalized by the URL parser and stay inside the bundle.
+  assert.equal(fileForRequest(root, 'codiak://app/%2e%2e/%2e%2e/etc/passwd'), path.join(root, 'index.html'));
+  // An encoded slash would escape after decoding, so it is refused.
+  assert.equal(fileForRequest(root, 'codiak://app/..%2f..%2fetc%2fpasswd'), null);
+  assert.equal(fileForRequest(root, 'codiak://other/index.html'), null);
+  assert.equal(fileForRequest(root, 'file:///etc/passwd'), null);
+});

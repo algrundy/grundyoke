@@ -37,5 +37,6 @@
 
 pub mod analytical;
 pub mod fec;
+pub mod sec;
 pub mod service;
 pub mod vact;

@@ -1,6 +1,6 @@
 # Component documentation
 
-Documented capabilities include [FEC INDIV](fec-indiv.md), [FEC table inference and linking](fec-tables.md), [Vact component releases](vact.md), and [external Sact services](native-services.md).
+Documented capabilities include [FEC INDIV](fec-indiv.md), [FEC table inference and linking](fec-tables.md), [SEC EDGAR](sec.md), [Vact component releases](vact.md), and [external Sact services](native-services.md).
 
 One document per component (or service) goes here, named after the component. Each should explain, for a reader without access to the author's conversation history:
 
