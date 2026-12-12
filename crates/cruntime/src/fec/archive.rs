@@ -6,7 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use regex::Regex;
 use reqwest::blocking::Client;
-use sact::{Archive, Source};
+use sact::{Archive, Dataset, Source};
 use sha2::{Digest, Sha256};
 use tempfile::NamedTempFile;
 use zip::ZipArchive;
@@ -18,16 +18,66 @@ const FEC_BULK_BUCKET: &str =
 const MAX_CATALOG_BYTES: u64 = 4 * 1024 * 1024;
 pub(super) const MAX_MEMBER_BYTES: u64 = 128 * 1024 * 1024 * 1024;
 
-fn client(timeout: Duration, redirect: reqwest::redirect::Policy) -> Result<Client> {
+/// Where the FEC publishes one dataset. This is the FEC tooling's knowledge
+/// of the bulk catalog's layout; a changed layout is a visible failure.
+pub struct Spec {
+    /// Archive name prefix: `<prefix><yy>.zip`.
+    pub prefix: &'static str,
+    /// The single data member inside each archive.
+    pub member: &'static str,
+    /// Path of the official file description page under the FEC origin.
+    pub description: &'static str,
+    /// Header file name under `bulk-downloads/data_dictionaries/`.
+    pub header: &'static str,
+}
+
+pub fn spec(dataset: Dataset) -> Spec {
+    match dataset {
+        Dataset::IndividualContributions => Spec {
+            prefix: "indiv",
+            member: "itcont.txt",
+            description: "/campaign-finance-data/contributions-individuals-file-description/",
+            header: "indiv_header_file.csv",
+        },
+        Dataset::CommitteeMaster => Spec {
+            prefix: "cm",
+            member: "cm.txt",
+            description: "/campaign-finance-data/committee-master-file-description/",
+            header: "cm_header_file.csv",
+        },
+    }
+}
+
+impl Spec {
+    pub fn description_url(&self) -> String {
+        format!("{ORIGIN}{}", self.description)
+    }
+
+    pub fn header_key(&self) -> String {
+        format!("/bulk-downloads/data_dictionaries/{}", self.header)
+    }
+}
+
+/// Links the official catalog gives for one dataset.
+#[derive(Debug, serde::Serialize)]
+pub struct Catalog {
+    pub dataset: Dataset,
+    pub description_url: Option<String>,
+    pub header_url: Option<String>,
+    pub archives: Vec<Archive>,
+}
+
+pub(super) fn client(timeout: Duration, redirect: reqwest::redirect::Policy) -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("Codiak/0.1 (public FEC INDIV archive importer)")
+        .user_agent("Codiak/0.1 (public FEC bulk data importer)")
         .connect_timeout(Duration::from_secs(20))
         .timeout(timeout)
         .redirect(redirect)
         .build()?)
 }
 
-pub fn search(cycle: Option<u16>) -> Result<Vec<Archive>> {
+pub fn search(dataset: Dataset, cycle: Option<u16>) -> Result<Catalog> {
+    let spec = spec(dataset);
     let client = client(Duration::from_secs(45), reqwest::redirect::Policy::none())?;
     let response = client.get(CATALOG).send()?.error_for_status()?;
     ensure!(
@@ -43,7 +93,10 @@ pub fn search(cycle: Option<u16>) -> Result<Vec<Archive>> {
         "FEC catalog exceeded the size limit"
     );
 
-    let links = Regex::new(r#"href="(/files/bulk-downloads/([0-9]{4})/indiv[0-9]{2}\.zip)""#)?;
+    let links = Regex::new(&format!(
+        r#"href="(/files/bulk-downloads/([0-9]{{4}})/{}[0-9]{{2}}\.zip)""#,
+        spec.prefix
+    ))?;
     let mut results: Vec<_> = links
         .captures_iter(&html)
         .map(|captures| {
@@ -56,20 +109,28 @@ pub fn search(cycle: Option<u16>) -> Result<Vec<Archive>> {
         .collect::<Result<_>>()?;
     ensure!(
         !results.is_empty(),
-        "official FEC catalog contains no recognizable INDIV links"
+        "official FEC catalog contains no recognizable {} links",
+        dataset.name()
     );
     results.sort_unstable_by_key(|archive| std::cmp::Reverse(archive.cycle));
     results.dedup_by_key(|archive| archive.cycle);
     results.retain(|archive| cycle.is_none_or(|year| archive.cycle == year));
-    Ok(results)
+    // The catalog links the documentation; record what it actually offers.
+    let linked = |path: &str| {
+        html.contains(&format!("href=\"{path}\""))
+            .then(|| format!("{ORIGIN}{path}"))
+    };
+    Ok(Catalog {
+        dataset,
+        description_url: linked(spec.description),
+        header_url: linked(&format!("/files{}", spec.header_key())),
+        archives: results,
+    })
 }
 
-pub fn download(directory: &Path, cycle: u16, max_bytes: u64) -> Result<Source> {
-    ensure!(
-        cycle >= 1980 && cycle.is_multiple_of(2),
-        "provide an even election-cycle end year from 1980 onward"
-    );
-    let key = format!("/bulk-downloads/{cycle}/indiv{:02}.zip", cycle % 100);
+/// Fetches an object from the FEC bulk area. The only redirect followed is
+/// one hop to the same key in the FEC's current bulk bucket.
+pub(super) fn bulk_get(key: String, timeout: Duration) -> Result<reqwest::blocking::Response> {
     let url = format!("{ORIGIN}/files{key}");
     let redirect = reqwest::redirect::Policy::custom(move |attempt| {
         let target = attempt.url();
@@ -82,11 +143,26 @@ pub fn download(directory: &Path, cycle: u16, max_bytes: u64) -> Result<Source> 
         {
             attempt.follow()
         } else {
-            attempt.error("FEC archive redirect left the expected bulk-download location")
+            attempt.error("FEC redirect left the expected bulk-download location")
         }
     });
-    let client = client(Duration::from_secs(30 * 60), redirect)?;
-    let response = client.get(&url).send()?.error_for_status()?;
+    let client = client(timeout, redirect)?;
+    Ok(client.get(&url).send()?.error_for_status()?)
+}
+
+pub fn download(directory: &Path, dataset: Dataset, cycle: u16, max_bytes: u64) -> Result<Source> {
+    ensure!(
+        cycle >= 1980 && cycle.is_multiple_of(2),
+        "provide an even election-cycle end year from 1980 onward"
+    );
+    let spec = spec(dataset);
+    let key = format!(
+        "/bulk-downloads/{cycle}/{}{:02}.zip",
+        spec.prefix,
+        cycle % 100
+    );
+    let url = format!("{ORIGIN}/files{key}");
+    let response = bulk_get(key, Duration::from_secs(30 * 60))?;
     ensure!(
         response.status() == reqwest::StatusCode::OK,
         "expected a complete FEC archive"
@@ -111,7 +187,7 @@ pub fn download(directory: &Path, cycle: u16, max_bytes: u64) -> Result<Source> 
     );
 
     let mut zip = ZipArchive::new(temp.reopen()?).context("FEC response is not a ZIP archive")?;
-    let member = member_name(&mut zip)?;
+    let member = member_name(&mut zip, dataset)?;
     temp.as_file().sync_all()?;
     let path = source_path(directory, &sha256);
     if let Err(error) = temp.persist_noclobber(&path) {
@@ -123,6 +199,7 @@ pub fn download(directory: &Path, cycle: u16, max_bytes: u64) -> Result<Source> 
     }
     File::open(directory)?.sync_all()?;
     Ok(Source {
+        dataset,
         cycle,
         sha256,
         url,
@@ -131,17 +208,18 @@ pub fn download(directory: &Path, cycle: u16, max_bytes: u64) -> Result<Source> 
     })
 }
 
-pub(super) fn member_name(zip: &mut ZipArchive<File>) -> Result<String> {
+pub(super) fn member_name(zip: &mut ZipArchive<File>, dataset: Dataset) -> Result<String> {
+    let expected = spec(dataset).member;
     let mut names = zip
         .file_names()
-        .filter(|name| name.eq_ignore_ascii_case("itcont.txt"));
+        .filter(|name| name.eq_ignore_ascii_case(expected));
     let name = names
         .next()
-        .context("FEC ZIP has no itcont.txt member")?
+        .with_context(|| format!("FEC ZIP has no {expected} member"))?
         .to_owned();
     ensure!(
         names.next().is_none(),
-        "FEC ZIP has ambiguous itcont.txt members"
+        "FEC ZIP has ambiguous {expected} members"
     );
     drop(names);
     let file = zip.by_name(&name)?;

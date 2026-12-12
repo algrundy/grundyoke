@@ -4,12 +4,19 @@ use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
+use cruntime::fec;
 use cruntime::vact::{HostConfig, HostStats, VactHost};
-use rusqlite::{Connection, OpenFlags, Transaction, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, params};
 use sact::{
-    Capability, DEFAULT_SAMPLE_ROWS, DownloadArgs, ImportArgs, MAX_SAMPLE_ROWS, SearchArgs, Source,
+    Capability, DEFAULT_JOIN_ROWS, DEFAULT_PROFILE_ROWS, DEFAULT_SAMPLE_ROWS, Dataset,
+    DocumentationArgs, DownloadArgs, ImportArgs, JoinArgs, LinkArgs, MAX_JOIN_ROWS,
+    MAX_PROFILE_ROWS, MAX_SAMPLE_ROWS, MAX_SOURCE_LINES, ProfileArgs, ProposeTableArgs,
+    PublishTableArgs, SearchArgs, Source, SourceLinesArgs, TableDefinition,
 };
 use serde_json::{Value, json};
+
+use crate::components::{put_reader, read_recorded};
+use crate::datasets::{self, Denied};
 
 #[derive(Clone, Copy)]
 pub enum Actor {
@@ -31,7 +38,7 @@ impl Actor {
 pub struct Run {
     pub id: i64,
     pub(crate) actor: Actor,
-    full_granted: bool,
+    pub(crate) full_granted: bool,
 }
 
 pub struct Coordinator {
@@ -95,7 +102,15 @@ impl Coordinator {
             "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
             params![service_policy_sha256, crules::LOCAL_SERVICE_POLICY],
         )?;
+        tx.execute(
+            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+            params![
+                crules::dataset_policy_digest(),
+                crules::LOCAL_DATASET_POLICY
+            ],
+        )?;
         tx.commit()?;
+        datasets::migrate_rows(&mut db, state)?;
         Ok(Self {
             db: Mutex::new(db),
             _state_lock: state_lock,
@@ -175,7 +190,7 @@ impl Coordinator {
         )?;
         let attempt_id = db.last_insert_rowid();
 
-        let full_requested = matches!(capability, Capability::Import)
+        let full_requested = matches!(capability, Capability::Import | Capability::PublishTable)
             && arguments.get("full").and_then(Value::as_bool) == Some(true);
         let decision = crules::decide(
             run.actor.name(),
@@ -210,7 +225,18 @@ impl Coordinator {
             }
         }
 
-        let result = self.execute(&mut db, capability, arguments, attempt_id);
+        let result = self.execute(&mut db, run, capability, arguments, attempt_id);
+        if let Err(error) = &result
+            && let Some(denied) = error.downcast_ref::<Denied>()
+        {
+            finish_attempt(
+                &db,
+                attempt_id,
+                "denied",
+                &json!({"error": denied.to_string(), "dataset_policy": denied.evidence}),
+            )?;
+            bail!("attempt {attempt_id} {denied}");
+        }
         if let Err(error) = &result {
             finish_attempt(
                 &db,
@@ -225,71 +251,338 @@ impl Coordinator {
     fn execute(
         &self,
         db: &mut Connection,
+        run: &Run,
         capability: Capability,
         arguments: Value,
         attempt: i64,
     ) -> Result<Value> {
-        // Download before opening the SQL transaction. Its content-addressed file
-        // is published first, then made visible as a registered source by SQL.
-        let acquired = match capability {
-            Capability::Download => {
-                let args: DownloadArgs = serde_json::from_value(arguments.clone())?;
-                Some(cruntime::fec::download(
-                    &self.artifacts,
-                    args.cycle,
-                    self.max_download_bytes,
-                )?)
-            }
-            _ => None,
-        };
-        let tx = db.transaction()?;
-        let output = match capability {
+        match capability {
             Capability::Search => {
                 let args: SearchArgs = serde_json::from_value(arguments)?;
-                json!({"archives": cruntime::fec::search(args.cycle)?})
+                let catalog = fec::search(args.dataset, args.cycle)?;
+                complete(db, attempt, |_| Ok(json!(catalog)))
+            }
+            Capability::Documentation => {
+                let args: DocumentationArgs = serde_json::from_value(arguments)?;
+                self.documentation(db, args.dataset, attempt)
             }
             Capability::Download => {
-                let source = acquired.context("download returned no source")?;
-                tx.execute(
-                    "INSERT OR IGNORE INTO fec_sources(cycle, sha256, url, bytes, member) VALUES(?1,?2,?3,?4,?5)",
-                    params![source.cycle, source.sha256, source.url, source.bytes, source.member],
+                // Download before opening the SQL transaction. Its content-addressed
+                // file is published first, then made visible as a source by SQL.
+                let args: DownloadArgs = serde_json::from_value(arguments)?;
+                let source = fec::download(
+                    &self.artifacts,
+                    args.dataset,
+                    args.cycle,
+                    self.max_download_bytes,
                 )?;
-                json!(source)
+                complete(db, attempt, |tx| {
+                    tx.execute(
+                        "INSERT OR IGNORE INTO fec_sources(dataset, cycle, sha256, url, bytes, member)
+                         VALUES(?1,?2,?3,?4,?5,?6)",
+                        params![
+                            source.dataset.name(),
+                            source.cycle,
+                            source.sha256,
+                            source.url,
+                            source.bytes,
+                            source.member
+                        ],
+                    )?;
+                    Ok(json!(source))
+                })
+            }
+            Capability::Profile => {
+                let args: ProfileArgs = serde_json::from_value(arguments)?;
+                let rows = args.max_rows.unwrap_or(DEFAULT_PROFILE_ROWS);
+                ensure!(
+                    (1..=MAX_PROFILE_ROWS).contains(&rows),
+                    "max_rows must be between 1 and {MAX_PROFILE_ROWS}"
+                );
+                complete(db, attempt, |tx| {
+                    let source = resolve_source(tx, args.cycle, &args.sha256)?;
+                    Ok(json!(fec::profile(&self.artifacts, &source, rows)?))
+                })
             }
             Capability::Import => {
                 let args: ImportArgs = serde_json::from_value(arguments)?;
-                let limit = if args.full {
-                    ensure!(
-                        args.max_rows.is_none(),
-                        "full and max_rows cannot be combined"
-                    );
-                    None
-                } else {
-                    let limit = args.max_rows.unwrap_or(DEFAULT_SAMPLE_ROWS);
-                    ensure!(
-                        (1..=MAX_SAMPLE_ROWS).contains(&limit),
-                        "max_rows must be between 1 and {MAX_SAMPLE_ROWS}"
-                    );
-                    Some(limit)
-                };
-                let source = resolve_source(&tx, args.cycle, &args.sha256)?;
-                json!(cruntime::fec::import(
-                    &tx,
-                    &self.artifacts,
-                    &self.component,
-                    &source,
-                    limit
-                )?)
+                let limit = row_limit(args.full, args.max_rows)?;
+                complete(db, attempt, |tx| {
+                    let source = resolve_source(tx, args.cycle, &args.sha256)?;
+                    Ok(json!(fec::import(
+                        tx,
+                        &self.artifacts,
+                        &self.component,
+                        &source,
+                        limit
+                    )?))
+                })
             }
+            Capability::ProposeTable => {
+                let args: ProposeTableArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| self.propose(tx, run, args, attempt))
+            }
+            Capability::PublishTable => {
+                let args: PublishTableArgs = serde_json::from_value(arguments)?;
+                // No silent sample default: a partial reference table would
+                // turn into misses in every later link.
+                ensure!(
+                    args.full || args.max_rows.is_some(),
+                    "state the coverage: max_rows for a sample, or full for every row"
+                );
+                let limit = row_limit(args.full, args.max_rows)?;
+                let source = resolve_source(db, args.cycle, &args.sha256)?;
+                let definition = datasets::definition(db, args.definition)?;
+                let table = fec::table_name(source.dataset);
+                ensure!(
+                    definition.definition.name == table,
+                    "definition {} describes {}, but archive {} is {}",
+                    definition.id,
+                    definition.definition.name,
+                    source.sha256,
+                    table
+                );
+                let publication = datasets::Publication {
+                    definition: &definition,
+                    scope: source.cycle.to_string(),
+                    source_sha256: &source.sha256,
+                    source_url: &source.url,
+                    member: &source.member,
+                    normalizer: fec::lines::revision(),
+                    limit,
+                    operation: args.operation,
+                    actor: run.actor.name(),
+                    full_granted: run.full_granted,
+                    attempt,
+                };
+                let authorized = datasets::authorize(&publication)?;
+                complete(db, attempt, |tx| {
+                    datasets::publish(tx, &self.state, &publication, authorized, |visit| {
+                        fec::lines::each_record(&self.artifacts, &source, limit, visit)
+                    })
+                })
+            }
+            Capability::Link => {
+                let args: LinkArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| {
+                    datasets::link(
+                        tx,
+                        &self.state,
+                        args.left_revision,
+                        &args.left_field,
+                        args.right_revision,
+                        &args.right_field,
+                        attempt,
+                    )
+                })
+            }
+            Capability::Join => {
+                let args: JoinArgs = serde_json::from_value(arguments)?;
+                let limit = args.limit.unwrap_or(DEFAULT_JOIN_ROWS);
+                ensure!(
+                    (1..=MAX_JOIN_ROWS).contains(&limit),
+                    "limit must be between 1 and {MAX_JOIN_ROWS}"
+                );
+                complete(db, attempt, |tx| {
+                    datasets::rejoin(tx, &self.state, args, limit)
+                })
+            }
+            Capability::SourceLines => {
+                let args: SourceLinesArgs = serde_json::from_value(arguments)?;
+                let count = args.count.unwrap_or(1);
+                ensure!(
+                    (1..=MAX_SOURCE_LINES).contains(&count),
+                    "count must be between 1 and {MAX_SOURCE_LINES}"
+                );
+                complete(db, attempt, |tx| {
+                    check_sha256(&args.sha256)?;
+                    let cycle: u16 = tx
+                        .query_row(
+                            "SELECT cycle FROM fec_sources WHERE sha256=?1",
+                            [&args.sha256],
+                            |row| row.get(0),
+                        )
+                        .context("Codiak holds no retained FEC archive with this SHA-256")?;
+                    let source = resolve_source(tx, cycle, &args.sha256)?;
+                    let lines = fec::lines::read_lines(&self.artifacts, &source, args.line, count)?;
+                    Ok(json!({
+                        "dataset": source.dataset,
+                        "cycle": source.cycle,
+                        "sha256": source.sha256,
+                        "url": source.url,
+                        "member": source.member,
+                        "lines": lines.into_iter().map(|(line, text)| json!({"line": line, "text": text})).collect::<Vec<_>>(),
+                    }))
+                })
+            }
+        }
+    }
+
+    /// Retains a dataset's official description page and header file as
+    /// artifacts, then parses the retained bytes.
+    fn documentation(&self, db: &mut Connection, dataset: Dataset, attempt: i64) -> Result<Value> {
+        let fetched = fec::docs::fetch(dataset)?;
+        let documentation = fec::docs::parse(&fetched.header, &fetched.description)?;
+        let (description, description_bytes) =
+            put_reader(&self.state, &mut &fetched.description[..])?;
+        let (header, header_bytes) = put_reader(&self.state, &mut &fetched.header[..])?;
+        let description = cruntime::vact::label(&description);
+        let header = cruntime::vact::label(&header);
+        complete(db, attempt, |tx| {
+            for (digest, bytes, url) in [
+                (&description, description_bytes, &fetched.description_url),
+                (&header, header_bytes, &fetched.header_url),
+            ] {
+                tx.execute(
+                    "INSERT OR IGNORE INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, ?3)",
+                    params![digest, bytes, url],
+                )?;
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO fec_documentation(dataset, description_url, description_digest,
+                    header_url, header_digest, fields) VALUES(?1, ?2, ?3, ?4, ?5, ?6)",
+                params![
+                    dataset.name(),
+                    fetched.description_url,
+                    description,
+                    fetched.header_url,
+                    header,
+                    documentation.fields.len()
+                ],
+            )?;
+            let id: i64 = tx.query_row(
+                "SELECT id FROM fec_documentation WHERE dataset=?1 AND description_digest=?2 AND header_digest=?3",
+                params![dataset.name(), description, header],
+                |row| row.get(0),
+            )?;
+            Ok(json!({
+                "documentation_id": id,
+                "dataset": dataset,
+                "table": fec::table_name(dataset),
+                "description": {"url": fetched.description_url, "digest": description, "bytes": description_bytes},
+                "header": {"url": fetched.header_url, "digest": header, "bytes": header_bytes},
+                "header_names": documentation.header,
+                "fields": documentation.fields,
+            }))
+        })
+    }
+
+    /// Checks a proposed definition against the most recently retained
+    /// documentation for the archive's dataset and a profile of the archive,
+    /// and records the definition and the check either way.
+    fn propose(
+        &self,
+        tx: &Transaction<'_>,
+        run: &Run,
+        args: ProposeTableArgs,
+        attempt: i64,
+    ) -> Result<Value> {
+        let source = resolve_source(tx, args.cycle, &args.sha256)?;
+        let (documentation_id, description_url, description, header_url, header): (
+            i64,
+            String,
+            String,
+            String,
+            String,
+        ) = tx
+            .query_row(
+                "SELECT id, description_url, description_digest, header_url, header_digest
+                 FROM fec_documentation WHERE dataset=?1 ORDER BY id DESC LIMIT 1",
+                [source.dataset.name()],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                    ))
+                },
+            )
+            .optional()?
+            .with_context(|| {
+                format!(
+                    "retain the {} documentation with fec_documentation first",
+                    source.dataset.name()
+                )
+            })?;
+        let documentation = fec::docs::parse(
+            &read_recorded(&self.state, tx, &header)?,
+            &read_recorded(&self.state, tx, &description)?,
+        )?;
+        let definition = TableDefinition {
+            name: fec::table_name(source.dataset),
+            fields: args.fields,
+            key: args.key,
         };
-        let output = json!({"attempt_id": attempt, "result": output});
-        finish_attempt(&tx, attempt, "completed", &output)?;
-        tx.commit()?;
-        Ok(output)
+        let report = fec::check_proposal(
+            &definition,
+            &documentation,
+            &self.artifacts,
+            &source,
+            MAX_PROFILE_ROWS,
+        )?;
+        let evidence = json!({
+            "documentation": {
+                "id": documentation_id,
+                "description": {"url": description_url, "digest": description},
+                "header": {"url": header_url, "digest": header},
+            },
+            "source": {"dataset": source.dataset, "cycle": source.cycle, "sha256": source.sha256, "member": source.member},
+            "checked_by": "cruntime::fec::check_proposal",
+        });
+        let (id, digest, check) = datasets::record_check(
+            tx,
+            &definition,
+            attempt,
+            run.actor.name(),
+            &evidence,
+            &report.evidence,
+            report.passed,
+        )?;
+        let profile = &report.evidence["profile"];
+        Ok(json!({
+            "definition_id": id,
+            "check_id": check,
+            "table": definition.name,
+            "digest": digest,
+            "status": if report.passed { "validated" } else { "rejected" },
+            "key": report.evidence["key"],
+            "profiled_rows": profile["rows"],
+            "profile_complete": profile["complete"],
+            "documentation": evidence["documentation"],
+            "problems": report.evidence["problems"],
+        }))
     }
 }
 
-fn resolve_source(tx: &Transaction<'_>, cycle: u16, digest: &str) -> Result<Source> {
+/// Runs `work` in one transaction that also completes the attempt.
+fn complete(
+    db: &mut Connection,
+    attempt: i64,
+    work: impl FnOnce(&Transaction<'_>) -> Result<Value>,
+) -> Result<Value> {
+    let tx = db.transaction()?;
+    let output = json!({"attempt_id": attempt, "result": work(&tx)?});
+    finish_attempt(&tx, attempt, "completed", &output)?;
+    tx.commit()?;
+    Ok(output)
+}
+
+fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
+    if full {
+        ensure!(max_rows.is_none(), "full and max_rows cannot be combined");
+        return Ok(None);
+    }
+    let limit = max_rows.unwrap_or(DEFAULT_SAMPLE_ROWS);
+    ensure!(
+        (1..=MAX_SAMPLE_ROWS).contains(&limit),
+        "max_rows must be between 1 and {MAX_SAMPLE_ROWS}"
+    );
+    Ok(Some(limit))
+}
+
+fn check_sha256(digest: &str) -> Result<()> {
     ensure!(
         digest.len() == 64
             && digest
@@ -297,20 +590,35 @@ fn resolve_source(tx: &Transaction<'_>, cycle: u16, digest: &str) -> Result<Sour
                 .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)),
         "sha256 must be a lowercase SHA-256 returned by fec_download"
     );
-    tx.query_row(
-        "SELECT url, bytes, member FROM fec_sources WHERE cycle=?1 AND sha256=?2",
-        params![cycle, digest],
-        |row| {
-            Ok(Source {
-                cycle,
-                sha256: digest.to_owned(),
-                url: row.get(0)?,
-                bytes: row.get(1)?,
-                member: row.get(2)?,
-            })
-        },
-    )
-    .context("resolve the retained archive for this cycle and SHA-256")
+    Ok(())
+}
+
+fn resolve_source(db: &Connection, cycle: u16, digest: &str) -> Result<Source> {
+    check_sha256(digest)?;
+    let (dataset, source) = db
+        .query_row(
+            "SELECT dataset, url, bytes, member FROM fec_sources WHERE cycle=?1 AND sha256=?2",
+            params![cycle, digest],
+            |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    Source {
+                        dataset: Dataset::default(),
+                        cycle,
+                        sha256: digest.to_owned(),
+                        url: row.get(1)?,
+                        bytes: row.get(2)?,
+                        member: row.get(3)?,
+                    },
+                ))
+            },
+        )
+        .context("resolve the retained archive for this cycle and SHA-256")?;
+    Ok(Source {
+        dataset: Dataset::parse(&dataset)
+            .with_context(|| format!("unknown FEC dataset {dataset:?}"))?,
+        ..source
+    })
 }
 
 pub(crate) fn finish_attempt(db: &Connection, id: i64, status: &str, output: &Value) -> Result<()> {
@@ -353,5 +661,9 @@ pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
     for row in statement.query_map([run_id], |row| row.get::<_, String>(0))? {
         attempts.push(serde_json::from_str::<Value>(&row?)?);
     }
-    Ok(json!({"run": serde_json::from_str::<Value>(&run)?, "attempts": attempts}))
+    Ok(json!({
+        "run": serde_json::from_str::<Value>(&run)?,
+        "attempts": attempts,
+        "datasets": datasets::evidence(&tx, run_id)?,
+    }))
 }

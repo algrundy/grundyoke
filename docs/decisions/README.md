@@ -39,3 +39,5 @@ What becomes easier, what becomes harder, what follow-up is required.
 | [0002](0002-fec-indiv-slice.md) | Local FEC INDIV slice | Implemented, not yet accepted |
 | [0003](0003-vact-component-hosting.md) | Hosting signed Vact releases in Codiak | Proposed |
 | [0004](0004-external-components-and-services.md) | External components and services | Accepted |
+| [0005](0005-table-definitions-and-dataset-revisions.md) | Table definitions, append-only dataset revisions, and links | Proposed |
+| [0006](0006-duckdb-dataset-storage.md) | Typed DuckDB dataset storage and SQLite operational receipts | Implemented |

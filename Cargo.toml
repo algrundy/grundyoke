@@ -24,6 +24,7 @@ anyhow = "1"
 base64 = "0.22"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
+duckdb = "=1.10503.1"
 reqwest = { version = "0.13", features = ["blocking"] }
 rmcp = { version = "2", features = ["client", "transport-async-rw", "transport-io"] }
 rusqlite = { version = "0.37", features = ["bundled"] }

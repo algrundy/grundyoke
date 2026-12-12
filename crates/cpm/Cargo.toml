@@ -13,5 +13,6 @@ cruntime = { path = "../cruntime" }
 rusqlite.workspace = true
 sact = { path = "../sact" }
 serde_json.workspace = true
+sha2.workspace = true
 tempfile = "3"
 tokio.workspace = true

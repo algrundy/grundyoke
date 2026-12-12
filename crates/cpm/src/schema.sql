@@ -111,3 +111,132 @@ CREATE TABLE IF NOT EXISTS service_calls (
     input_digest TEXT NOT NULL REFERENCES artifacts(digest),
     idempotency_key TEXT NOT NULL
 ) STRICT;
+
+-- Dataset definitions, snapshots, and links (see datasets.rs).
+--
+-- A definition is immutable and identified by the SHA-256 of its canonical
+-- JSON. It is "validated" while at least one recorded check passed; checks
+-- are evidence, appended and never edited.
+CREATE TABLE IF NOT EXISTS table_definitions (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    digest TEXT NOT NULL UNIQUE,
+    definition TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS definition_checks (
+    id INTEGER PRIMARY KEY,
+    definition_id INTEGER NOT NULL REFERENCES table_definitions(id),
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
+    -- The actor whose proposal was checked. Checks are deterministic code.
+    proposed_by TEXT NOT NULL,
+    -- Pinned inputs: documentation artifact digests and the profiled source.
+    evidence TEXT NOT NULL,
+    -- Per field: proposed claim, documented value, and measurement.
+    results TEXT NOT NULL,
+    passed INTEGER NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- A revision is one published snapshot of a table: its receipt. It is
+-- written as 'staging' and sealed as 'published' in the same transaction,
+-- so a failed publication leaves nothing behind.
+CREATE TABLE IF NOT EXISTS dataset_revisions (
+    id INTEGER PRIMARY KEY,
+    definition_id INTEGER NOT NULL REFERENCES table_definitions(id),
+    table_name TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    source_url TEXT NOT NULL,
+    member TEXT NOT NULL,
+    normalizer TEXT NOT NULL,
+    -- Zero for a complete member; otherwise the sample's row limit.
+    limit_key INTEGER NOT NULL,
+    coverage TEXT NOT NULL,
+    rows INTEGER,
+    distinct_keys INTEGER,
+    policy_sha256 TEXT NOT NULL REFERENCES policies(sha256),
+    decision TEXT NOT NULL,
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
+    status TEXT NOT NULL DEFAULT 'staging',
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE (definition_id, source_sha256, member, normalizer, limit_key)
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS dataset_revisions_by_table ON dataset_revisions(table_name, scope, id);
+
+-- Verbatim field values as a JSON array, in definition order. `key` repeats
+-- the definition's key value so the unique index enforces it per revision.
+CREATE TABLE IF NOT EXISTS dataset_rows (
+    revision_id INTEGER NOT NULL REFERENCES dataset_revisions(id),
+    source_line INTEGER NOT NULL,
+    key TEXT,
+    fields TEXT NOT NULL,
+    PRIMARY KEY (revision_id, source_line)
+) WITHOUT ROWID, STRICT;
+
+CREATE UNIQUE INDEX IF NOT EXISTS dataset_rows_by_key ON dataset_rows(revision_id, key);
+
+CREATE TABLE IF NOT EXISTS dataset_storage (
+    revision_id INTEGER PRIMARY KEY REFERENCES dataset_revisions(id),
+    duckdb_table TEXT NOT NULL UNIQUE
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS dataset_storage_immutable BEFORE UPDATE ON dataset_storage
+BEGIN SELECT RAISE(ABORT, 'dataset storage references are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_storage_kept BEFORE DELETE ON dataset_storage
+BEGIN SELECT RAISE(ABORT, 'dataset storage references are kept'); END;
+
+-- A many-to-one link between two pinned revisions, with what its check
+-- measured. `result_digest` covers the revision IDs and every joined pair of
+-- source lines, so a later re-execution can show it is unchanged.
+CREATE TABLE IF NOT EXISTS table_links (
+    id INTEGER PRIMARY KEY,
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
+    cardinality TEXT NOT NULL,
+    left_revision INTEGER NOT NULL REFERENCES dataset_revisions(id),
+    left_field TEXT NOT NULL,
+    right_revision INTEGER NOT NULL REFERENCES dataset_revisions(id),
+    right_field TEXT NOT NULL,
+    left_rows INTEGER NOT NULL,
+    matched INTEGER NOT NULL,
+    unmatched INTEGER NOT NULL,
+    empty INTEGER NOT NULL,
+    right_rows INTEGER NOT NULL,
+    right_distinct INTEGER NOT NULL,
+    unmatched_keys TEXT NOT NULL,
+    result_digest TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE (left_revision, left_field, right_revision, right_field)
+) STRICT;
+
+-- History is append-only. These triggers make CPM's writer refuse any
+-- change to recorded definitions, checks, links, and published revisions.
+CREATE TRIGGER IF NOT EXISTS table_definitions_immutable BEFORE UPDATE ON table_definitions
+BEGIN SELECT RAISE(ABORT, 'table definitions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS table_definitions_kept BEFORE DELETE ON table_definitions
+BEGIN SELECT RAISE(ABORT, 'table definitions are kept'); END;
+CREATE TRIGGER IF NOT EXISTS definition_checks_immutable BEFORE UPDATE ON definition_checks
+BEGIN SELECT RAISE(ABORT, 'definition checks are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS definition_checks_kept BEFORE DELETE ON definition_checks
+BEGIN SELECT RAISE(ABORT, 'definition checks are kept'); END;
+CREATE TRIGGER IF NOT EXISTS table_links_immutable BEFORE UPDATE ON table_links
+BEGIN SELECT RAISE(ABORT, 'table links are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS table_links_kept BEFORE DELETE ON table_links
+BEGIN SELECT RAISE(ABORT, 'table links are kept'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_revisions_staged BEFORE INSERT ON dataset_revisions
+WHEN NEW.status <> 'staging'
+BEGIN SELECT RAISE(ABORT, 'a revision is written as staging'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_revisions_sealed BEFORE UPDATE ON dataset_revisions
+WHEN OLD.status <> 'staging'
+BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: a published revision cannot change'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_revisions_kept BEFORE DELETE ON dataset_revisions
+BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: a revision cannot be deleted'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_rows_staging_only BEFORE INSERT ON dataset_rows
+WHEN (SELECT status FROM dataset_revisions WHERE id = NEW.revision_id) IS NOT 'staging'
+BEGIN SELECT RAISE(ABORT, 'rows can be added only while their revision is written'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_rows_immutable BEFORE UPDATE ON dataset_rows
+BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: rows cannot change'); END;
+CREATE TRIGGER IF NOT EXISTS dataset_rows_kept BEFORE DELETE ON dataset_rows
+BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: rows cannot be deleted'); END;

@@ -1,6 +1,6 @@
 # Policies
 
-**Status:** two local policies are evaluated by `crules` and enforced by CPM. `local-fec.star` gates the FEC INDIV tools, and `local-components.star` gates calls to operator-registered component releases. CPM stores each policy's source by SHA-256, and every attempt records the digest it was evaluated under.
+**Status:** local policies are evaluated by `crules` and enforced by CPM. `local-fec.star` gates the FEC tools, `local-datasets.star` authorizes appending dataset revisions from facts CPM resolves, `local-components.star` gates calls to operator-registered component releases, and `local-services.star` gates service calls. CPM stores each policy's source by SHA-256, and every attempt records the digest it was evaluated under.
 
 This directory will hold persistent **Starlark policy definitions**.
 

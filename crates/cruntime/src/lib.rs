@@ -1,7 +1,8 @@
 //! # cruntime — capability execution environment
 //!
-//! **Status: partial.** Hosts the FEC INDIV parser (`fec`) and released Vact
-//! components (`vact`) with Wasmtime. Native and service adapters are not
+//! **Status: partial.** Hosts the FEC tooling (`fec`: acquisition,
+//! documentation, the INDIV parser, the line normalizer, and proposal checks)
+//! and released Vact components (`vact`) with Wasmtime. Native and service adapters are not
 //! implemented.
 //!
 //! ## Purpose
@@ -34,6 +35,7 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+pub mod analytical;
 pub mod fec;
 pub mod service;
 pub mod vact;

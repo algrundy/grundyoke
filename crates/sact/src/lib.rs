@@ -1,7 +1,8 @@
 //! # sact — shared capability contracts and action semantics
 //!
-//! **Status: partial.** It describes the three FEC INDIV tools and the
-//! generic contract of operator-registered component tools.
+//! **Status: partial.** It describes the FEC tools, the generic table
+//! definition contract (`table`), the table link tools, and the generic
+//! contract of operator-registered component tools.
 //!
 //! ## Purpose
 //!
@@ -34,38 +35,88 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+pub mod table;
+
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-#[derive(Debug, Clone, Copy)]
+pub use table::{FieldDefinition, FieldType, TableDefinition};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
     Search,
+    Documentation,
     Download,
+    Profile,
     Import,
+    ProposeTable,
+    PublishTable,
+    Link,
+    Join,
+    SourceLines,
 }
 
 impl Capability {
-    pub const ALL: [Self; 3] = [Self::Search, Self::Download, Self::Import];
+    pub const ALL: [Self; 10] = [
+        Self::Search,
+        Self::Documentation,
+        Self::Download,
+        Self::Profile,
+        Self::Import,
+        Self::ProposeTable,
+        Self::PublishTable,
+        Self::Link,
+        Self::Join,
+        Self::SourceLines,
+    ];
 
     pub fn name(self) -> &'static str {
         match self {
             Self::Search => "fec_search",
+            Self::Documentation => "fec_documentation",
             Self::Download => "fec_download",
+            Self::Profile => "fec_profile",
             Self::Import => "fec_import",
+            Self::ProposeTable => "fec_propose_table",
+            Self::PublishTable => "fec_publish_table",
+            Self::Link => "table_link",
+            Self::Join => "table_join",
+            Self::SourceLines => "fec_source_lines",
         }
     }
 
     pub fn description(self) -> &'static str {
         match self {
             Self::Search => {
-                "Find official FEC INDIV bulk archives by even election-cycle end year. Omit the year to browse available cycles."
+                "Find official FEC bulk archives for a dataset (individual_contributions, the default, or committee_master) by even election-cycle end year, and the catalog's links to that dataset's file description and header file. Omit the year to browse available cycles."
+            }
+            Self::Documentation => {
+                "Retain the official FEC file description page and header file for a dataset and return their artifact digests and the documented fields: header name, position, nullability, documented data type, and description."
             }
             Self::Download => {
-                "Download a FEC INDIV archive for a cycle returned by fec_search. Returns the retained source SHA-256. An import row limit does not limit download bytes."
+                "Download a FEC bulk archive for a dataset and a cycle returned by fec_search. Returns the retained source SHA-256. An import row limit does not limit download bytes."
+            }
+            Self::Profile => {
+                "Measure a bounded prefix of a retained FEC archive without loading it: field counts, and per field position the longest value, empty values, distinct values, and which types every value parses as. Values stay in Codiak."
             }
             Self::Import => {
-                "Import reported FEC INDIV rows from a retained archive into the local database. Returns a committed import receipt with row count and provenance. Specify max_rows for a sample, or full only when the operator has enabled a full import. Rows are filings as reported, including memo entries and amendments."
+                "Legacy fixed-schema INDIV import into the fec_indiv table. To publish rows under a proposed table definition, use fec_publish_table instead. Returns a committed import receipt with row count and provenance. Specify max_rows for a sample, or full only when the operator has enabled a full import."
+            }
+            Self::ProposeTable => {
+                "Propose a table definition for a retained FEC archive, one entry per header field in order. Deterministic checks compare every claim with the retained official documentation and a profile of the archive, and record the claims, documented values, and measurements. Types: text (max_length = documented VARCHAR2 width), integer (NUMBER(p): max_length p), decimal (NUMBER(p,s): max_length p, scale s), date_mmddyyyy (DATE, max_length 8). required is true exactly when the documentation says the field cannot be null. key names the field that identifies a row uniquely, if any. Returns the definition ID when every check passes; otherwise the failed checks."
+            }
+            Self::PublishTable => {
+                "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
+            }
+            Self::Link => {
+                "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
+            }
+            Self::Join => {
+                "Read a page of left-joined rows from a recorded link's pinned revisions. Returns both source lines, selected values, and the recorded match counts. Set verify to true to recompute the full join digest."
+            }
+            Self::SourceLines => {
+                "Reopen physical lines of a retained FEC archive by its SHA-256 and one-based line number, after verifying the archive's digest."
             }
         }
     }
@@ -73,32 +124,195 @@ impl Capability {
     pub fn effect(self) -> &'static str {
         match self {
             Self::Search => "network_read",
-            Self::Download => "retain_source",
-            Self::Import => "write_dataset",
+            Self::Documentation | Self::Download => "retain_source",
+            Self::Profile | Self::Join | Self::SourceLines => "read_source",
+            Self::ProposeTable | Self::Link => "record_evidence",
+            Self::Import | Self::PublishTable => "write_dataset",
         }
     }
 
     pub fn schema(self) -> Value {
         match self {
             Self::Search => schema_for!(SearchArgs).to_value(),
+            Self::Documentation => schema_for!(DocumentationArgs).to_value(),
             Self::Download => schema_for!(DownloadArgs).to_value(),
+            Self::Profile => schema_for!(ProfileArgs).to_value(),
             Self::Import => schema_for!(ImportArgs).to_value(),
+            Self::ProposeTable => schema_for!(ProposeTableArgs).to_value(),
+            Self::PublishTable => schema_for!(PublishTableArgs).to_value(),
+            Self::Link => schema_for!(LinkArgs).to_value(),
+            Self::Join => schema_for!(JoinArgs).to_value(),
+            Self::SourceLines => schema_for!(SourceLinesArgs).to_value(),
         }
+    }
+}
+
+/// An FEC bulk dataset that Codiak knows how to acquire.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Dataset {
+    /// Contributions by individuals (INDIV, itcont.txt).
+    #[default]
+    IndividualContributions,
+    /// Committee Master (cm.txt): one row per registered committee.
+    CommitteeMaster,
+}
+
+impl Dataset {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::IndividualContributions => "individual_contributions",
+            Self::CommitteeMaster => "committee_master",
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Self> {
+        [Self::IndividualContributions, Self::CommitteeMaster]
+            .into_iter()
+            .find(|dataset| dataset.name() == name)
     }
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct SearchArgs {
+    /// Dataset to find. Defaults to individual_contributions.
+    #[serde(default)]
+    pub dataset: Dataset,
     /// Optional even election-cycle end year, such as 1980 or 2026.
     pub cycle: Option<u16>,
 }
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
+pub struct DocumentationArgs {
+    pub dataset: Dataset,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
 pub struct DownloadArgs {
+    /// Dataset to download. Defaults to individual_contributions.
+    #[serde(default)]
+    pub dataset: Dataset,
     /// Even election-cycle end year returned by fec_search.
     pub cycle: u16,
+}
+
+pub const DEFAULT_PROFILE_ROWS: u64 = 10_000;
+pub const MAX_PROFILE_ROWS: u64 = 100_000;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProfileArgs {
+    /// Cycle returned by fec_download.
+    pub cycle: u16,
+    /// SHA-256 returned by fec_download for that cycle.
+    pub sha256: String,
+    /// Rows to measure from the start of the member. Defaults to 10000, maximum 100000.
+    pub max_rows: Option<u64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ProposeTableArgs {
+    /// Cycle of the retained archive the definition describes.
+    pub cycle: u16,
+    /// SHA-256 returned by fec_download for that archive.
+    pub sha256: String,
+    /// One entry per header field, in header order.
+    pub fields: Vec<FieldDefinition>,
+    /// Name of the field that uniquely identifies a row, if any.
+    pub key: Option<String>,
+}
+
+/// What a publication asks to do to a table's history.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum Operation {
+    /// Add a new snapshot and keep every earlier one.
+    #[default]
+    Append,
+    /// Replace earlier snapshots. Refused by policy.
+    Replace,
+    /// Remove earlier snapshots. Refused by policy.
+    Delete,
+}
+
+impl Operation {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Append => "append",
+            Self::Replace => "replace",
+            Self::Delete => "delete",
+        }
+    }
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct PublishTableArgs {
+    /// Definition ID returned by fec_propose_table.
+    pub definition: i64,
+    /// Cycle returned by fec_download.
+    pub cycle: u16,
+    /// SHA-256 returned by fec_download for that cycle.
+    pub sha256: String,
+    /// Number of initial rows to publish as a sample, at most 100000. Give either max_rows or full.
+    pub max_rows: Option<u64>,
+    /// Set true to publish every row, as a reference table such as Committee Master needs. Requires operator permission and excludes max_rows.
+    #[serde(default)]
+    pub full: bool,
+    /// Defaults to append.
+    #[serde(default)]
+    pub operation: Operation,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct LinkArgs {
+    /// Revision ID on the many side, such as a contributions snapshot.
+    pub left_revision: i64,
+    /// Field of the left revision holding the referenced identifier.
+    pub left_field: String,
+    /// Revision ID on the one side. Its definition's key must be right_field.
+    pub right_revision: i64,
+    /// Key field of the right revision.
+    pub right_field: String,
+}
+
+pub const DEFAULT_JOIN_ROWS: u64 = 25;
+pub const MAX_JOIN_ROWS: u64 = 100;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct JoinArgs {
+    /// Link ID returned by table_link.
+    pub link: i64,
+    /// Left rows to skip, in source-line order. Defaults to 0.
+    pub offset: Option<u64>,
+    /// Left rows to return. Defaults to 25, maximum 100.
+    pub limit: Option<u64>,
+    /// Left field values to show. Defaults to the first two fields.
+    pub left_fields: Option<Vec<String>>,
+    /// Right field values to show. Defaults to the first two fields.
+    pub right_fields: Option<Vec<String>>,
+    /// Recompute the entire join and compare it to the recorded digest.
+    #[serde(default)]
+    pub verify: bool,
+}
+
+pub const MAX_SOURCE_LINES: u64 = 50;
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct SourceLinesArgs {
+    /// SHA-256 of a retained archive.
+    pub sha256: String,
+    /// First one-based physical line to return.
+    pub line: u64,
+    /// Lines to return. Defaults to 1, maximum 50.
+    pub count: Option<u64>,
 }
 
 pub const DEFAULT_SAMPLE_ROWS: u64 = 1000;
@@ -126,6 +340,7 @@ pub struct Archive {
 
 #[derive(Debug, Serialize)]
 pub struct Source {
+    pub dataset: Dataset,
     pub cycle: u16,
     pub sha256: String,
     pub url: String,

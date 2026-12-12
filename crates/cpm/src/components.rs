@@ -596,8 +596,12 @@ pub fn releases(state: &Path) -> Result<Value> {
 /// Reads a recorded artifact and verifies it against its digest, without
 /// taking the writer lock.
 pub fn read_artifact(state: &Path, digest: &str) -> Result<Vec<u8>> {
+    read_recorded(state, &read_only(state)?, digest)
+}
+
+/// Reads a recorded artifact through an open connection and verifies it.
+pub(crate) fn read_recorded(state: &Path, db: &Connection, digest: &str) -> Result<Vec<u8>> {
     let digest = vact::parse_label(digest)?;
-    let db = read_only(state)?;
     let bytes: u64 = db
         .query_row(
             "SELECT bytes FROM artifacts WHERE digest=?1",
@@ -627,7 +631,7 @@ pub(crate) fn artifact_path(state: &Path, digest: &ContentDigest) -> PathBuf {
 }
 
 /// Streams bytes into the store under their BLAKE3 digest.
-fn put_reader(state: &Path, reader: &mut impl Read) -> Result<(ContentDigest, u64)> {
+pub(crate) fn put_reader(state: &Path, reader: &mut impl Read) -> Result<(ContentDigest, u64)> {
     let incoming = state.join("artifacts").join(".incoming");
     fs::create_dir_all(&incoming)?;
     let mut temp = NamedTempFile::new_in(&incoming)?;

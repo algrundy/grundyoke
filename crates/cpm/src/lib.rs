@@ -1,8 +1,9 @@
 //! # cpm — Codiak Project Manager
 //!
 //! **Status: partial.** Implements local runs, policy-gated attempts, the FEC
-//! INDIV import, and operator-registered Vact component calls (see
-//! `components.rs`). Projects, objectives, recipes, retries, and cancellation
+//! INDIV import, table definitions with append-only dataset revisions and
+//! links (see `datasets.rs`), and operator-registered Vact component calls
+//! (see `components.rs`). Projects, objectives, recipes, retries, and cancellation
 //! are not implemented.
 //!
 //! ## Purpose
@@ -40,6 +41,7 @@
 //! See `ARCHITECTURE.md` at the repository root.
 
 mod components;
+mod datasets;
 mod local;
 mod services;
 

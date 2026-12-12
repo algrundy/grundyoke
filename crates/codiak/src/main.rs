@@ -83,7 +83,12 @@ enum Command {
     /// Serve the same tools over stdio for another local MCP client.
     Mcp,
     /// Read a persisted run and its ordered tool attempts.
-    Inspect { run_id: i64 },
+    Inspect {
+        run_id: i64,
+        /// Show attempt statuses, publication receipts, and links without full tool payloads.
+        #[arg(long)]
+        summary: bool,
+    },
     /// Verify a signed Vact release and approve it as a component tool.
     Register {
         /// Release JSON printed by `vactl publish`.
@@ -123,7 +128,13 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     // Read-only commands never take the state directory's writer lock.
     match &cli.command {
-        Command::Inspect { run_id } => return print_json(&cpm::inspect(&cli.state, *run_id)?),
+        Command::Inspect { run_id, summary } => {
+            let mut report = cpm::inspect(&cli.state, *run_id)?;
+            if *summary {
+                summarize_inspection(&mut report);
+            }
+            return print_json(&report);
+        }
         Command::Releases => return print_json(&cpm::releases(&cli.state)?),
         Command::Artifact {
             command: ArtifactCommand::Get { digest },
@@ -261,4 +272,28 @@ async fn call(client: &rmcp::service::ServerSink, tool: String, arguments: &str)
 fn print_json(value: &Value) -> Result<()> {
     println!("{}", serde_json::to_string_pretty(value)?);
     Ok(())
+}
+
+fn summarize_inspection(report: &mut Value) {
+    if let Some(attempts) = report["attempts"].as_array_mut() {
+        for attempt in attempts {
+            let failed = matches!(attempt["status"].as_str(), Some("failed" | "denied"));
+            if let Some(fields) = attempt.as_object_mut() {
+                fields.remove("arguments");
+                fields.remove("policy");
+                if !failed {
+                    fields.remove("output");
+                }
+            }
+        }
+    }
+    if let Some(checks) = report["datasets"]["definition_checks"].as_array_mut() {
+        for check in checks {
+            if let Some(fields) = check.as_object_mut() {
+                fields.remove("definition");
+                fields.remove("evidence");
+                fields.remove("results");
+            }
+        }
+    }
 }

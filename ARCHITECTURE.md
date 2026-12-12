@@ -103,7 +103,9 @@ Under invariant 22 ("Components must have clear ownership and boundaries"), ever
 | Configuration | `codiak` | — | Process-level only. |
 | Wallace's memory, knowledge, procedural knowledge | **Undecided** | Must be (invariant 01) | See §10. |
 
-The FEC slice stores local runs, policy revisions, source metadata, receipts, and contribution rows in SQLite. Archived bytes are retained on disk by SHA-256.
+SQLite stores local runs, policy revisions, source metadata, and receipts. The legacy INDIV import keeps its original SQLite table. Archived bytes are retained on disk by SHA-256.
+
+CPM owns table definitions, checks, publication receipts, and links between pinned revisions. The receipts point to named typed tables in embedded DuckDB, written under CPM's authorization through `cruntime::analytical`. FEC-specific acquisition, documentation, and proposal rules live in `cruntime::fec`. See [decision 0006](docs/decisions/0006-duckdb-dataset-storage.md).
 
 For components, CPM also owns the `artifacts`, `component_releases`, `component_calls`, and `component_outputs` tables. Artifact bytes live under `<state>/artifacts/<algorithm>/<hex>` and are published before SQL refers to them. `cruntime` owns the shared Wasmtime engine, the byte-bounded compiled-component cache, and the execution slots. None of these are durable.
 
@@ -118,7 +120,7 @@ For components, CPM also owns the `artifacts`, `component_releases`, `component_
 ## 7. The roles of Sact, Starlark, and MCP
 
 - **Sact** describes capabilities: what they need, what they produce, their effects, and how they are invoked. It gives Wallace enough information to decide whether a capability applies ("Action semantics" in the invariants). It also gives CPM and `cruntime` a shared contract that doesn't depend on how a capability is implemented.
-- **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. The local FEC policy gates the FEC tools, and `policies/local-components.star` gates component calls.
+- **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. The local FEC policy gates the FEC tools, `policies/local-datasets.star` authorizes appending dataset revisions, and `policies/local-components.star` gates component calls.
 - **MCP** (in `cmcp`) is how agents, including Wallace, reach Codiak. It translates protocol requests into CPM operations and adds no logic of its own. The FEC tools and one tool per approved component release are served over an in-process MCP connection or stdio.
 
 ## 8. Components versus services
@@ -159,6 +161,7 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | `codiak` binary | **Implemented** for local Wallace, direct tool calls, MCP stdio, and run inspection. |
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
 | FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
+| Table definitions, dataset revisions, and links | **Implemented** for FEC Committee Master and INDIV in SQLite: documentation retention, validated proposals, policy-gated append-only snapshots, and pinned links. See [0005](docs/decisions/0005-table-definitions-and-dataset-revisions.md) and the [runbook](docs/components/fec-tables.md). |
 | Signed Vact component releases | **Implemented** for local release objects: operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md). |
 | Native Sact services | **Implemented** for independently running services: operator registration, MCP calls, scoped artifact exchange, and durable receipts. Managed startup and parking remain planned. See the [service runbook](docs/components/native-services.md). |
 | Broader runtime, recipes, persistent agent memory, and desktop integration | **Proposed** |

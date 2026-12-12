@@ -1,7 +1,8 @@
 //! # crules — declarative rule and recipe evaluation
 //!
-//! **Status: partial.** Evaluates local Starlark policies for FEC, signed
-//! Vact components, and operator-registered Sact services.
+//! **Status: partial.** Evaluates local Starlark policies for FEC tools,
+//! dataset publication, signed Vact components, and operator-registered Sact
+//! services.
 //!
 //! ## Purpose
 //!
@@ -41,6 +42,8 @@ pub const LOCAL_FEC_POLICY: &str = include_str!("../../../policies/local-fec.sta
 /// Governs calls to operator-registered Vact component releases.
 pub const LOCAL_COMPONENT_POLICY: &str = include_str!("../../../policies/local-components.star");
 pub const LOCAL_SERVICE_POLICY: &str = include_str!("../../../policies/local-services.star");
+/// Governs appending dataset revisions.
+pub const LOCAL_DATASET_POLICY: &str = include_str!("../../../policies/local-datasets.star");
 
 pub fn policy_digest() -> String {
     digest(LOCAL_FEC_POLICY)
@@ -52,6 +55,10 @@ pub fn component_policy_digest() -> String {
 
 pub fn service_policy_digest() -> String {
     digest(LOCAL_SERVICE_POLICY)
+}
+
+pub fn dataset_policy_digest() -> String {
+    digest(LOCAL_DATASET_POLICY)
 }
 
 fn digest(source: &str) -> String {
@@ -98,13 +105,42 @@ pub fn decide_service(actor: &str, effect: &str, status: &str) -> Result<Decisio
     )
 }
 
-/// Evaluates a policy module and calls its `decide` function, which must
-/// return `(allowed, reason)`.
+/// Facts CPM resolved for one requested publication.
+pub struct Publication<'a> {
+    pub actor: &'a str,
+    pub operation: &'a str,
+    pub definition_status: &'a str,
+    pub scope: &'a str,
+    pub source_sha256: &'a str,
+    pub normalizer: &'a str,
+    pub full_requested: bool,
+    pub full_granted: bool,
+}
+
+pub fn decide_publication(publication: &Publication<'_>) -> Result<Decision> {
+    evaluate(
+        "local-datasets.star",
+        LOCAL_DATASET_POLICY,
+        &[
+            Arg::Str(publication.actor),
+            Arg::Str(publication.operation),
+            Arg::Str(publication.definition_status),
+            Arg::Str(publication.scope),
+            Arg::Str(publication.source_sha256),
+            Arg::Str(publication.normalizer),
+            Arg::Bool(publication.full_requested),
+            Arg::Bool(publication.full_granted),
+        ],
+    )
+}
+
 enum Arg<'a> {
     Str(&'a str),
     Bool(bool),
 }
 
+/// Evaluates a policy module and calls its `decide` function, which must
+/// return `(allowed, reason)`.
 fn evaluate(name: &str, source: &str, arguments: &[Arg<'_>]) -> Result<Decision> {
     let ast = AstModule::parse(name, source.to_owned(), &Dialect::Standard)
         .map_err(|error| error.into_anyhow())?;
@@ -143,6 +179,59 @@ mod tests {
         assert!(!decide_component("stranger", "derive_artifact", "approved")?.allowed);
         assert!(!decide_component("human", "write_dataset", "approved")?.allowed);
         assert!(decide("human", "write_dataset", false, false)?.allowed);
+        Ok(())
+    }
+
+    #[test]
+    fn dataset_policy_allows_only_pinned_appends() -> Result<()> {
+        let sha = "a".repeat(64);
+        let allowed = Publication {
+            actor: "wallace",
+            operation: "append",
+            definition_status: "validated",
+            scope: "1980",
+            source_sha256: &sha,
+            normalizer: "fec-pipe-lines@sha256:00",
+            full_requested: true,
+            full_granted: true,
+        };
+        assert!(decide_publication(&allowed)?.allowed);
+        for denied in [
+            Publication {
+                operation: "replace",
+                ..allowed
+            },
+            Publication {
+                operation: "delete",
+                ..allowed
+            },
+            Publication {
+                definition_status: "rejected",
+                ..allowed
+            },
+            Publication {
+                scope: "",
+                ..allowed
+            },
+            Publication {
+                source_sha256: "",
+                ..allowed
+            },
+            Publication {
+                normalizer: "",
+                ..allowed
+            },
+            Publication {
+                full_granted: false,
+                ..allowed
+            },
+            Publication {
+                actor: "stranger",
+                ..allowed
+            },
+        ] {
+            assert!(!decide_publication(&denied)?.allowed);
+        }
         Ok(())
     }
 }

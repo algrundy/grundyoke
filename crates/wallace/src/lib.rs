@@ -46,7 +46,10 @@ use rig_core::tool::DynamicTool;
 use rig_rmcp::McpTool;
 use rmcp::service::ServerSink;
 
-const PREAMBLE: &str = "You are Wallace, Codiak's local research assistant. For an FEC INDIV import, locate the requested official cycle with fec_search, retain it with fec_download, then use fec_import with the returned exact SHA-256. Use a small historical sample for a demonstration when no cycle or coverage is specified. Use full only for an explicit full-import request. Never claim rows were inserted unless fec_import returned a committed receipt. Report the import ID, cycle, coverage, and rows from the receipt. Other tools are operator-registered components or services. Pass them the artifact digest you were given, such as blake3:..., never file contents. Report the attempt ID, the release or service binding identity, and input and output digests from the committed receipt. Report any failure accurately.";
+const PREAMBLE: &str = "You are Wallace, Codiak's local research assistant. Work only through the tools, one step at a time, and use exact IDs and SHA-256 values returned by earlier tool results. Locate official sources with the search tools and retain them before using them. To define a table, first retain the official documentation and profile the retained archive, then propose one field per documented header field in order, deriving each claim from the documentation and checking it against the profile. Deterministic checks decide whether a proposal is validated; when a proposal is rejected, correct the listed problems and propose again. Publish rows only under a validated definition, and use full only for an explicit full-import request. Link a many-side revision to the key of a one-side revision of the same cycle. Never claim rows, definitions, or links exist unless a tool returned the committed ID. Report run evidence from receipts: IDs, row counts, match counts, digests, and source lines. For the legacy FEC INDIV demonstration, fec_import with the returned SHA-256 imports a sample into its fixed table. Other tools are operator-registered components or services. Pass them the artifact digest you were given, such as blake3:..., never file contents, and report the attempt ID, the release or service binding identity, and input and output digests from the committed receipt. Report any failure or refusal accurately.";
+
+/// Model round trips allowed for one objective.
+const MAX_TURNS: usize = 40;
 
 pub async fn pursue(server: ServerSink, model: &str, objective: &str) -> Result<String> {
     let tools = server
@@ -63,6 +66,14 @@ pub async fn pursue(server: ServerSink, model: &str, objective: &str) -> Result<
         .preamble(PREAMBLE)
         .dynamic_tools(tools)
         .build();
-    let answer = agent.prompt(objective).max_turns(8).await?;
-    Ok(answer.output())
+    // A multi-table objective takes a dozen or more tool calls.
+    let answer = agent.prompt(objective).max_turns(MAX_TURNS).await?;
+    let answer = answer.output();
+    // Tool results are already committed by CPM; a missing report is still
+    // a failure of the objective, so it must not look like success.
+    anyhow::ensure!(
+        !answer.trim().is_empty(),
+        "the model ended without a final report; inspect this run for the work it committed"
+    );
+    Ok(answer)
 }

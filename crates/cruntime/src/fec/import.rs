@@ -22,6 +22,23 @@ const MAX_LINE_BYTES: u64 = 16 * 1024;
 const BATCH_FUEL: u64 = 100_000_000;
 
 pub fn migrate(db: &Connection) -> Result<()> {
+    let has_sources: bool = db.query_row(
+        "SELECT count(*) > 0 FROM sqlite_schema WHERE name = 'fec_sources'",
+        [],
+        |row| row.get(0),
+    )?;
+    if has_sources {
+        let has_dataset: bool = db.query_row(
+            "SELECT count(*) > 0 FROM pragma_table_info('fec_sources') WHERE name = 'dataset'",
+            [],
+            |row| row.get(0),
+        )?;
+        if !has_dataset {
+            db.execute_batch(
+                "ALTER TABLE fec_sources ADD COLUMN dataset TEXT NOT NULL DEFAULT 'individual_contributions'",
+            )?;
+        }
+    }
     db.execute_batch(include_str!("schema.sql"))?;
     Ok(())
 }
@@ -33,6 +50,10 @@ pub fn import(
     source: &Source,
     max_rows: Option<u64>,
 ) -> Result<ImportReceipt> {
+    ensure!(
+        source.dataset == sact::Dataset::IndividualContributions,
+        "fec_import reads individual contributions only; publish other datasets with fec_publish_table"
+    );
     let component_bytes = fs::read(component_path)
         .with_context(|| format!("read FEC component at {}", component_path.display()))?;
     let component_sha256 = format!("{:x}", Sha256::digest(&component_bytes));
@@ -68,7 +89,7 @@ pub fn import(
 
     let mut zip = ZipArchive::new(file)?;
     ensure!(
-        member_name(&mut zip)? == source.member,
+        member_name(&mut zip, source.dataset)? == source.member,
         "retained archive member changed"
     );
     let mut input = BufReader::new(zip.by_name(&source.member)?);
