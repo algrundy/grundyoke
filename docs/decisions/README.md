@@ -42,3 +42,5 @@ What becomes easier, what becomes harder, what follow-up is required.
 | [0005](0005-table-definitions-and-dataset-revisions.md) | Table definitions, append-only dataset revisions, and links | Proposed |
 | [0006](0006-duckdb-dataset-storage.md) | Typed DuckDB dataset storage and SQLite operational receipts | Implemented |
 | [0007](0007-electron-desktop.md) | Electron live desktop and recorded cancellation | Proposed (the move to Electron directed by the human lead) |
+| [0008](0008-dataset-queries-and-capability-contracts.md) | Read-only dataset queries, run inspection, and capability contracts | Proposed (the read-only observer path decided by the human lead); executor parts superseded by 0009 |
+| [0009](0009-saved-results-and-query-executors.md) | Saved results, saved queries, pluggable query executors, and Wallace's latitude | Proposed (direction set by the human lead) |

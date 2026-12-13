@@ -1,6 +1,6 @@
 # Tests
 
-**Status:** `vact-csv-to-json/mcp_client.py` is an external MCP client for a real `codiak mcp` process. It runs sequential or concurrent component calls and checks receipts, the execution-slot bound, queued-work visibility, and process resources ([decision 0003](../docs/decisions/0003-vact-component-hosting.md)). It uses only the Python standard library and needs Linux for `/proc` sampling.
+**Status:** `vact-csv-to-json/mcp_client.py` is an external MCP client for a real `codiak mcp` process. It runs sequential or concurrent component calls and checks receipts, the execution-slot bound, queued-work visibility, and process resources ([decision 0003](../docs/decisions/0003-vact-component-hosting.md)). `dataset-query/mcp_client.py` drives `codiak mcp` and a separate `codiak mcp --read-only` observer with no model. It checks dataset queries and the widened grammar, guard refusals, saved results and queries, paging, timeouts and memory limits, and inspection of a live run ([decisions 0008](../docs/decisions/0008-dataset-queries-and-capability-contracts.md) and [0009](../docs/decisions/0009-saved-results-and-query-executors.md)). It uses only the Python standard library and needs Linux for `/proc` sampling.
 
 This directory is reserved for **cross-crate and user-facing workflow tests**: tests that exercise Codiak through the same operational interfaces available to users (invariant 17). Unit tests and crate-level integration tests belong inside the relevant crate under `crates/`.
 

@@ -10,6 +10,8 @@ The first runnable slice covers FEC individual contributions. Wallace and human 
 
 Wallace and operators can also retain the official FEC documentation, propose table definitions that deterministic checks validate, publish append-only snapshots of Committee Master and INDIV, and link contributions to the committee snapshot of their cycle. Inferred rows are stored in named DuckDB tables, and SQLite keeps the operational receipts. See [FEC table inference and linking](docs/components/fec-tables.md).
 
+Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `codiak runs`, `codiak inspect`, or `codiak mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/components/queries.md).
+
 Run the historical workflow with `./run-fec.py`. It uses the existing local Ollama endpoint by default and prints commands to reopen the audit.
 
 An operator can also register signed [Vact component releases](docs/components/vact.md). Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.

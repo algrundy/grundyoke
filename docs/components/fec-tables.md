@@ -14,7 +14,8 @@ All tools are served over the same MCP connection as the [INDIV tools](fec-indiv
 | `fec_profile` | `read_source` | Measures a bounded prefix of a retained member: field counts and, per position, the longest value, empty and distinct counts, uniqueness, and which types every value parses as. |
 | `fec_propose_table` | `record_evidence` | Checks a proposed definition against the latest retained documentation for the archive's dataset and up to 100,000 rows of the archive. Records the definition and the check, whether it passes or not. |
 | `fec_publish_table` | `write_dataset` | Appends a revision (snapshot) under a validated definition, gated by `policies/local-datasets.star`. |
-| `dataset_catalog` | `read_source` | Lists published revisions and saved links, including their IDs, coverage, and counts. |
+| `dataset_catalog` | `read_source` | Lists published revisions and saved links, including their IDs, coverage, and counts. With `revision`, it returns one revision's columns and how to query it. |
+| `dataset_query` | `query_dataset` | Runs one read-only DuckDB SELECT over a published revision. See [Dataset queries and run inspection](queries.md). |
 | `table_link` | `record_evidence` | Checks and records a many-to-one link from a field of one revision to the key of another revision of the same cycle. |
 | `table_join` | `read_source` | Returns a page of left-joined rows with both source lines. Set `verify` to recompute the full result digest. |
 | `fec_source_lines` | `read_source` | Reopens physical lines of a retained archive by SHA-256 and line number. |

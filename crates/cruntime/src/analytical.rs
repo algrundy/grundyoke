@@ -1,7 +1,21 @@
 //! Embedded DuckDB execution for CPM-approved dataset revisions.
+//!
+//! Publication writes a revision's table, links and joins read pinned
+//! tables, and [`query`] defines pluggable read-only query executors;
+//! [`duckdb_executor`] is the DuckDB one.
+//!
+//! Each operation opens its own DuckDB instance on `datasets.duckdb`. Two
+//! instances in one process do not exclude each other through file locks,
+//! so `STORAGE` does: a publication holds it for writing, and readers hold
+//! it for reading. Separate processes are kept apart by CPM's writer lock.
+
+pub mod duckdb_executor;
+mod guard;
+pub mod query;
 
 use std::collections::HashSet;
 use std::path::Path;
+use std::sync::RwLock;
 
 use anyhow::{Context, Result, ensure};
 use duckdb::types::Value;
@@ -11,11 +25,21 @@ use sact::{FieldDefinition, FieldType, TableDefinition};
 pub const FILE_NAME: &str = "datasets.duckdb";
 const STAGING: &str = "codiak_ingest";
 
+/// Excludes reads of `datasets.duckdb` while this process writes it.
+static STORAGE: RwLock<()> = RwLock::new(());
+
+fn read_storage() -> std::sync::RwLockReadGuard<'static, ()> {
+    STORAGE
+        .read()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 fn identifier(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
 
-fn sql_type(field: &FieldDefinition) -> Result<String> {
+/// The DuckDB column type a validated field is stored as.
+pub fn sql_type(field: &FieldDefinition) -> Result<String> {
     Ok(match field.field_type {
         FieldType::Text => "VARCHAR".to_owned(),
         FieldType::Integer | FieldType::Decimal => {
@@ -69,6 +93,9 @@ pub fn write_snapshot(
         });
     }
 
+    let _storage = STORAGE
+        .write()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
     let mut db = connect(state, AccessMode::ReadWrite)?;
     let tx = db.transaction()?;
     let table = identifier(table);
@@ -153,6 +180,7 @@ impl Join<'_> {
         state: &Path,
         mut visit: impl FnMut(i64, Option<String>, Option<i64>),
     ) -> Result<()> {
+        let _storage = read_storage();
         let db = connect(state, AccessMode::ReadOnly)?;
         let mut statement = db.prepare(&format!(
             "SELECT l.source_line, CASE WHEN r.source_line IS NULL THEN CAST(l.{} AS VARCHAR) END,
@@ -183,6 +211,7 @@ impl Join<'_> {
                     .map(|field| format!("CAST({alias}.{} AS VARCHAR)", identifier(field))),
             );
         }
+        let _storage = read_storage();
         let db = connect(state, AccessMode::ReadOnly)?;
         let mut statement = db.prepare(&format!(
             "SELECT {} FROM (SELECT * FROM {} ORDER BY source_line LIMIT ? OFFSET ?) l

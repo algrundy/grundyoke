@@ -1,8 +1,11 @@
 //! # sact — shared capability contracts and action semantics
 //!
 //! **Status: partial.** It describes the FEC tools, the generic table
-//! definition contract (`table`), the table link tools, and the generic
-//! contract of operator-registered component tools.
+//! definition contract (`table`), the table link tools, read-only dataset
+//! queries, saved results and queries, dialect descriptors, and run views
+//! (`query`), the generic contract of
+//! operator-registered component tools, and the capability contract every
+//! tool advertises (`contract`).
 //!
 //! ## Purpose
 //!
@@ -35,13 +38,29 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+pub mod contract;
+pub mod query;
 pub mod table;
+pub mod view;
 
 use schemars::{JsonSchema, schema_for};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use contract::{
+    Accepts, CapabilityContract, Execution, Reference, ReferenceKind as R, Syntax, TargetKind,
+    reference,
+};
+pub use query::{
+    DEFAULT_DIALECT, DEFAULT_QUERY_ROWS, DEFAULT_QUERY_TIMEOUT_SECONDS, DEFAULT_RESULT_PAGE,
+    DEFAULT_RUN_ATTEMPTS, DEFAULT_RUN_LIST, DEFAULT_SAVE_PREVIEW_ROWS, DatasetQueryArgs,
+    DialectDescriptor, MAX_LABEL_CHARS, MAX_QUERY_ROWS, MAX_QUERY_SQL_BYTES,
+    MAX_QUERY_TIMEOUT_SECONDS, MAX_RESULT_PAGE, MAX_RUN_ATTEMPTS, MAX_RUN_LIST,
+    MAX_SAVED_RESULT_BYTES, MAX_SAVED_RESULT_ROWS, QUERY_RELATION, QuerySaveArgs, ResultPageArgs,
+    RunActor, RunInspectArgs, RunListArgs, RunStatus,
+};
 pub use table::{FieldDefinition, FieldType, TableDefinition};
+pub use view::{MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
@@ -57,10 +76,17 @@ pub enum Capability {
     Join,
     SourceLines,
     SecCompanyConcept,
+    DatasetQuery,
+    RunList,
+    RunInspect,
+    QuerySave,
+    ResultPage,
+    ViewSave,
+    ViewCatalog,
 }
 
 impl Capability {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 19] = [
         Self::Search,
         Self::Documentation,
         Self::Download,
@@ -73,7 +99,30 @@ impl Capability {
         Self::Join,
         Self::SourceLines,
         Self::SecCompanyConcept,
+        Self::DatasetQuery,
+        Self::RunList,
+        Self::RunInspect,
+        Self::QuerySave,
+        Self::ResultPage,
+        Self::ViewSave,
+        Self::ViewCatalog,
     ];
+
+    /// The tools a read-only observer may serve: they read CPM's records and
+    /// change nothing.
+    pub const OBSERVE: [Self; 5] = [
+        Self::RunList,
+        Self::RunInspect,
+        Self::DatasetCatalog,
+        Self::ResultPage,
+        Self::ViewCatalog,
+    ];
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL
+            .into_iter()
+            .find(|capability| capability.name() == name)
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -89,6 +138,13 @@ impl Capability {
             Self::Join => "table_join",
             Self::SourceLines => "fec_source_lines",
             Self::SecCompanyConcept => "sec_company_concept",
+            Self::DatasetQuery => "dataset_query",
+            Self::RunList => "run_list",
+            Self::RunInspect => "run_inspect",
+            Self::QuerySave => "query_save",
+            Self::ResultPage => "result_page",
+            Self::ViewSave => "view_save",
+            Self::ViewCatalog => "view_catalog",
         }
     }
 
@@ -101,7 +157,7 @@ impl Capability {
                 "Retain the official FEC file description page and header file for a dataset and return their artifact digests and the documented fields: header name, position, nullability, documented data type, and description."
             }
             Self::Download => {
-                "Download a FEC bulk archive for a dataset and a cycle returned by fec_search. Returns the retained source SHA-256. An import row limit does not limit download bytes."
+                "Download a FEC bulk archive for a dataset and a cycle returned by fec_search. Returns the retained source SHA-256. Always fetches the archive again, which can take minutes: call dataset_catalog first, because a published revision may already answer the question. An import row limit does not limit download bytes."
             }
             Self::Profile => {
                 "Measure a bounded prefix of a retained FEC archive without loading it: field counts, and per field position the longest value, empty values, distinct values, and which types every value parses as. Values stay in Codiak."
@@ -116,7 +172,7 @@ impl Capability {
                 "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
             }
             Self::DatasetCatalog => {
-                "Discover published dataset revisions and saved links in this Codiak state. Returns 20 newest entries per list, including row counts, coverage, revision IDs, and link IDs. Use offset to page older entries."
+                "Discover what this Codiak state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Pass revision or result to get that source's columns with SQL types, its coverage, and the relation dataset_query reads it as."
             }
             Self::Link => {
                 "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
@@ -130,6 +186,27 @@ impl Capability {
             Self::SecCompanyConcept => {
                 "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations."
             }
+            Self::DatasetQuery => {
+                "Query one published revision or saved result, which the statement reads as the relation dataset, in any dialect dataset_catalog lists (duckdb: the full DuckDB SELECT grammar, including CTEs, window functions, QUALIFY, GROUP BY ALL, UNPIVOT, list and struct functions). Anything outside that one source (other tables, files, the network) is refused with the reason. Decimals are returned exactly as strings. Set save to keep the whole result for later queries, result_page, and the desktop: the response then carries its result ID and the first rows. The receipt records the statement, the source, its coverage, and its digests. A prefix revision, and any result derived from one, covers only its first rows: state the coverage_note with the answer."
+            }
+            Self::RunList => {
+                "List recent Codiak runs, newest first, with each run's status, actor, objective, timestamps, attempt count, and latest recorded tool attempt. Filter by status (for example running), actor, or before a run ID."
+            }
+            Self::RunInspect => {
+                "Read one run's durable receipts: the run's objective, status, timestamps, and result, and each tool attempt's ID, tool, status, timestamps, error, and output references (IDs and digests). recorded_state says what the latest receipt shows. A running attempt has no outcome recorded yet."
+            }
+            Self::QuerySave => {
+                "Save the statement of a completed dataset_query attempt under a name, so it can be rerun with dataset_query saved_query against any revision or result. Saving a name again adds a version; earlier versions are kept. Returns the saved query ID and version."
+            }
+            Self::ResultPage => {
+                "Read a page of a saved query result in its saved order, without SQL: columns, rows (decimals exact as strings), the result's lineage and coverage. Use dataset_query with result to filter or aggregate it instead."
+            }
+            Self::ViewSave => {
+                "Create a desktop view over a saved query result of 1 to 40 rows. Set kind to bar and pass the label and numeric value column names. Set kind to connections and pass the source, target, and optional detail column names. Each graph row is a connection. Prepare the rows with dataset_query and save enabled. Returns the view ID, title, and the pinned result."
+            }
+            Self::ViewCatalog => {
+                "List the latest saved charts and connection graphs, or pass view to open a specific view. Each view pins its result ID and includes the title, column mapping and coverage. Use before to page back."
+            }
         }
     }
 
@@ -140,6 +217,11 @@ impl Capability {
             Self::Profile | Self::DatasetCatalog | Self::Join | Self::SourceLines => "read_source",
             Self::ProposeTable | Self::Link => "record_evidence",
             Self::Import | Self::PublishTable => "write_dataset",
+            Self::DatasetQuery => "query_dataset",
+            Self::RunList | Self::RunInspect | Self::ResultPage | Self::ViewCatalog => {
+                "read_records"
+            }
+            Self::QuerySave | Self::ViewSave => "record_evidence",
         }
     }
 
@@ -157,6 +239,213 @@ impl Capability {
             Self::Join => schema_for!(JoinArgs).to_value(),
             Self::SourceLines => schema_for!(SourceLinesArgs).to_value(),
             Self::SecCompanyConcept => schema_for!(SecCompanyConceptArgs).to_value(),
+            Self::DatasetQuery => schema_for!(DatasetQueryArgs).to_value(),
+            Self::RunList => schema_for!(RunListArgs).to_value(),
+            Self::RunInspect => schema_for!(RunInspectArgs).to_value(),
+            Self::QuerySave => schema_for!(QuerySaveArgs).to_value(),
+            Self::ResultPage => schema_for!(ResultPageArgs).to_value(),
+            Self::ViewSave => schema_for!(ViewSaveArgs).to_value(),
+            Self::ViewCatalog => schema_for!(ViewCatalogArgs).to_value(),
+        }
+    }
+
+    /// The capability's contract: its targets, syntax, and returned
+    /// references. The pointers must match the output CPM commits.
+    pub fn contract(self) -> CapabilityContract {
+        use TargetKind as T;
+        const FEC: &str = "FEC bulk data (www.fec.gov)";
+        let archive = |argument| Accepts::new(T::RetainedArchive, argument);
+        let (accepts, returns, syntax): (Vec<Accepts>, Vec<Reference>, Option<Syntax>) = match self
+        {
+            Self::Search => (
+                vec![Accepts::external("dataset", FEC)],
+                vec![reference(R::SourceUrl, "/result/archives/*/url")],
+                None,
+            ),
+            Self::Documentation => (
+                vec![Accepts::external("dataset", FEC)],
+                vec![
+                    reference(R::DocumentationId, "/result/documentation_id"),
+                    reference(R::ArtifactDigest, "/result/description/digest"),
+                    reference(R::ArtifactDigest, "/result/header/digest"),
+                ],
+                None,
+            ),
+            Self::Download => (
+                vec![Accepts::external("cycle", FEC)],
+                vec![reference(R::ArchiveSha256, "/result/sha256")],
+                None,
+            ),
+            Self::Profile => (
+                vec![archive("sha256")],
+                vec![reference(R::ArchiveSha256, "/result/sha256")],
+                None,
+            ),
+            Self::Import => (
+                vec![archive("sha256")],
+                vec![
+                    reference(R::ImportId, "/result/import_id"),
+                    reference(R::ArchiveSha256, "/result/sha256"),
+                ],
+                None,
+            ),
+            Self::ProposeTable => (
+                vec![archive("sha256")],
+                vec![
+                    reference(R::DefinitionId, "/result/definition_id"),
+                    reference(R::CheckId, "/result/check_id"),
+                ],
+                None,
+            ),
+            Self::PublishTable => (
+                vec![
+                    archive("sha256"),
+                    Accepts::new(T::TableDefinition, "definition"),
+                ],
+                vec![
+                    reference(R::RevisionId, "/result/revision_id"),
+                    reference(R::ArchiveSha256, "/result/source/sha256"),
+                ],
+                None,
+            ),
+            Self::DatasetCatalog => (
+                vec![
+                    Accepts::new(T::DatasetRevision, "revision"),
+                    Accepts::new(T::QueryResult, "result"),
+                ],
+                vec![
+                    reference(R::RevisionId, "/result/revisions/*/revision_id"),
+                    reference(R::LinkId, "/result/links/*/link_id"),
+                    reference(R::ResultId, "/result/results/*/result_id"),
+                    reference(R::SavedQueryId, "/result/saved_queries/*/saved_query_id"),
+                    reference(R::RevisionId, "/result/revision/revision_id"),
+                    reference(R::ResultId, "/result/saved_result/result_id"),
+                ],
+                None,
+            ),
+            Self::Link => (
+                vec![
+                    Accepts::new(T::DatasetRevision, "left_revision"),
+                    Accepts::new(T::DatasetRevision, "right_revision"),
+                ],
+                vec![
+                    reference(R::LinkId, "/result/link_id"),
+                    reference(R::RevisionId, "/result/left/revision"),
+                    reference(R::RevisionId, "/result/right/revision"),
+                ],
+                None,
+            ),
+            Self::Join => (
+                vec![Accepts::new(T::TableLink, "link")],
+                vec![
+                    reference(R::LinkId, "/result/link_id"),
+                    reference(R::RevisionId, "/result/left/revision"),
+                    reference(R::RevisionId, "/result/right/revision"),
+                ],
+                None,
+            ),
+            Self::SourceLines => (
+                vec![archive("sha256")],
+                vec![
+                    reference(R::ArchiveSha256, "/result/sha256"),
+                    reference(R::SourceLine, "/result/lines/0/line"),
+                ],
+                None,
+            ),
+            Self::SecCompanyConcept => (
+                vec![Accepts::external(
+                    "cik",
+                    "SEC XBRL company concept API (data.sec.gov)",
+                )],
+                vec![reference(R::ArtifactDigest, "/result/source/digest")],
+                None,
+            ),
+            Self::DatasetQuery => (
+                vec![
+                    Accepts::new(T::DatasetRevision, "revision"),
+                    Accepts::new(T::QueryResult, "result"),
+                    Accepts::new(T::SavedQuery, "saved_query"),
+                ],
+                vec![
+                    reference(R::RevisionId, "/result/source/revision/revision_id"),
+                    reference(R::ResultId, "/result/source/result/result_id"),
+                    reference(R::ArchiveSha256, "/result/source/revision/source/sha256"),
+                    reference(R::SavedQueryId, "/result/query/saved_query/saved_query_id"),
+                    reference(R::ResultId, "/result/saved/result_id"),
+                    reference(R::ArtifactDigest, "/result/saved/digest"),
+                ],
+                Some(Syntax {
+                    argument: "sql",
+                    language: "sql",
+                    dialects: Vec::new(),
+                    relation: QUERY_RELATION,
+                    statement: "one read-only query",
+                }),
+            ),
+            Self::RunList => (
+                vec![Accepts::new(T::Run, "before")],
+                vec![
+                    reference(R::RunId, "/result/runs/*/run_id"),
+                    reference(R::AttemptId, "/result/runs/*/latest_attempt/attempt_id"),
+                ],
+                None,
+            ),
+            Self::RunInspect => (
+                vec![Accepts::new(T::Run, "run")],
+                vec![
+                    reference(R::RunId, "/result/run/run_id"),
+                    reference(R::AttemptId, "/result/attempts/*/attempt_id"),
+                ],
+                None,
+            ),
+            Self::QuerySave => (
+                vec![Accepts::new(T::Attempt, "attempt")],
+                vec![
+                    reference(R::SavedQueryId, "/result/saved_query_id"),
+                    reference(R::AttemptId, "/result/from_attempt"),
+                ],
+                None,
+            ),
+            Self::ResultPage => (
+                vec![Accepts::new(T::QueryResult, "result")],
+                vec![
+                    reference(R::ResultId, "/result/result_id"),
+                    reference(R::ArtifactDigest, "/result/digest"),
+                ],
+                None,
+            ),
+            Self::ViewSave => (
+                vec![Accepts::new(T::QueryResult, "result")],
+                vec![
+                    reference(R::ViewId, "/result/view_id"),
+                    reference(R::ResultId, "/result/result_id"),
+                    reference(R::ArtifactDigest, "/result/digest"),
+                ],
+                None,
+            ),
+            Self::ViewCatalog => (
+                vec![Accepts::new(T::SavedView, "view")],
+                vec![
+                    reference(R::ViewId, "/result/view_id"),
+                    reference(R::ViewId, "/result/views/*/view_id"),
+                    reference(R::ResultId, "/result/result_id"),
+                ],
+                None,
+            ),
+        };
+        let mut returns = returns;
+        returns.insert(0, reference(R::AttemptId, "/attempt_id"));
+        CapabilityContract {
+            name: self.name().to_owned(),
+            effect: self.effect(),
+            read_only: matches!(
+                self.effect(),
+                "read_source" | "query_dataset" | "read_records" | "network_read"
+            ),
+            execution: Execution::Native,
+            accepts,
+            syntax,
+            returns,
         }
     }
 }
@@ -166,6 +455,10 @@ impl Capability {
 pub struct DatasetCatalogArgs {
     /// Number of entries to skip in each newest-first list.
     pub offset: Option<u32>,
+    /// A revision ID. Returns that revision's receipt, documented columns, and query relation instead of the lists.
+    pub revision: Option<i64>,
+    /// A saved result ID. Returns its columns, lineage, coverage, and digest instead of the lists.
+    pub result: Option<i64>,
 }
 
 #[derive(Deserialize, JsonSchema)]
@@ -426,9 +719,29 @@ pub struct ComponentTool {
     pub name: String,
     pub description: String,
     pub effect: &'static str,
+    pub contract: CapabilityContract,
 }
 
 impl ComponentTool {
+    /// The contract of a registered tool that derives artifacts from one
+    /// pinned input artifact.
+    pub fn registered_contract(
+        name: &str,
+        effect: &'static str,
+        execution: Execution,
+        accepts: Vec<String>,
+    ) -> CapabilityContract {
+        CapabilityContract {
+            name: name.to_owned(),
+            effect,
+            read_only: false,
+            execution,
+            accepts: vec![Accepts::artifact("input", accepts)],
+            syntax: None,
+            returns: contract::registered_returns(),
+        }
+    }
+
     pub fn schema() -> Value {
         schema_for!(ComponentArgs).to_value()
     }
@@ -448,4 +761,52 @@ pub fn component_tool_name(component_id: &str) -> String {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_capability_has_a_contract_with_its_attempt_reference() {
+        for capability in Capability::ALL {
+            let contract = capability.contract();
+            assert_eq!(contract.name, capability.name());
+            assert_eq!(Capability::from_name(&contract.name), Some(capability));
+            assert_eq!(contract.returns[0].pointer, "/attempt_id");
+            assert!(
+                !contract.accepts.is_empty(),
+                "{} accepts nothing",
+                contract.name
+            );
+            let schema = capability.schema();
+            for accepts in &contract.accepts {
+                assert!(
+                    schema["properties"].get(accepts.argument).is_some(),
+                    "{} has no argument {}",
+                    contract.name,
+                    accepts.argument
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn the_query_contract_advertises_the_host_dialects_and_the_relation() {
+        let contract = Capability::DatasetQuery
+            .contract()
+            .advertise(&["duckdb".to_owned()]);
+        let contract = serde_json::to_value(contract).unwrap();
+        assert_eq!(
+            contract["syntax"]["dialects"],
+            serde_json::json!(["duckdb"])
+        );
+        assert_eq!(contract["syntax"]["relation"], "dataset");
+        assert_eq!(contract["read_only"], true);
+        assert_eq!(contract["accepts"][0]["target"], "dataset_revision");
+        for capability in Capability::OBSERVE {
+            assert!(capability.contract().read_only);
+        }
+        assert!(!Capability::PublishTable.contract().read_only);
+    }
 }

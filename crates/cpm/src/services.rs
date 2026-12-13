@@ -343,6 +343,12 @@ pub(crate) fn service_tools(db: &Connection) -> Result<Vec<ComponentTool>> {
     rows.map(|row| {
         let binding: ServiceBinding = serde_json::from_str(&row?)?;
         Ok(ComponentTool {
+            contract: ComponentTool::registered_contract(
+                &binding.tool,
+                INVOKE_SERVICE,
+                sact::contract::Execution::Service,
+                vec![binding.input_contract.as_str().to_owned()],
+            ),
             name: binding.tool,
             description: format!(
                 "{} Input: the digest of one {} artifact. Output: {}. Returns a receipt. Service {}@{}.",

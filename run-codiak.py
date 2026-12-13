@@ -2,6 +2,7 @@
 """Open the live Codiak desktop (Electron) with the local Codiak runtime."""
 
 import argparse
+import os
 from pathlib import Path
 import shutil
 import subprocess
@@ -12,26 +13,34 @@ from scripts.local_runtime import ROOT, build_codiak, model_environment
 DESKTOP = ROOT / "ui" / "desktop"
 
 
-def prepare_desktop():
+def prepare_desktop(env):
     """Installs the desktop's locked dependencies if needed and builds it."""
     node, npm = shutil.which("node"), shutil.which("npm")
     if node is None or npm is None:
         raise RuntimeError("Node.js and npm must be on PATH")
     lock = DESKTOP / "package-lock.json"
-    installed = DESKTOP / "node_modules" / ".package-lock.json"
-    if not installed.is_file() or installed.stat().st_mtime < lock.stat().st_mtime:
+    modules = DESKTOP / "node_modules"
+    installed = modules / ".package-lock.json"
+    if (not installed.is_file() or installed.stat().st_mtime < lock.stat().st_mtime
+            or not (modules / "electron" / "package.json").is_file()
+            or not (modules / ".bin" / "vite").is_file()):
         print("Installing desktop dependencies", flush=True)
-        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=DESKTOP, check=True)
-    # npm does not run dependency install scripts by default, so fetch
-    # Electron's binary with its own installer when it is missing.
-    electron = DESKTOP / "node_modules" / "electron"
-    if not (electron / "path.txt").is_file():
-        print("Fetching Electron", flush=True)
-        subprocess.run([node, "install.js"], cwd=electron, check=True)
+        subprocess.run([npm, "ci", "--no-audit", "--no-fund"], cwd=DESKTOP, env=env, check=True)
+
+    # Electron's package finds the platform executable and downloads it if needed.
+    # It can print installation progress before Node prints the resolved path.
+    resolved = subprocess.check_output([node, "-p", "require('electron')"],
+                                       cwd=DESKTOP, env=env, text=True)
+    *progress, executable = resolved.rstrip("\n").split("\n")
+    for line in progress:
+        print(line, flush=True)
+    electron = DESKTOP / executable
+    if not electron.is_file() or not os.access(electron, os.X_OK):
+        raise RuntimeError(f"Electron executable is missing or cannot run at {electron}")
+
     print("Building the desktop", flush=True)
-    subprocess.run([npm, "run", "--silent", "build"], cwd=DESKTOP, check=True,
-                   stdout=subprocess.DEVNULL)
-    return DESKTOP / "node_modules" / ".bin" / "electron"
+    subprocess.run([npm, "run", "--silent", "build"], cwd=DESKTOP, env=env, check=True)
+    return electron
 
 
 def main():
@@ -50,7 +59,7 @@ def main():
 
     env = model_environment()
     binary, _ = build_codiak(env)
-    electron = prepare_desktop()
+    electron = prepare_desktop(env)
     state = args.state.resolve()
     state.mkdir(parents=True, exist_ok=True)
     env["CODIAK_DESKTOP_BINARY"] = str(binary)
@@ -58,8 +67,11 @@ def main():
     env["CODIAK_DESKTOP_MODEL"] = args.model
     env["CODIAK_DESKTOP_FULL_IMPORT"] = "1" if args.allow_full_import else "0"
 
+    if not any(arg == "--user-data-dir" or arg.startswith("--user-data-dir=") for arg in electron_args):
+        electron_args.insert(0, f"--user-data-dir={state / 'desktop-profile'}")
+
     print(f"Opening Codiak with {args.model} · {state}", flush=True)
-    return subprocess.call([str(electron), str(DESKTOP), *electron_args], cwd=ROOT, env=env)
+    return subprocess.call([str(electron), *electron_args, str(DESKTOP)], cwd=ROOT, env=env)
 
 
 if __name__ == "__main__":

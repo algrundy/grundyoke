@@ -17,13 +17,17 @@ The launcher does the following:
 3. Builds the renderer.
 4. Opens the window on the same `.codiak` state as `run-fec.py`.
 
+Electron keeps its profile and caches in `desktop-profile/` inside the selected state directory.
+
 Overrides:
 
 - `--state PATH` and `--model NAME` change the state directory and model.
 - `OPENAI_BASE_URL` and `OPENAI_API_KEY` select another compatible endpoint.
 - `--allow-full-import` lets the window authorize explicit full-import requests.
-- Arguments after `--` go to Electron.
+- Options after `--` go to Electron. For example, `-- --user-data-dir=/path/to/profile` selects a different desktop profile.
 - On Wayland, the window uses software rendering. Set `CODIAK_LINUX_GRAPHICS=auto` for native GPU rendering or `x11` for XWayland.
+
+The launcher stays in the terminal until the window closes. The app shows its window as soon as the page loads, including on Wayland sessions where a hidden window may wait indefinitely for its first paint.
 
 ## Using it
 
@@ -43,7 +47,7 @@ Each question is its own Codiak run and model context. Include an earlier datase
 | Launcher | `run-codiak.py` | Builds Codiak and the renderer, then starts Electron with `CODIAK_DESKTOP_BINARY`, `CODIAK_DESKTOP_STATE`, `CODIAK_DESKTOP_MODEL`, and `CODIAK_DESKTOP_FULL_IMPORT`. |
 | Main process | `ui/desktop/electron/main.cjs` | Creates the sandboxed window and serves the bundle at `codiak://app/`. Denies navigation, pop-ups, and permissions. Handles the IPC calls. |
 | Runs | `ui/desktop/electron/codiak.cjs` | Starts `codiak wallace`, reads `Codiak run N` from stderr, and polls `codiak inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `codiak inspect N` for the outcome and receipt. |
-| Preload | `ui/desktop/electron/preload.cjs` | Exposes `window.codiak`: `status`, `ask`, `cancel`, `openRun`, `openLink`, and `onProgress`. Nothing else from Node is exposed. |
+| Preload | `ui/desktop/electron/preload.cjs` | Bridges run status, question submission, cancellation, run receipts, saved views, and external links. |
 | Renderer | `ui/desktop/src/` | `WallacePane.svelte` holds the conversation, working indicator, composer, and Activity panel. `WallaceMarkdown.svelte` and `markdown.js` render replies. They are adapted from Vux's `WallacePaneView`, `WallaceMarkdown`, and `wallace-markdown.ts`. `app.css` holds Vux's palette. |
 
 Only one question runs at a time. Codiak's writer lock allows one writer per state directory. While a question runs, `run-fec.py` or `codiak call` against the same state fails at once with "another Codiak process is using this state directory", and a question sent while another writer runs fails the same way. Reopening a run is read-only and works during a run.
@@ -75,3 +79,9 @@ Use [SEC EDGAR](components/sec.md) to enable SEC queries in the same window.
 ## Verification
 
 See [work item 0005](../work/completed/0005-electron-desktop.md#verification).
+
+## Saved views
+
+Ask Wallace to create a bar chart or a connection graph from a query. For example, ask for a connection graph of the eight most frequent contributor-state to recipient-committee pairs in the published 2026 sample, with record counts. Open the view from the reply's receipt or the **Views** pane. Select a node to see its connections and use **Open run** to inspect the work that created the view.
+
+The desktop reads the view and its saved result through the read-only observer. Views persist across desktop sessions and retain the source coverage. [Saved-view tools](components/queries.md#saved-views)

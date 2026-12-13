@@ -2,7 +2,8 @@
 //!
 //! **Status: partial.** A local CLI for the FEC INDIV workflow and for
 //! operator-registered Vact components and Sact services. It also provides
-//! Wallace, MCP, artifact management, and run inspection.
+//! Wallace, MCP (including a read-only observer), artifact management, run
+//! listing, and run inspection.
 //!
 //! ## Purpose
 //!
@@ -80,8 +81,32 @@ enum Command {
         #[arg(default_value = "{}")]
         arguments: String,
     },
+    /// Read one observer tool without taking the state directory's writer lock.
+    Observe {
+        tool: String,
+        #[arg(default_value = "{}")]
+        arguments: String,
+    },
     /// Serve the same tools over stdio for another local MCP client.
-    Mcp,
+    Mcp {
+        /// Serve only the read-only tools from a read-only connection.
+        /// Takes no writer lock and records no run, so it works while
+        /// another Codiak process holds the state directory.
+        #[arg(long)]
+        read_only: bool,
+    },
+    /// List recent runs and their latest recorded attempt (read-only).
+    Runs {
+        #[arg(long, value_parser = ["running", "completed", "failed", "cancelled", "interrupted"])]
+        status: Option<String>,
+        #[arg(long, value_parser = ["human", "wallace", "mcp_client"])]
+        actor: Option<String>,
+        /// Only runs with an ID below this one.
+        #[arg(long)]
+        before: Option<i64>,
+        #[arg(long)]
+        limit: Option<u32>,
+    },
     /// Read a persisted run and its ordered tool attempts.
     Inspect {
         run_id: i64,
@@ -128,6 +153,12 @@ async fn main() -> Result<()> {
     let cli = Cli::parse();
     // Read-only commands never take the state directory's writer lock.
     match &cli.command {
+        Command::Observe { tool, arguments } => {
+            let arguments = Value::Object(
+                serde_json::from_str(arguments).context("tool arguments must be a JSON object")?,
+            );
+            return print_json(&cpm::observe(&cli.state, tool, arguments)?);
+        }
         Command::Inspect { run_id, summary } => {
             let mut report = cpm::inspect(&cli.state, *run_id)?;
             if *summary {
@@ -136,6 +167,28 @@ async fn main() -> Result<()> {
             return print_json(&report);
         }
         Command::Releases => return print_json(&cpm::releases(&cli.state)?),
+        Command::Runs {
+            status,
+            actor,
+            before,
+            limit,
+        } => {
+            let args = sact::RunListArgs {
+                status: status.as_deref().map(typed).transpose()?,
+                actor: actor.as_deref().map(typed).transpose()?,
+                before: *before,
+                limit: *limit,
+            };
+            return print_json(&cpm::run_list(&cli.state, &args)?);
+        }
+        Command::Mcp { read_only: true } => {
+            cmcp::Observer::new(cli.state.clone())
+                .serve(rmcp::transport::stdio())
+                .await?
+                .waiting()
+                .await?;
+            return Ok(());
+        }
         Command::Artifact {
             command: ArtifactCommand::Get { digest },
         } => {
@@ -187,10 +240,10 @@ async fn main() -> Result<()> {
     let (actor, objective) = match &cli.command {
         Command::Wallace { objective, .. } => (Actor::Wallace, objective.as_str()),
         Command::Call { tool, .. } => (Actor::Human, tool.as_str()),
-        Command::Mcp => (Actor::McpClient, "local MCP session"),
+        Command::Mcp { .. } => (Actor::McpClient, "local MCP session"),
         _ => unreachable!("handled above"),
     };
-    let serving = matches!(cli.command, Command::Mcp);
+    let serving = matches!(cli.command, Command::Mcp { .. });
     // Listen before the run exists so a stop request is never missed. The
     // MCP server keeps the default signal behavior of a stdio server.
     let mut stop = if serving {
@@ -233,7 +286,7 @@ async fn main() -> Result<()> {
 }
 
 async fn execute(server: cmcp::Server, command: Command) -> Result<Value> {
-    if matches!(command, Command::Mcp) {
+    if matches!(command, Command::Mcp { .. }) {
         server
             .serve(rmcp::transport::stdio())
             .await?
@@ -335,6 +388,11 @@ impl StopSignals {
         let _ = tokio::signal::ctrl_c().await;
         "Ctrl-C"
     }
+}
+
+/// Parses a command-line value into one of Sact's typed filters.
+fn typed<T: serde::de::DeserializeOwned>(value: &str) -> Result<T> {
+    Ok(serde_json::from_value(json!(value))?)
 }
 
 fn print_json(value: &Value) -> Result<()> {

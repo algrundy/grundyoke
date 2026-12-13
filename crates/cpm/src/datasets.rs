@@ -344,6 +344,98 @@ pub(crate) fn catalog(db: &Connection, offset: u32) -> Result<Value> {
     Ok(serde_json::from_str(&text)?)
 }
 
+/// One revision's receipt, its documented columns, and how to query it.
+///
+/// Column titles come from the latest passing definition check, which
+/// records each field's documented values. A source whose checks record no
+/// title leaves it null.
+pub(crate) fn revision_detail(db: &Connection, id: i64) -> Result<Value> {
+    let receipt = revision(db, id)?;
+    let definition_id = receipt["definition"]
+        .as_i64()
+        .context("revision has no definition")?;
+    let definition = definition(db, definition_id)?.definition;
+    let checked: Option<String> = db
+        .query_row(
+            "SELECT results FROM definition_checks WHERE definition_id=?1 AND passed
+             ORDER BY id DESC LIMIT 1",
+            [definition_id],
+            |row| row.get(0),
+        )
+        .optional()?;
+    let checked: Value = checked
+        .as_deref()
+        .map(serde_json::from_str)
+        .transpose()?
+        .unwrap_or_default();
+    let title = |name: &str| {
+        checked["fields"]
+            .as_array()
+            .and_then(|fields| fields.iter().find(|field| field["name"] == name))
+            .map(|field| field["documented"]["title"].clone())
+            .unwrap_or_default()
+    };
+    let mut columns = definition
+        .fields
+        .iter()
+        .map(|field| {
+            Ok(json!({
+                "name": field.name,
+                "type": field.field_type.name(),
+                "sql_type": analytical::sql_type(field)?,
+                "required": field.required,
+                "title": title(&field.name),
+            }))
+        })
+        .collect::<Result<Vec<_>>>()?;
+    columns.push(json!({
+        "name": "source_line",
+        "type": "integer",
+        "sql_type": "BIGINT",
+        "required": true,
+        "title": "One-based physical line of the record in the retained source member",
+    }));
+    let dialects = receipt["storage"]["engine"]
+        .as_str()
+        .map(|engine| cruntime::analytical::query::installed().reading(engine))
+        .unwrap_or_default();
+    Ok(json!({
+        "coverage_note": coverage_note(&receipt),
+        "query": {"tool": "dataset_query", "relation": sact::QUERY_RELATION, "dialects": dialects},
+        "columns": columns,
+        "revision": receipt,
+    }))
+}
+
+/// What rows a revision holds, in words a reader can repeat with a result.
+pub(crate) fn coverage_note(receipt: &Value) -> String {
+    let rows = receipt["rows"]
+        .as_u64()
+        .map_or_else(|| "an unrecorded number of".to_owned(), thousands);
+    let member = receipt["source"]["member"].as_str().unwrap_or("the source");
+    let id = &receipt["revision_id"];
+    let cycle = receipt["cycle"].as_str().unwrap_or("unknown");
+    if receipt["coverage"] == "complete" {
+        format!("all {rows} rows of {member} (revision {id}, cycle {cycle})")
+    } else {
+        format!(
+            "first {rows} rows of {member} (revision {id}, cycle {cycle}); a prefix sample, not the complete cycle"
+        )
+    }
+}
+
+pub(crate) fn thousands(value: u64) -> String {
+    let digits = value.to_string();
+    let mut out = String::new();
+    for (index, digit) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(digit);
+    }
+    out
+}
+
 /// A revision's receipt.
 pub(crate) fn revision(db: &Connection, id: i64) -> Result<Value> {
     let text: String = db
@@ -972,6 +1064,20 @@ mod tests {
             (json!(2), json!(1), json!(1))
         );
         assert_eq!(record["unmatched_keys"], json!(["C09"]));
+        let detail = revision_detail(&db, left)?;
+        assert_eq!(detail["query"]["relation"], json!("dataset"));
+        assert_eq!(detail["query"]["dialects"], json!(["duckdb"]));
+        assert_eq!(
+            detail["columns"][0],
+            json!({"name": "CMTE", "type": "text", "sql_type": "VARCHAR", "required": false, "title": null})
+        );
+        assert_eq!(detail["columns"][1]["name"], json!("source_line"));
+        assert_eq!(
+            detail["coverage_note"],
+            json!(format!(
+                "all 4 rows of cm.txt (revision {left}, cycle 1980)"
+            ))
+        );
         let page = rejoin(
             &db,
             state,
@@ -995,5 +1101,22 @@ mod tests {
         assert!(link(&tx, state, right, "ID", left, "CMTE", 1).is_err());
         assert!(link(&tx, state, right, "ID", right, "ID", 1).is_err());
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod coverage_tests {
+    use super::*;
+
+    #[test]
+    fn coverage_notes_state_prefix_samples() {
+        let prefix = json!({"rows": 50000, "coverage": "prefix", "revision_id": 1, "cycle": "2026",
+            "source": {"member": "itcont.txt"}});
+        assert_eq!(
+            coverage_note(&prefix),
+            "first 50,000 rows of itcont.txt (revision 1, cycle 2026); a prefix sample, not the complete cycle"
+        );
+        assert_eq!(thousands(1234567), "1,234,567");
+        assert_eq!(thousands(999), "999");
     }
 }

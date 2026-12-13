@@ -1,0 +1,296 @@
+//! Saved query results and saved queries.
+//!
+//! A **saved result** is the whole output of one `dataset_query` called with
+//! `save`. Its rows are a Parquet artifact under
+//! `<state>/artifacts/blake3/<hex>`. Its `query_results` row records the
+//! digest, the statement and dialect, the source it read (a revision or an
+//! earlier result), and the source's coverage. A result is a query source
+//! like a revision: `dataset_query {result}` reads it as the relation
+//! `dataset`, and [`page`] returns rows in saved order without SQL.
+//!
+//! A **saved query** names the statement of a completed `dataset_query`
+//! attempt. Saving a name again adds a version; nothing is replaced.
+//!
+//! Both tables are append-only (see `schema.sql`). Deleting or expiring
+//! results is not implemented; that retention policy is the human lead's
+//! decision.
+
+use std::path::{Path, PathBuf};
+use std::time::Duration;
+
+use anyhow::{Context, Result, bail, ensure};
+use cruntime::analytical::query::{self, Limits};
+use rusqlite::{Connection, OptionalExtension, params};
+use sact::{
+    DEFAULT_QUERY_TIMEOUT_SECONDS, DEFAULT_RESULT_PAGE, MAX_RESULT_PAGE, QUERY_RELATION,
+    QuerySaveArgs, ResultPageArgs,
+};
+use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
+
+use crate::components::{artifact_path, read_only};
+
+const MAX_NAME_CHARS: usize = 100;
+
+/// A saved result's facts from CPM's records.
+pub(crate) struct SavedResult {
+    pub id: i64,
+    pub path: PathBuf,
+    pub coverage_note: String,
+    /// What a receipt pins about the result it read.
+    pub receipt: Value,
+}
+
+impl SavedResult {
+    pub(crate) fn resolve(state: &Path, db: &Connection, id: i64) -> Result<Self> {
+        let text: String = db
+            .query_row(
+                "SELECT json_object('result_id', id, 'digest', digest, 'rows', rows, 'bytes', bytes,
+                     'label', label, 'attempt_id', attempt_id, 'coverage_note', coverage_note,
+                     'query', json_object('dialect', dialect, 'sql_sha256', sql_sha256),
+                     'source', json_object('revision', source_revision, 'result', source_result))
+                 FROM query_results WHERE id=?1",
+                [id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .with_context(|| {
+                format!("no saved result {id}; dataset_catalog lists saved results")
+            })?;
+        let mut receipt: Value = serde_json::from_str(&text)?;
+        let coverage = receipt["coverage_note"].take();
+        receipt
+            .as_object_mut()
+            .context("a result receipt is an object")?
+            .remove("coverage_note");
+        let digest = receipt["digest"]
+            .as_str()
+            .context("a saved result has a digest")?;
+        let parsed = cruntime::vact::parse_label(digest)?;
+        Ok(Self {
+            id,
+            path: artifact_path(state, &parsed),
+            coverage_note: format!(
+                "saved result {id}: {}",
+                coverage.as_str().unwrap_or_default()
+            ),
+            receipt,
+        })
+    }
+}
+
+/// What a saved result's rows cover, recorded when it is saved.
+pub(crate) fn coverage_of(rows: u64, source_note: &str) -> String {
+    format!(
+        "all {} rows of a query over {source_note}",
+        crate::datasets::thousands(rows)
+    )
+}
+
+/// `result_page` through a read-only connection, for the observer.
+pub fn result_page(state: &Path, args: &ResultPageArgs) -> Result<Value> {
+    page(state, &read_only(state)?, args)
+}
+
+/// `dataset_catalog` through a read-only connection, for the observer.
+pub fn dataset_catalog(state: &Path, args: &sact::DatasetCatalogArgs) -> Result<Value> {
+    catalog(state, &read_only(state)?, args)
+}
+
+/// Dispatches the catalog's list and detail views.
+pub(crate) fn catalog(
+    state: &Path,
+    db: &Connection,
+    args: &sact::DatasetCatalogArgs,
+) -> Result<Value> {
+    match (args.revision, args.result) {
+        (Some(_), Some(_)) => bail!("give revision or result, not both"),
+        (Some(revision), None) => crate::datasets::revision_detail(db, revision),
+        (None, Some(result)) => detail(state, db, result),
+        (None, None) => {
+            let offset = args.offset.unwrap_or(0);
+            let mut listed = crate::datasets::catalog(db, offset)?;
+            // Column names travel with each source, so a caller can write a
+            // statement without a detail call. Types are in the detail view.
+            if let Some(revisions) = listed["revisions"].as_array_mut() {
+                for revision in revisions {
+                    let id = revision["revision_id"].as_i64().unwrap_or_default();
+                    let detail = crate::datasets::revision_detail(db, id)?;
+                    revision["columns"] = json!(
+                        detail["columns"]
+                            .as_array()
+                            .into_iter()
+                            .flatten()
+                            .map(|column| column["name"].clone())
+                            .collect::<Vec<_>>()
+                    );
+                }
+            }
+            listed["results"] = list(db, offset)?;
+            listed["saved_queries"] = saved_queries(db, offset)?;
+            listed["dialects"] = json!(query::installed().descriptors());
+            Ok(listed)
+        }
+    }
+}
+
+fn list(db: &Connection, offset: u32) -> Result<Value> {
+    let text: String = db.query_row(
+        "SELECT json_group_array(json_object('result_id', id, 'label', label, 'rows', rows,
+             'bytes', bytes, 'dialect', dialect, 'source_revision', source_revision,
+             'source_result', source_result, 'coverage_note', coverage_note,
+             'columns', (SELECT json_group_array(json_extract(c.value, '$.name'))
+                         FROM json_each(columns) c),
+             'created_at', created_at))
+         FROM (SELECT * FROM query_results ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+        [offset],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+fn saved_queries(db: &Connection, offset: u32) -> Result<Value> {
+    // The latest version of each name, newest first.
+    let text: String = db.query_row(
+        "SELECT json_group_array(json_object('saved_query_id', id, 'name', name,
+             'version', version, 'dialect', dialect, 'description', description, 'sql', sql))
+         FROM (SELECT * FROM saved_queries s
+               WHERE version = (SELECT max(version) FROM saved_queries WHERE name = s.name)
+               ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+        [offset],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+/// One saved result: its columns, lineage, coverage, and how to query it.
+fn detail(state: &Path, db: &Connection, id: i64) -> Result<Value> {
+    let result = SavedResult::resolve(state, db, id)?;
+    let (columns, sql): (String, String) = db.query_row(
+        "SELECT columns, sql FROM query_results WHERE id=?1",
+        [id],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    let mut receipt = result.receipt;
+    receipt["query"]["sql"] = json!(sql);
+    Ok(json!({
+        "coverage_note": result.coverage_note,
+        "query": {
+            "tool": "dataset_query",
+            "relation": QUERY_RELATION,
+            "dialects": query::installed().reading("parquet"),
+        },
+        "columns": serde_json::from_str::<Value>(&columns)?,
+        "saved_result": receipt,
+    }))
+}
+
+/// A page of a saved result in saved order.
+pub(crate) fn page(state: &Path, db: &Connection, args: &ResultPageArgs) -> Result<Value> {
+    let limit = args.limit.unwrap_or(DEFAULT_RESULT_PAGE);
+    ensure!(
+        (1..=MAX_RESULT_PAGE).contains(&limit),
+        "limit must be between 1 and {MAX_RESULT_PAGE}"
+    );
+    let offset = args.offset.unwrap_or(0);
+    let result = SavedResult::resolve(state, db, args.result)?;
+    let limits = Limits::new(
+        Duration::from_secs(DEFAULT_QUERY_TIMEOUT_SECONDS.into()),
+        limit as usize,
+    );
+    let output = query::page(&result.path, offset, &limits).map_err(|failure| {
+        anyhow::anyhow!("read saved result {}: {}", result.id, failure.message)
+    })?;
+    let total = result.receipt["rows"].as_u64().unwrap_or(0);
+    let next = offset + output.rows.len() as u64;
+    Ok(json!({
+        "result_id": result.id,
+        "digest": result.receipt["digest"],
+        "coverage_note": result.coverage_note,
+        "rows_total": total,
+        "offset": offset,
+        "columns": output.columns,
+        "rows": output.rows,
+        "truncated": output.truncated,
+        "next_offset": (next < total).then_some(next),
+    }))
+}
+
+/// Records the statement of a completed `dataset_query` attempt under a name.
+pub(crate) fn save_query(db: &Connection, args: &QuerySaveArgs, saved_by: i64) -> Result<Value> {
+    let name = args.name.trim();
+    ensure!(
+        !name.is_empty() && name.chars().count() <= MAX_NAME_CHARS,
+        "name must be 1 to {MAX_NAME_CHARS} characters"
+    );
+    let (capability, status, output): (String, String, Option<String>) = db
+        .query_row(
+            "SELECT capability, status, output FROM attempts WHERE id=?1",
+            [args.attempt],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()?
+        .with_context(|| format!("no attempt {}", args.attempt))?;
+    ensure!(
+        capability == sact::Capability::DatasetQuery.name() && status == "completed",
+        "attempt {} is a {status} {capability} attempt; save the statement of a completed dataset_query",
+        args.attempt
+    );
+    let output: Value = serde_json::from_str(output.as_deref().unwrap_or("null"))?;
+    let pinned = &output["result"]["query"];
+    let (Some(sql), Some(dialect)) = (pinned["sql"].as_str(), pinned["dialect"].as_str()) else {
+        bail!("attempt {} recorded no statement", args.attempt);
+    };
+    let version: i64 = db.query_row(
+        "SELECT coalesce(max(version), 0) + 1 FROM saved_queries WHERE name=?1",
+        [name],
+        |row| row.get(0),
+    )?;
+    let sql_sha256 = format!("{:x}", Sha256::digest(sql.as_bytes()));
+    db.execute(
+        "INSERT INTO saved_queries(name, version, dialect, sql, sql_sha256, description, from_attempt, saved_by_attempt)
+         VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+        params![name, version, dialect, sql, sql_sha256, args.description, args.attempt, saved_by],
+    )?;
+    Ok(json!({
+        "saved_query_id": db.last_insert_rowid(),
+        "name": name,
+        "version": version,
+        "dialect": dialect,
+        "sql": sql,
+        "sql_sha256": sql_sha256,
+        "from_attempt": args.attempt,
+    }))
+}
+
+/// A saved query's latest version.
+pub(crate) struct SavedQuery {
+    pub id: i64,
+    pub name: String,
+    pub version: i64,
+    pub dialect: String,
+    pub sql: String,
+}
+
+impl SavedQuery {
+    pub(crate) fn latest(db: &Connection, name: &str) -> Result<Self> {
+        db.query_row(
+            "SELECT id, name, version, dialect, sql FROM saved_queries WHERE name=?1
+             ORDER BY version DESC LIMIT 1",
+            [name.trim()],
+            |row| {
+                Ok(Self {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    version: row.get(2)?,
+                    dialect: row.get(3)?,
+                    sql: row.get(4)?,
+                })
+            },
+        )
+        .optional()?
+        .with_context(|| {
+            format!("no saved query named {name}; dataset_catalog lists saved queries")
+        })
+    }
+}

@@ -240,3 +240,50 @@ CREATE TRIGGER IF NOT EXISTS dataset_rows_immutable BEFORE UPDATE ON dataset_row
 BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: rows cannot change'); END;
 CREATE TRIGGER IF NOT EXISTS dataset_rows_kept BEFORE DELETE ON dataset_rows
 BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: rows cannot be deleted'); END;
+
+-- A query result kept in full: a Parquet artifact with the statement that
+-- produced it and the source it read. Exactly one of source_revision and
+-- source_result is set. `coverage_note` carries the source's coverage, so a
+-- result derived from a prefix sample says so. Append-only.
+CREATE TABLE IF NOT EXISTS query_results (
+    id INTEGER PRIMARY KEY,
+    attempt_id INTEGER NOT NULL UNIQUE REFERENCES attempts(id),
+    digest TEXT NOT NULL REFERENCES artifacts(digest),
+    rows INTEGER NOT NULL,
+    bytes INTEGER NOT NULL,
+    columns TEXT NOT NULL,
+    dialect TEXT NOT NULL,
+    sql TEXT NOT NULL,
+    sql_sha256 TEXT NOT NULL,
+    source_revision INTEGER REFERENCES dataset_revisions(id),
+    source_result INTEGER REFERENCES query_results(id),
+    coverage_note TEXT NOT NULL,
+    label TEXT,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    CHECK ((source_revision IS NULL) <> (source_result IS NULL))
+) STRICT;
+
+-- A named statement, saved from a dataset_query attempt that ran it. Saving
+-- a name again adds a version. Append-only.
+CREATE TABLE IF NOT EXISTS saved_queries (
+    id INTEGER PRIMARY KEY,
+    name TEXT NOT NULL,
+    version INTEGER NOT NULL,
+    dialect TEXT NOT NULL,
+    sql TEXT NOT NULL,
+    sql_sha256 TEXT NOT NULL,
+    description TEXT,
+    from_attempt INTEGER NOT NULL REFERENCES attempts(id),
+    saved_by_attempt INTEGER NOT NULL REFERENCES attempts(id),
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    UNIQUE (name, version)
+) STRICT;
+
+CREATE TRIGGER IF NOT EXISTS query_results_immutable BEFORE UPDATE ON query_results
+BEGIN SELECT RAISE(ABORT, 'saved query results are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS query_results_kept BEFORE DELETE ON query_results
+BEGIN SELECT RAISE(ABORT, 'saved query results are kept'); END;
+CREATE TRIGGER IF NOT EXISTS saved_queries_immutable BEFORE UPDATE ON saved_queries
+BEGIN SELECT RAISE(ABORT, 'saved queries are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS saved_queries_kept BEFORE DELETE ON saved_queries
+BEGIN SELECT RAISE(ABORT, 'saved queries are kept'); END;

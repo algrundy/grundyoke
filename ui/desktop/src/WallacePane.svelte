@@ -4,6 +4,7 @@
   // every outcome and receipt shown here is read back from CPM.
   import { onMount } from 'svelte';
   import WallaceMarkdown from './WallaceMarkdown.svelte';
+  import ViewsPane from './ViewsPane.svelte';
   import { elapsed, recordedTime, OUTCOME_LABELS } from './format.js';
 
   const bridge = typeof window !== 'undefined' ? window.codiak : undefined;
@@ -24,6 +25,8 @@
   let opening = $state(false);
   let openError = $state('');
   let selected = $state(null);
+  let viewsOpen = $state(false);
+  let requestedView = $state(null);
   let reducedMotion = $state(false);
   let transcript;
 
@@ -139,8 +142,14 @@
 
   async function showReceipt(runId) {
     openError = '';
+    viewsOpen = false;
     try { selected = await bridge.openRun(String(runId)); }
     catch (cause) { openError = message(cause); }
+  }
+
+  function showViews(viewId = null) {
+    requestedView = viewId;
+    viewsOpen = true;
   }
 
   function messageTime(at) {
@@ -159,9 +168,13 @@
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
       <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Codiak' : status?.ready ? 'Local runtime ready' : 'Codiak not available'}</span>
+      <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>
-  <div class="wallace-body">
+  {#if viewsOpen}
+    <ViewsPane {bridge} initialView={requestedView} onReceipt={showReceipt} />
+  {/if}
+  <div class="wallace-body" class:concealed={viewsOpen}>
     <section class="conversation" aria-label="Conversation with Wallace">
       <div class="transcript" bind:this={transcript} role="log" aria-busy={Boolean(working)}>
         {#if !messages.length && !working}
@@ -197,6 +210,9 @@
               <div class="run-receipt" aria-label="Run receipt">
                 <span>Run <strong>{item.runId}</strong> · {OUTCOME_LABELS[item.status] ?? item.status} · {toolCount(item.receipt)} tool call{toolCount(item.receipt) === 1 ? '' : 's'}{#if item.took !== undefined}{' · '}{elapsed(item.took)}{/if}</span>
                 <button class="receipt-open" onclick={() => showReceipt(item.runId)}>Open receipt ↗</button>
+                {#each item.receipt?.views ?? [] as view (view.view_id)}
+                  <button class="receipt-open" onclick={() => showViews(view.view_id)}>Open {view.title} ↗</button>
+                {/each}
               </div>
             {/if}
           </article>
@@ -295,6 +311,7 @@
   button:disabled{opacity:.4;cursor:default}
   button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid #b397db;outline-offset:3px}
   .wallace-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;flex:1;min-height:0}
+  .wallace-body.concealed{display:none}
   .conversation{display:flex;flex-direction:column;min-height:0;min-width:0}
   .transcript{overflow:auto;flex:1;min-height:0;padding:24px clamp(20px,4vw,62px);scrollbar-gutter:stable}
   .welcome-message{max-width:600px;margin:clamp(20px,5vh,65px) auto 20px;text-align:center}
@@ -321,7 +338,7 @@
   .outcome strong{font-size:12px;color:#f1c4b6}
   .outcome pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:#f0cfc4}
   .outcome code,.activity-line code{font:10px ui-monospace,monospace}
-  .run-receipt{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:8px 10px;border:1px solid #2f4a3d;border-radius:6px;background:#0f1a16;font-size:10px;line-height:1.5;color:#a9c7b5}
+  .run-receipt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:8px 10px;border:1px solid #2f4a3d;border-radius:6px;background:#0f1a16;font-size:10px;line-height:1.5;color:#a9c7b5}
   .failed .run-receipt{border-color:#4d3b3a;background:#1a1314;color:#cfb3ab}
   .receipt-open{background:#16251e;border:1px solid #3e6552;border-radius:5px;color:#bfe0cc;padding:4px 8px;font-size:10px;cursor:pointer;white-space:nowrap}
   .working{max-width:760px;margin:16px auto;padding:12px 14px;border:1px solid #38334d;border-radius:9px;background:#141826}

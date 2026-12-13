@@ -7,6 +7,8 @@ contextBridge.exposeInMainWorld('codiak', {
   ask: (question) => ipcRenderer.invoke('codiak:ask', question),
   cancel: () => ipcRenderer.invoke('codiak:cancel'),
   openRun: (runId) => ipcRenderer.invoke('codiak:open-run', runId),
+  listViews: (before) => ipcRenderer.invoke('codiak:list-views', before),
+  openView: (viewId) => ipcRenderer.invoke('codiak:open-view', viewId),
   openLink: (href) => ipcRenderer.invoke('codiak:open-link', href),
   onProgress: (callback) => {
     const handler = (_event, progress) => callback(progress);

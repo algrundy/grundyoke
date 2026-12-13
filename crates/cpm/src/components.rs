@@ -34,6 +34,7 @@ use cruntime::vact::{
     Invocation, Keyring,
 };
 use rusqlite::{Connection, OpenFlags, OptionalExtension, params};
+use sact::contract::Execution;
 use sact::{ComponentArgs, ComponentTool, DERIVE_ARTIFACT, component_tool_name};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
@@ -196,7 +197,18 @@ impl Coordinator {
                     .collect::<Vec<_>>()
                     .join(", ")
             };
+            let accepts = descriptor
+                .accepts
+                .iter()
+                .map(|contract| contract.as_str().to_owned())
+                .collect();
             tools.push(ComponentTool {
+                contract: ComponentTool::registered_contract(
+                    &name,
+                    DERIVE_ARTIFACT,
+                    Execution::Component,
+                    accepts,
+                ),
                 name,
                 description: format!(
                     "{}: {} Input: the digest of one Codiak artifact with contract {}. Output: {} written as a new artifact; the call returns a committed receipt with the output digest, input digest, and exact release, not the data itself. Release {}@{} ({}), approved versions: {}.",
@@ -615,7 +627,7 @@ pub(crate) fn read_recorded(state: &Path, db: &Connection, digest: &str) -> Resu
     Ok(content)
 }
 
-fn read_only(state: &Path) -> Result<Connection> {
+pub(crate) fn read_only(state: &Path) -> Result<Connection> {
     let db = Connection::open_with_flags(
         state.join("codiak.sqlite3"),
         OpenFlags::SQLITE_OPEN_READ_ONLY,

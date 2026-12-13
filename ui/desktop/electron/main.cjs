@@ -53,7 +53,7 @@ function fromWindow(event) {
   }
 }
 
-function createWindow() {
+async function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1180,
     height: 820,
@@ -70,10 +70,6 @@ function createWindow() {
     }
   });
   const win = mainWindow;
-  win.once('ready-to-show', () => win.show());
-  win.webContents.on('did-fail-load', (_event, code, description) => {
-    console.error('Could not load the Codiak window:', code, description);
-  });
   win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   win.webContents.session.setPermissionRequestHandler((_contents, _permission, respond) => respond(false));
   win.webContents.on('will-navigate', (event, destination) => {
@@ -82,7 +78,9 @@ function createWindow() {
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
   });
-  win.loadURL(appUrl).catch((error) => console.error('Could not load Codiak:', error));
+  await win.loadURL(appUrl);
+  // A hidden Wayland window may never paint to trigger ready-to-show.
+  if (!win.isDestroyed()) win.show();
 }
 
 app.whenReady().then(() => {
@@ -110,6 +108,14 @@ app.whenReady().then(() => {
     fromWindow(event);
     return runs.open(runId);
   });
+  ipcMain.handle('codiak:list-views', (event, before) => {
+    fromWindow(event);
+    return runs.listViews(before);
+  });
+  ipcMain.handle('codiak:open-view', (event, viewId) => {
+    fromWindow(event);
+    return runs.openView(viewId);
+  });
   ipcMain.handle('codiak:open-link', (event, href) => {
     fromWindow(event);
     if (typeof href !== 'string') throw new Error('Invalid web link');
@@ -126,7 +132,10 @@ app.whenReady().then(() => {
     { role: 'viewMenu' },
     { role: 'windowMenu' }
   ]));
-  createWindow();
+  return createWindow();
+}).catch((error) => {
+  console.error('Could not open Codiak:', error);
+  app.exit(1);
 });
 
 // Closing the window cancels an active run first, so CPM records it as

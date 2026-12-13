@@ -11,6 +11,8 @@ clap.workspace = true
 cmcp = { path = "../cmcp" }
 cpm = { path = "../cpm" }
 rmcp.workspace = true
+sact = { path = "../sact" }
+serde.workspace = true
 serde_json.workspace = true
 tokio.workspace = true
 wallace = { path = "../wallace" }

@@ -13,12 +13,14 @@ use sact::{
     Capability, DEFAULT_JOIN_ROWS, DEFAULT_PROFILE_ROWS, DEFAULT_SAMPLE_ROWS, Dataset,
     DatasetCatalogArgs, DocumentationArgs, DownloadArgs, ImportArgs, JoinArgs, LinkArgs,
     MAX_JOIN_ROWS, MAX_PROFILE_ROWS, MAX_SAMPLE_ROWS, MAX_SOURCE_LINES, ProfileArgs,
-    ProposeTableArgs, PublishTableArgs, SearchArgs, Source, SourceLinesArgs, TableDefinition,
+    ProposeTableArgs, PublishTableArgs, QuerySaveArgs, ResultPageArgs, RunInspectArgs, RunListArgs,
+    SearchArgs, Source, SourceLinesArgs, TableDefinition, ViewCatalogArgs, ViewSaveArgs,
 };
 use serde_json::{Value, json};
 
 use crate::components::{put_reader, read_recorded};
 use crate::datasets::{self, Denied};
+use crate::{results, runs, views};
 
 #[derive(Clone, Copy)]
 pub enum Actor {
@@ -53,6 +55,7 @@ pub struct Coordinator {
     policy_sha256: String,
     pub(crate) component_policy_sha256: String,
     pub(crate) service_policy_sha256: String,
+    pub(crate) query_policy_sha256: String,
     /// Shared Vact host: one Wasmtime engine, the compiled cache, and the
     /// execution slots for every component call in this process.
     pub(crate) host: VactHost,
@@ -112,6 +115,11 @@ impl Coordinator {
                 crules::LOCAL_DATASET_POLICY
             ],
         )?;
+        let query_policy_sha256 = crules::query_policy_digest();
+        tx.execute(
+            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+            params![query_policy_sha256, crules::LOCAL_QUERY_POLICY],
+        )?;
         tx.commit()?;
         datasets::migrate_rows(&mut db, state)?;
         Ok(Self {
@@ -124,6 +132,7 @@ impl Coordinator {
             policy_sha256,
             component_policy_sha256,
             service_policy_sha256,
+            query_policy_sha256,
             host,
             db_gate: tokio::sync::Semaphore::new(1),
         })
@@ -169,7 +178,14 @@ impl Coordinator {
         Ok(())
     }
 
+    /// Runs a built-in capability under CPM's lock, in one transaction that
+    /// also completes the attempt. `dataset_query` runs outside the lock
+    /// through [`Coordinator::query_dataset`] instead.
     pub fn call(&self, run: &Run, capability: Capability, arguments: Value) -> Result<Value> {
+        ensure!(
+            capability != Capability::DatasetQuery,
+            "dataset_query is supervised by Coordinator::query_dataset"
+        );
         let mut db = self
             .db
             .lock()
@@ -367,10 +383,33 @@ impl Coordinator {
             }
             Capability::DatasetCatalog => {
                 let args: DatasetCatalogArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| {
-                    datasets::catalog(tx, args.offset.unwrap_or(0))
-                })
+                complete(db, attempt, |tx| results::catalog(&self.state, tx, &args))
             }
+            Capability::RunList => {
+                let args: RunListArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| runs::list(tx, &args))
+            }
+            Capability::RunInspect => {
+                let args: RunInspectArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| runs::inspect(tx, &args))
+            }
+            Capability::QuerySave => {
+                let args: QuerySaveArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| results::save_query(tx, &args, attempt))
+            }
+            Capability::ResultPage => {
+                let args: ResultPageArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| results::page(&self.state, tx, &args))
+            }
+            Capability::ViewSave => {
+                let args: ViewSaveArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| views::save(tx, &args, run.id, attempt))
+            }
+            Capability::ViewCatalog => {
+                let args: ViewCatalogArgs = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| views::catalog(tx, &args))
+            }
+            Capability::DatasetQuery => unreachable!("refused at the start of call"),
             Capability::SecCompanyConcept => {
                 let fetched = sec::fetch(serde_json::from_value(arguments)?)?;
                 let (digest, bytes) = put_reader(&self.state, &mut fetched.bytes.as_slice())?;

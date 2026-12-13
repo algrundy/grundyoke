@@ -1,8 +1,8 @@
 //! # crules — declarative rule and recipe evaluation
 //!
-//! **Status: partial.** Evaluates local Starlark policies for FEC tools,
-//! dataset publication, signed Vact components, and operator-registered Sact
-//! services.
+//! **Status: partial.** Evaluates local Starlark policies for the built-in
+//! tools (FEC, SEC, and run records), dataset publication, read-only dataset
+//! queries, signed Vact components, and operator-registered Sact services.
 //!
 //! ## Purpose
 //!
@@ -44,6 +44,8 @@ pub const LOCAL_COMPONENT_POLICY: &str = include_str!("../../../policies/local-c
 pub const LOCAL_SERVICE_POLICY: &str = include_str!("../../../policies/local-services.star");
 /// Governs appending dataset revisions.
 pub const LOCAL_DATASET_POLICY: &str = include_str!("../../../policies/local-datasets.star");
+/// Governs read-only queries of published revisions.
+pub const LOCAL_QUERY_POLICY: &str = include_str!("../../../policies/local-queries.star");
 
 pub fn policy_digest() -> String {
     digest(LOCAL_FEC_POLICY)
@@ -59,6 +61,10 @@ pub fn service_policy_digest() -> String {
 
 pub fn dataset_policy_digest() -> String {
     digest(LOCAL_DATASET_POLICY)
+}
+
+pub fn query_policy_digest() -> String {
+    digest(LOCAL_QUERY_POLICY)
 }
 
 fn digest(source: &str) -> String {
@@ -134,6 +140,36 @@ pub fn decide_publication(publication: &Publication<'_>) -> Result<Decision> {
     )
 }
 
+/// Facts CPM resolved for one requested query.
+pub struct Query<'a> {
+    pub actor: &'a str,
+    pub effect: &'a str,
+    /// `revision` or `result`.
+    pub source_kind: &'a str,
+    /// A revision's status, or `saved` for a recorded result.
+    pub source_status: &'a str,
+    /// Empty when the source has no analytical storage.
+    pub storage_engine: &'a str,
+    pub dialect: &'a str,
+    pub saves_result: bool,
+}
+
+pub fn decide_query(query: &Query<'_>) -> Result<Decision> {
+    evaluate(
+        "local-queries.star",
+        LOCAL_QUERY_POLICY,
+        &[
+            Arg::Str(query.actor),
+            Arg::Str(query.effect),
+            Arg::Str(query.source_kind),
+            Arg::Str(query.source_status),
+            Arg::Str(query.storage_engine),
+            Arg::Str(query.dialect),
+            Arg::Bool(query.saves_result),
+        ],
+    )
+}
+
 enum Arg<'a> {
     Str(&'a str),
     Bool(bool),
@@ -179,6 +215,63 @@ mod tests {
         assert!(!decide_component("stranger", "derive_artifact", "approved")?.allowed);
         assert!(!decide_component("human", "write_dataset", "approved")?.allowed);
         assert!(decide("human", "write_dataset", false, false)?.allowed);
+        assert!(decide("wallace", "read_records", false, false)?.allowed);
+        assert!(!decide("wallace", "query_dataset", false, false)?.allowed);
+        Ok(())
+    }
+
+    #[test]
+    fn query_policy_allows_only_published_sources_in_known_dialects() -> Result<()> {
+        let allowed = Query {
+            actor: "wallace",
+            effect: "query_dataset",
+            source_kind: "revision",
+            source_status: "published",
+            storage_engine: "duckdb",
+            dialect: "duckdb",
+            saves_result: false,
+        };
+        assert!(decide_query(&allowed)?.allowed);
+        let result = Query {
+            source_kind: "result",
+            source_status: "saved",
+            storage_engine: "parquet",
+            saves_result: true,
+            ..allowed
+        };
+        assert!(decide_query(&result)?.allowed);
+        for denied in [
+            Query {
+                actor: "stranger",
+                ..allowed
+            },
+            Query {
+                effect: "write_dataset",
+                ..allowed
+            },
+            Query {
+                source_status: "staging",
+                ..allowed
+            },
+            Query {
+                source_status: "published",
+                ..result
+            },
+            Query {
+                source_kind: "table",
+                ..allowed
+            },
+            Query {
+                storage_engine: "",
+                ..allowed
+            },
+            Query {
+                dialect: "postgres",
+                ..allowed
+            },
+        ] {
+            assert!(!decide_query(&denied)?.allowed);
+        }
         Ok(())
     }
 

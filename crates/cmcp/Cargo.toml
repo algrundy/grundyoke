@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+anyhow.workspace = true
 cpm = { path = "../cpm" }
 rmcp.workspace = true
 sact = { path = "../sact" }

@@ -1,8 +1,10 @@
 //! # cruntime — capability execution environment
 //!
 //! **Status: partial.** Hosts the FEC tooling (`fec`: acquisition,
-//! documentation, the INDIV parser, the line normalizer, and proposal checks)
-//! and released Vact components (`vact`) with Wasmtime. Native and service adapters are not
+//! documentation, the INDIV parser, the line normalizer, and proposal checks),
+//! analytical storage and pluggable sandboxed read-only query executors
+//! (`analytical`, with DuckDB as the one installed dialect), and
+//! released Vact components (`vact`) with Wasmtime. Native and service adapters are not
 //! implemented.
 //!
 //! ## Purpose

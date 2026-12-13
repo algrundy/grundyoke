@@ -38,9 +38,9 @@ function validQuestion(question) {
   return text;
 }
 
-function validRunId(runId) {
+function validRunId(runId, label = 'run') {
   const id = typeof runId === 'string' && /^\d{1,15}$/.test(runId.trim()) ? Number(runId.trim()) : runId;
-  if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Enter a positive run ID');
+  if (!Number.isSafeInteger(id) || id <= 0) throw new Error(`Enter a positive ${label} ID`);
   return id;
 }
 
@@ -113,7 +113,11 @@ function receipt(report) {
     finishedAt: run.finished_at,
     attempts,
     revisions,
-    links
+    links,
+    views: (report.attempts || [])
+      .filter((attempt) => attempt.capability === 'view_save' && attempt.status === 'completed')
+      .map((attempt) => attempt.output?.result)
+      .filter((view) => Number.isSafeInteger(view?.view_id))
   };
 }
 
@@ -300,6 +304,10 @@ class CodiakRuns {
   inspect(runId, summary) {
     const args = [...this.stateArgs(), 'inspect', String(runId)];
     if (summary) args.push('--summary');
+    return this.readJson(args);
+  }
+
+  readJson(args) {
     return new Promise((resolve, reject) => {
       execFile(
         this.config.binary,
@@ -313,11 +321,29 @@ class CodiakRuns {
           try {
             resolve(JSON.parse(stdout));
           } catch {
-            reject(new Error('Codiak returned an unreadable run record'));
+            reject(new Error('Codiak returned an unreadable record'));
           }
         }
       );
     });
+  }
+
+  async listViews(before) {
+    if (!this.ready()) throw new Error('Codiak is not available. Start the desktop with run-codiak.py.');
+    const args = before == null ? {} : { before: validRunId(before, 'view') };
+    return this.readJson([...this.stateArgs(), 'observe', 'view_catalog', JSON.stringify(args)]);
+  }
+
+  async openView(viewId) {
+    if (!this.ready()) throw new Error('Codiak is not available. Start the desktop with run-codiak.py.');
+    const view = await this.readJson([
+      ...this.stateArgs(), 'observe', 'view_catalog', JSON.stringify({ view: validRunId(viewId, 'view') })
+    ]);
+    const page = await this.readJson([
+      ...this.stateArgs(), 'observe', 'result_page', JSON.stringify({ result: view.result_id, limit: view.rows })
+    ]);
+    if (page.digest !== view.digest) throw new Error('The result digest differs from the saved view');
+    return { view, page };
   }
 
   /** Reads a recorded run, active or not, from CPM. */

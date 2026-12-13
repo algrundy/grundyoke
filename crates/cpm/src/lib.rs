@@ -2,9 +2,12 @@
 //!
 //! **Status: partial.** Implements local runs, policy-gated attempts, the FEC
 //! INDIV import, table definitions with append-only dataset revisions and
-//! links (see `datasets.rs`), and operator-registered Vact component calls
-//! (see `components.rs`). Projects, objectives, recipes, retries, and cancellation
-//! are not implemented.
+//! links (see `datasets.rs`), read-only queries of published revisions and
+//! saved results (see `queries.rs`), saved results and saved queries (see
+//! `results.rs`), bounded run views (see `runs.rs`), operator-registered Vact
+//! component calls (see `components.rs`), and Sact service calls (see
+//! `services.rs`). Projects, objectives, recipes, and retries are not
+//! implemented. Cancellation is recorded by `cancel`.
 //!
 //! ## Purpose
 //!
@@ -43,8 +46,47 @@
 mod components;
 mod datasets;
 mod local;
+mod queries;
+mod results;
+mod runs;
 mod services;
+mod views;
 
 pub use components::{read_artifact, releases};
 pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
 pub use local::{Actor, Coordinator, Run, cancel, inspect};
+pub use results::{dataset_catalog, result_page};
+pub use runs::{run_inspect, run_list};
+
+/// Read the same bounded records from MCP and the local CLI without a writer.
+pub fn observe(
+    state: &std::path::Path,
+    name: &str,
+    arguments: serde_json::Value,
+) -> anyhow::Result<serde_json::Value> {
+    use sact::Capability;
+    match Capability::from_name(name) {
+        Some(Capability::RunList) => run_list(state, &serde_json::from_value(arguments)?),
+        Some(Capability::RunInspect) => run_inspect(state, &serde_json::from_value(arguments)?),
+        Some(Capability::DatasetCatalog) => {
+            dataset_catalog(state, &serde_json::from_value(arguments)?)
+        }
+        Some(Capability::ResultPage) => result_page(state, &serde_json::from_value(arguments)?),
+        Some(Capability::ViewCatalog) => views::catalog(
+            &components::read_only(state)?,
+            &serde_json::from_value(arguments)?,
+        ),
+        _ => anyhow::bail!(
+            "this read-only observer serves only {}",
+            Capability::OBSERVE.map(Capability::name).join(", ")
+        ),
+    }
+}
+
+/// A built-in capability's contract, with the dialects this build's query
+/// executors advertise.
+pub fn contract(capability: sact::Capability) -> sact::contract::CapabilityContract {
+    capability
+        .contract()
+        .advertise(&cruntime::analytical::query::installed().dialects())
+}

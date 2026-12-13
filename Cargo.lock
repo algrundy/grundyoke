@@ -709,6 +709,7 @@ dependencies = [
 name = "cmcp"
 version = "0.0.0"
 dependencies = [
+ "anyhow",
  "cpm",
  "rmcp",
  "sact",
@@ -746,6 +747,8 @@ dependencies = [
  "cmcp",
  "cpm",
  "rmcp",
+ "sact",
+ "serde",
  "serde_json",
  "tokio",
  "wallace",
