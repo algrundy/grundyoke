@@ -2,7 +2,7 @@
 //!
 //! Ported from Valle's `vworker/src/adapters/wasmtime.rs` (`HostState` and its
 //! `abi_host::Host` implementation). Differences: one `HostState` lives for
-//! exactly one invocation (Codiak never keeps resident guests), there are no
+//! exactly one invocation (Grundyoke never keeps resident guests), there are no
 //! database clients, and logs go to stderr instead of `tracing`.
 
 use std::collections::{BTreeMap, BTreeSet};

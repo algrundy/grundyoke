@@ -24,7 +24,7 @@ Large query results stop being thrown away, and Wallace chooses how to query.
 | `crules` + `local-queries.star` | The query facts gain `source_kind` (revision or result) and `saves_result`. |
 | `cruntime::analytical` | The `QueryExecutor` trait and `Executors` registry. The DuckDB executor reads a table or a Parquet source, optionally saves the full result to one allowed Parquet path, and pages a saved result. Guard widening. |
 | `cpm` | `query_results` and `saved_queries` tables (append-only). Admission resolves a revision or result source and a saved query. Retention of the Parquet file into the artifact store happens outside SQLite transactions. Also `query_save`, `result_page`, catalog lists and result detail, and contracts with registry dialects. |
-| `cmcp`, `codiak` | Routing, and the observer serving `result_page` and `dataset_catalog`. |
+| `cmcp`, `grundyoke` | Routing, and the observer serving `result_page` and `dataset_catalog`. |
 | `wallace` | Preamble rewrite (see 6). |
 | Tests and docs | Unit tests, extensions to `tests/dataset-query/mcp_client.py`, Wallace runs on state copies, decision 0009, and runbook and ARCHITECTURE updates. |
 
@@ -73,9 +73,9 @@ Implemented on 2026-12-13. It awaits human review: decision 0009 is Proposed, an
 
 ## Verification
 
-All of this was run on 2026-12-13 against copies of the local `.codiak` state, never the original.
+All of this was run on 2026-12-13 against copies of the local `.grundyoke` state, never the original.
 
-**Build and unit tests.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, and `cargo test --workspace` pass: cpm 9, cruntime 14 (7 of them executor tests), sact 5, crules 3. `cargo doc --workspace` has one warning, in `codiak/src/main.rs`, which predates this work.
+**Build and unit tests.** `cargo fmt --check`, `cargo clippy --workspace --all-targets -D warnings`, and `cargo test --workspace` pass: cpm 9, cruntime 14 (7 of them executor tests), sact 5, crules 3. `cargo doc --workspace` has one warning, in `grundyoke/src/main.rs`, which predates this work.
 
 **DuckDB behaviour this design relies on**, probed on 1.5.3 before building:
 
@@ -98,7 +98,7 @@ All of this was run on 2026-12-13 against copies of the local `.codiak` state, n
 - During a 6 s query, the observer paged the saved result, listed the catalog, and inspected the run; reads took 2–6 ms.
 - All earlier checks still pass: the 1 s timeout (1.004 s), the memory limit, live inspection, and no open write transaction.
 
-**Wallace** (`codiak wallace --model qwen3.5:9b`, the command the desktop runs; each run on a fresh copy):
+**Wallace** (`grundyoke wallace --model qwen3.5:9b`, the command the desktop runs; each run on a fresh copy):
 
 - **"Which contributor names appear most often in the published 2026 sample?"** (2 runs on the latitude preamble). Both answered from revision 1 with no download, stated the prefix coverage, and described NAME as a name string. Both chose record counts only. One listed 10 names and the other 20. With the statement no longer prescribed, neither added reported sums.
 - **"Save every contribution of $1,000 or more … then tell me which states those contributions come from most."** This question drove three tool fixes:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run the historical FEC workflow through Wallace and Codiak's CLI."""
+"""Run the historical FEC workflow through Wallace and Grundyoke's CLI."""
 
 import argparse
 import json
@@ -9,7 +9,7 @@ import subprocess
 import sys
 
 
-from scripts.local_runtime import ROOT, build_codiak, model_environment, run_json
+from scripts.local_runtime import ROOT, build_grundyoke, default_state_path, model_environment, run_json
 
 
 def wallace_publication(invoke, model, dataset, key, full):
@@ -46,8 +46,8 @@ def wallace_publication(invoke, model, dataset, key, full):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--state", type=Path, default=ROOT / ".codiak",
-                        help="Codiak state directory (default: .codiak in this checkout)")
+    parser.add_argument("--state", type=Path, default=default_state_path(),
+                        help="Grundyoke state directory (default: .grundyoke or existing .codiak in this checkout)")
     parser.add_argument("--model", default="qwen3.5:9b", help="tool-capable model (default: qwen3.5:9b)")
     parser.add_argument("--full-indiv", action="store_true",
                         help="publish all 1980 contributions instead of the first 25")
@@ -55,7 +55,7 @@ def main():
     state = args.state.resolve()
     env = model_environment()
 
-    binary, library_variable = build_codiak(env)
+    binary, library_variable = build_grundyoke(env)
     command = [str(binary), "--state", str(state)]
     audit = ["env", f"{library_variable}={env[library_variable]}", *command]
     print(f"State directory {state}", flush=True)

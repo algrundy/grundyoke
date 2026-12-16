@@ -117,7 +117,7 @@ impl Coordinator {
             &admitted.binding,
             admitted.input,
             &admitted.job_key,
-            format!("codiak-run-{run_id}"),
+            format!("grundyoke-run-{run_id}"),
         )
         .await;
         // Publish verified local bytes before committing references to them.
@@ -256,7 +256,7 @@ impl Coordinator {
                     |row| row.get(0),
                 )
                 .optional()?
-                .with_context(|| format!("Codiak holds no artifact {input_label}"))?;
+                .with_context(|| format!("Grundyoke holds no artifact {input_label}"))?;
             ensure!(
                 (1..=binding.max_input_bytes).contains(&size_bytes),
                 "service input is empty or exceeds its byte limit"
@@ -288,6 +288,7 @@ impl Coordinator {
             tx.commit()?;
             bail!("attempt {attempt} denied: {}", decision.reason);
         }
+        // Keep the service's idempotency key stable across the project rename.
         let job_key = format!(
             "codiak-{}",
             blake3::hash(format!("{config_digest}/{input_label}").as_bytes()).to_hex()

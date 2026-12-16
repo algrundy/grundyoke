@@ -22,7 +22,7 @@ The human lead's direction is that the project's ethos is a capable Wallace with
 - **Bounds.** A result over 5,000,000 rows or 512 MiB fails with code `too_large`, and nothing is kept. A truncated result never poses as complete.
 - **Coverage.** A result records its source's coverage note ("all 2,647 rows of a query over first 50,000 rows … a prefix sample, not the complete cycle"). That note follows any query of the result and any result saved from it.
 - **A result is a source.** `dataset_query {result}` reads a result as the relation `dataset`, through `read_parquet` in the same sandbox. `result_page` returns rows in saved order without SQL.
-- **The observer.** `codiak mcp --read-only` serves `dataset_catalog` and `result_page` as well as the run tools, so a desktop can list and page results while Wallace holds the writer lock.
+- **The observer.** `grundyoke mcp --read-only` serves `dataset_catalog` and `result_page` as well as the run tools, so a desktop can list and page results while Wallace holds the writer lock.
 
 ### Bounded views
 

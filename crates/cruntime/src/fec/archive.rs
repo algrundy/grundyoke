@@ -69,7 +69,7 @@ pub struct Catalog {
 
 pub(super) fn client(timeout: Duration, redirect: reqwest::redirect::Policy) -> Result<Client> {
     Ok(Client::builder()
-        .user_agent("Codiak/0.1 (public FEC bulk data importer)")
+        .user_agent("Grundyoke/0.1 (public FEC bulk data importer)")
         .connect_timeout(Duration::from_secs(20))
         .timeout(timeout)
         .redirect(redirect)

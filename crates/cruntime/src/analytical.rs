@@ -23,7 +23,7 @@ use duckdb::{AccessMode, Config, Connection, appender_params_from_iter, params};
 use sact::{FieldDefinition, FieldType, TableDefinition};
 
 pub const FILE_NAME: &str = "datasets.duckdb";
-const STAGING: &str = "codiak_ingest";
+const STAGING: &str = "grundyoke_ingest";
 
 /// Excludes reads of `datasets.duckdb` while this process writes it.
 static STORAGE: RwLock<()> = RwLock::new(());

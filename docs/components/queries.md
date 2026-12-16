@@ -22,13 +22,13 @@ Design: [decision 0008](../decisions/0008-dataset-queries-and-capability-contrac
 | `view_save` | `record_evidence` | Saves a titled bar chart or connection graph over a small saved result and returns a view ID. |
 | `view_catalog` | `read_records` | Lists saved views, newest first, or opens one by view ID. Pass `before` to page back. |
 
-Every tool in `tools/list` carries its capability contract in `_meta["codiak/contract"]` (see [Capability contracts](#capability-contracts)). The `dataset_query` contract lists the installed dialects. Read-only tools also carry the MCP `readOnlyHint`.
+Every tool in `tools/list` carries its capability contract in `_meta["grundyoke/contract"]` (see [Capability contracts](#capability-contracts)). The `dataset_query` contract lists the installed dialects. Read-only tools also carry the MCP `readOnlyHint`.
 
 ## Asking questions
 
 ```bash
-codiak wallace -- "Which contributor names appear most often in the published 2026 sample?"
-codiak wallace -- "Save every contribution of \$1,000 or more from the published 2026 sample so I can browse them, then tell me which states those contributions come from most."
+grundyoke wallace -- "Which contributor names appear most often in the published 2026 sample?"
+grundyoke wallace -- "Save every contribution of \$1,000 or more from the published 2026 sample so I can browse them, then tell me which states those contributions come from most."
 ```
 
 Wallace calls `dataset_catalog` and queries what it finds, without downloading anything. It chooses the dialect and writes the statement itself. Its preamble holds only facts and obligations:
@@ -43,11 +43,11 @@ For the second question it typically saves the matching contributions (`save: tr
 The same steps without a model:
 
 ```bash
-codiak call dataset_query '{"revision":1,"save":true,"label":"$1,000 or more","sql":"SELECT * FROM dataset WHERE TRANSACTION_AMT >= 1000 ORDER BY source_line"}'
-codiak call dataset_query '{"result":1,"sql":"SELECT STATE, count(*) AS records, sum(TRANSACTION_AMT) AS amount FROM dataset GROUP BY ALL ORDER BY records DESC LIMIT 10"}'
-codiak call query_save '{"attempt":<attempt ID of the query above>,"name":"states by records"}'
-codiak call dataset_query '{"revision":1,"saved_query":"states by records"}'
-codiak call result_page '{"result":1,"offset":0,"limit":50}'
+grundyoke call dataset_query '{"revision":1,"save":true,"label":"$1,000 or more","sql":"SELECT * FROM dataset WHERE TRANSACTION_AMT >= 1000 ORDER BY source_line"}'
+grundyoke call dataset_query '{"result":1,"sql":"SELECT STATE, count(*) AS records, sum(TRANSACTION_AMT) AS amount FROM dataset GROUP BY ALL ORDER BY records DESC LIMIT 10"}'
+grundyoke call query_save '{"attempt":<attempt ID of the query above>,"name":"states by records"}'
+grundyoke call dataset_query '{"revision":1,"saved_query":"states by records"}'
+grundyoke call result_page '{"result":1,"offset":0,"limit":50}'
 ```
 
 A full-cycle answer needs a complete revision. That is published only with `--allow-full-import` and an explicit request; see [0006](../../work/backlog/0006-full-cycle-donor-ranking.md). A saved result keeps its source's coverage, so a result derived from a prefix sample says so whenever it is queried or paged.
@@ -56,13 +56,13 @@ A full-cycle answer needs a complete revision. That is published only with `--al
 
 | Path | Lock | Recorded? | Use |
 | --- | --- | --- | --- |
-| The tools through `codiak wallace`, `codiak call`, or `codiak mcp` | writer lock | yes, as attempts | Wallace and operators. |
-| `codiak mcp --read-only` | none | no | A second client can call `run_list`, `run_inspect`, `dataset_catalog`, `result_page`, and `view_catalog`. |
-| `codiak observe TOOL '{...}'` | none | no | Reads one of the same observer tools from the terminal or desktop. |
-| `codiak runs [--status running] [--actor wallace]` | none | no | Terminal listing of runs. |
-| `codiak inspect <run>` | none | no | The full attempt record of one run. |
+| The tools through `grundyoke wallace`, `grundyoke call`, or `grundyoke mcp` | writer lock | yes, as attempts | Wallace and operators. |
+| `grundyoke mcp --read-only` | none | no | A second client can call `run_list`, `run_inspect`, `dataset_catalog`, `result_page`, and `view_catalog`. |
+| `grundyoke observe TOOL '{...}'` | none | no | Reads one of the same observer tools from the terminal or desktop. |
+| `grundyoke runs [--status running] [--actor wallace]` | none | no | Terminal listing of runs. |
+| `grundyoke inspect <run>` | none | no | The full attempt record of one run. |
 
-The read-only paths open SQLite read-only and read saved results from their immutable artifacts, so they work while another `codiak` process holds the state directory. A second *recorded* run (for example a second `codiak wallace`) still cannot start while one is live; that is an open decision in 0008.
+The read-only paths open SQLite read-only and read saved results from their immutable artifacts, so they work while another `grundyoke` process holds the state directory. A second *recorded* run (for example a second `grundyoke wallace`) still cannot start while one is live; that is an open decision in 0008.
 
 `recorded_state` states only what the receipts show. A running attempt reads "is recorded as running since … UTC and has no recorded outcome yet". It is never described as finished or stuck.
 
@@ -228,13 +228,13 @@ To remove a dialect, unregister it and drop it from the policy. Old receipts and
 
 The next slice is [backlog 0008](../../work/backlog/0008-unstructured-retrieval.md). A capability that reads or derives from retained objects:
 
-1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one (for example a Vextract extractor) is registered as a Sact service (`codiak register-service`; see [native-services.md](native-services.md)) and gets its contract from `registered_contract`.
+1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one (for example a Vextract extractor) is registered as a Sact service (`grundyoke register-service`; see [native-services.md](native-services.md)) and gets its contract from `registered_contract`.
 2. **Authorize it** with an effect in the policy that governs it. Read-only effects are listed in `CapabilityContract::read_only`.
 3. **Record it.** Outputs that are artifacts go through CPM's artifact store by digest. Its returns pointers make the digests, locations, and source references visible in `run_inspect` with no change there. Tabular output can be retained as Parquet and registered as a saved result, so `dataset_query` and `result_page` read it.
 
 ## Verification
 
-`tests/dataset-query/mcp_client.py` drives a real `codiak mcp` process and a separate `codiak mcp --read-only` observer, with no model. It runs 32 checks:
+`tests/dataset-query/mcp_client.py` drives a real `grundyoke mcp` process and a separate `grundyoke mcp --read-only` observer, with no model. It runs 32 checks:
 
 - **Contracts:** each tool's contract, dialect advertisement, and read-only hints.
 - **Catalog:** the catalog's dialects, and revision detail.
@@ -252,13 +252,13 @@ The next slice is [backlog 0008](../../work/backlog/0008-unstructured-retrieval.
 - **Limits:** the memory limit, and a 1 s timeout.
 - **During a 6 s query:**
   - from the observer: the run and attempt listing, result paging, and the catalog;
-  - `run_inspect` in the same session, and `codiak inspect`;
+  - `run_inspect` in the same session, and `grundyoke inspect`;
   - a short SQLite write transaction.
 
 ```bash
 export DUCKDB_DOWNLOAD_LIB=1 LD_LIBRARY_PATH="$PWD/target/debug/deps"
-cargo build -p codiak
-python3 tests/dataset-query/mcp_client.py --codiak target/debug/codiak --state /path/to/state-copy --revision 1
+cargo build -p grundyoke
+python3 tests/dataset-query/mcp_client.py --grundyoke target/debug/grundyoke --state /path/to/state-copy --revision 1
 ```
 
 Run it against a **copy** of a state directory that has at least two published revisions, because the script adds a run, saved results, and saved queries to that state.

@@ -5,7 +5,7 @@
 
 ## Objective
 
-Ask Wallace to fetch the official FEC documentation and archives, build a committee history across two election cycles, and link individual contribution records to the committee identified in the matching cycle's archive. Inspect the resulting table definitions, the evidence for the link, and source lines from both tables through Codiak. Wallace and an authorized human use the same MCP capabilities.
+Ask Wallace to fetch the official FEC documentation and archives, build a committee history across two election cycles, and link individual contribution records to the committee identified in the matching cycle's archive. Inspect the resulting table definitions, the evidence for the link, and source lines from both tables through Grundyoke. Wallace and an authorized human use the same MCP capabilities.
 
 ## First slice
 
@@ -16,9 +16,9 @@ Ask Wallace to fetch the official FEC documentation and archives, build a commit
 
 ## Storage proposal
 
-The first FEC slice uses SQLite for both CPM state and FEC rows, with atomic row and receipt commits. There is no recorded Codiak decision to move that state to PostgreSQL. The current FEC importer holds CPM's database lock through ingestion, so long imports and investigation queries deserve separate measurement. See [decision 0002](../../docs/decisions/0002-fec-indiv-slice.md) and the [Vact runbook](../../docs/components/vact.md#limits-of-this-slice).
+The first FEC slice uses SQLite for both CPM state and FEC rows, with atomic row and receipt commits. There is no recorded Grundyoke decision to move that state to PostgreSQL. The current FEC importer holds CPM's database lock through ingestion, so long imports and investigation queries deserve separate measurement. See [decision 0002](../../docs/decisions/0002-fec-indiv-slice.md) and the [Vact runbook](../../docs/components/vact.md#limits-of-this-slice).
 
-Keep SQLite as CPM's authority for runs, policies, and receipts. Prototype DuckDB for local analytical queries over immutable Parquet artifacts from the FEC tooling. If adopted, the runtime stages and verifies the output before CPM publishes its digest and receipt. A reader resolves committed artifact references through CPM, so a failed publication or orphan file never becomes a visible dataset. Use the first two-cycle join to check correctness. Measure load time, peak memory, disk size, join latency, and inspection during ingestion on a representative modern cycle before changing the existing INDIV storage path. Revisit PostgreSQL if shared transactional access across multiple Codiak processes becomes a requirement. See the [DuckDB Parquet documentation](https://duckdb.org/docs/stable/data/parquet) and [PostgreSQL architecture documentation](https://www.postgresql.org/docs/current/tutorial-arch.html).
+Keep SQLite as CPM's authority for runs, policies, and receipts. Prototype DuckDB for local analytical queries over immutable Parquet artifacts from the FEC tooling. If adopted, the runtime stages and verifies the output before CPM publishes its digest and receipt. A reader resolves committed artifact references through CPM, so a failed publication or orphan file never becomes a visible dataset. Use the first two-cycle join to check correctness. Measure load time, peak memory, disk size, join latency, and inspection during ingestion on a representative modern cycle before changing the existing INDIV storage path. Revisit PostgreSQL if shared transactional access across multiple Grundyoke processes becomes a requirement. See the [DuckDB Parquet documentation](https://duckdb.org/docs/stable/data/parquet) and [PostgreSQL architecture documentation](https://www.postgresql.org/docs/current/tutorial-arch.html).
 
 ## Source check on 2026-12-12
 
@@ -68,7 +68,7 @@ Verified on 2026-12-12 on Linux with Rust 1.100. Wallace used Qwen 3.5 9B (Q4_K_
 
 ### Wallace through the real CLI (final code, run 5)
 
-The objective from the handoff was passed verbatim to `codiak --state $W --max-download-mib 32 --allow-full-import wallace --model qwen3.5:9b '…'`. The run exited 0, and `codiak inspect 1` after exit shows run 1, actor `wallace`, status `completed`, and 21 attempts.
+The objective from the handoff was passed verbatim to `grundyoke --state $W --max-download-mib 32 --allow-full-import wallace --model qwen3.5:9b '…'`. The run exited 0, and `grundyoke inspect 1` after exit shows run 1, actor `wallace`, status `completed`, and 21 attempts.
 
 | Step | Attempts | Recorded result |
 | --- | --- | --- |
@@ -82,7 +82,7 @@ The objective from the handoff was passed verbatim to `codiak --state $W --max-d
 
 Every ID, count, and digest in Wallace's final report matches `inspect`.
 
-**Joined example:** `itcont.txt` line 5 of `a670edc1…` (`C00078287|A|Q1||79031231889|15||BLANCHARD, JOHN A|…|03201979|200|…`) links to `cm.txt` line 2267 of `5a51d65f…` (`C00078287|CNA CITIZENS FOR GOOD GOVERNMENT|…`). The same committee in cm82 line 1908 is `CNA FINANCIAL CORPORATION CITIZENS FOR GOOD GOVERNMENT`. The pinned 1980 result still gives the 1980 name. Both lines were reopened after Wallace exited with `codiak call fec_source_lines`, and the header with `codiak artifact get blake3:2e02485a…`. Retrying the 1980 publication returned revision 1 with `existing: true`.
+**Joined example:** `itcont.txt` line 5 of `a670edc1…` (`C00078287|A|Q1||79031231889|15||BLANCHARD, JOHN A|…|03201979|200|…`) links to `cm.txt` line 2267 of `5a51d65f…` (`C00078287|CNA CITIZENS FOR GOOD GOVERNMENT|…`). The same committee in cm82 line 1908 is `CNA FINANCIAL CORPORATION CITIZENS FOR GOOD GOVERNMENT`. The pinned 1980 result still gives the 1980 name. Both lines were reopened after Wallace exited with `grundyoke call fec_source_lines`, and the header with `grundyoke artifact get blake3:2e02485a…`. Retrying the 1980 publication returned revision 1 with `existing: true`.
 
 ### Earlier Wallace runs (kept as evidence about the model and tools)
 
@@ -96,7 +96,7 @@ Every ID, count, and digest in Wallace's final report matches `inspect`.
 
 The operator's Ollama service is configured for 32,768 tokens, which is too small for this objective with this model. The service configuration was not changed.
 
-### Human path and failure checks (`codiak call`, separate state)
+### Human path and failure checks (`grundyoke call`, separate state)
 
 - A deliberately wrong Committee Master proposal was rejected with exactly its errors: `CMTE_ID` as integer, `CMTE_NM` required, `CMTE_ZIP` width 5. Publishing under it was denied by the dataset policy ("requires a table definition that passed validation").
 - Full publication without `--allow-full-import` was denied. `operation: replace` and `operation: delete` were denied ("dataset history is append-only"). A link from INDIV 1980 to Committee Master 1982 was refused as cross-cycle.
@@ -118,5 +118,5 @@ The project lead chose named typed dataset tables in embedded DuckDB, with the o
 
 - A fresh Wallace run with the existing Qwen 3.5 9B endpoint discovered documentation, fetched and profiled Committee Master, proposed the 15-field definition, and published all 7,884 records as `fec_committee_master_r1`. Run 1, definition 1, and revision 1 were reopened after exit. DuckDB SQL reopened committee `C00078287` and its recorded name at line 2267, and `fec_source_lines` reopened that exact retained line.
 - The human CLI replay published 7,884 and 8,291 Committee Master rows across the two cycles, linked the 25-row INDIV sample, and reproduced the pinned 1980 link after appending 1982. The full historical INDIV join retained all 308,696 contributions, with 308,686 matches and 10 unmatched. New publications left the SQLite JSON row table empty. The standalone DuckDB CLI verified `DECIMAL(14,2)` for amount, `DATE` for the transaction date, and `HUGEINT` for the documented 19-digit record number.
-- A one-row Codiak page from the full historical link took about 76 ms on the development machine. A separate `verify:true` request reproduced the full link digest on a migrated copy of the old JSON proof. These checks use historical data. Throughput, memory, and spill behavior on a contemporary cycle remain unmeasured.
+- A one-row Grundyoke page from the full historical link took about 76 ms on the development machine. A separate `verify:true` request reproduced the full link digest on a migrated copy of the old JSON proof. These checks use historical data. Throughput, memory, and spill behavior on a contemporary cycle remain unmeasured.
 - Workspace tests, Clippy with warnings denied, formatting, and the application build passed with the pinned DuckDB library.

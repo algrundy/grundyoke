@@ -1,7 +1,7 @@
 # Cargo build output
 /target/
 
-# Cargo.lock is committed: the workspace produces a binary (codiak).
+# Cargo.lock is committed: the workspace produces a binary (grundyoke).
 
 # Editor and OS artifacts
 .idea/
@@ -11,6 +11,7 @@
 __pycache__/
 
 # Default local application state, including downloaded archives.
+/.grundyoke/
 /.codiak/
 
 # Desktop dependencies and build output.

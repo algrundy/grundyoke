@@ -1,5 +1,5 @@
 //! A bounded, descriptive profile of a retained archive's records. It gives
-//! a model or a person summaries instead of rows. Values stay in Codiak.
+//! a model or a person summaries instead of rows. Values stay in Grundyoke.
 
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;

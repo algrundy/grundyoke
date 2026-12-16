@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Imitates the parts of the codiak CLI the desktop uses: `wallace` prints
-// `Codiak run N` on stderr and records the run; `inspect` prints the record.
+// Imitates the parts of the grundyoke CLI the desktop uses: `wallace` prints
+// `Grundyoke run N` on stderr and records the run; `inspect` prints the record.
 // The question selects the scenario.
 const fs = require('node:fs');
 const path = require('node:path');
@@ -25,14 +25,14 @@ if (args.includes('inspect')) {
 
 const question = args[args.length - 1];
 if (question === 'nostart') {
-  process.stderr.write('Error: another Codiak process is using this state directory\n');
+  process.stderr.write('Error: another Grundyoke process is using this state directory\n');
   process.exit(1);
 }
 const id = 7;
 const run = { id, actor: 'wallace', objective: question, status: 'running', result: null, started_at: '2026-12-12 18:45:08', finished_at: null };
 const record = { run, attempts: [attempt(1, 'dataset_catalog', 'running')], datasets: { revisions: [], links: [] } };
 save(record);
-process.stderr.write(`Codiak run ${id}\n`);
+process.stderr.write(`Grundyoke run ${id}\n`);
 
 if (question === 'answer') {
   setTimeout(() => {
@@ -64,7 +64,7 @@ if (question === 'answer') {
     record.attempts[0].status = 'cancelled';
     record.attempts[0].output = { error: run.result };
     save(record);
-    process.stderr.write(`Codiak run ${id} cancelled\n`);
+    process.stderr.write(`Grundyoke run ${id} cancelled\n`);
     process.exit(143);
   });
   setInterval(() => {}, 1000);

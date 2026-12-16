@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Open the live Codiak desktop (Electron) with the local Codiak runtime."""
+"""Open the live Grundyoke desktop (Electron) with the local Grundyoke runtime."""
 
 import argparse
 import os
@@ -8,7 +8,7 @@ import shutil
 import subprocess
 import sys
 
-from scripts.local_runtime import ROOT, build_codiak, model_environment
+from scripts.local_runtime import ROOT, build_grundyoke, default_state_path, model_environment
 
 DESKTOP = ROOT / "ui" / "desktop"
 
@@ -48,8 +48,8 @@ def main():
         description=__doc__,
         epilog="Arguments after -- are passed to Electron.",
     )
-    parser.add_argument("--state", type=Path, default=ROOT / ".codiak",
-                        help="Codiak state directory (default: .codiak in this checkout)")
+    parser.add_argument("--state", type=Path, default=default_state_path(),
+                        help="Grundyoke state directory (default: .grundyoke or existing .codiak in this checkout)")
     parser.add_argument("--model", default="qwen3.5:9b", help="tool-capable model (default: qwen3.5:9b)")
     parser.add_argument("--allow-full-import", action="store_true",
                         help="authorize full imports requested from this window")
@@ -58,19 +58,19 @@ def main():
     electron_args = args.electron_args[1:] if args.electron_args[:1] == ["--"] else args.electron_args
 
     env = model_environment()
-    binary, _ = build_codiak(env)
+    binary, _ = build_grundyoke(env)
     electron = prepare_desktop(env)
     state = args.state.resolve()
     state.mkdir(parents=True, exist_ok=True)
-    env["CODIAK_DESKTOP_BINARY"] = str(binary)
-    env["CODIAK_DESKTOP_STATE"] = str(state)
-    env["CODIAK_DESKTOP_MODEL"] = args.model
-    env["CODIAK_DESKTOP_FULL_IMPORT"] = "1" if args.allow_full_import else "0"
+    env["GRUNDYOKE_DESKTOP_BINARY"] = str(binary)
+    env["GRUNDYOKE_DESKTOP_STATE"] = str(state)
+    env["GRUNDYOKE_DESKTOP_MODEL"] = args.model
+    env["GRUNDYOKE_DESKTOP_FULL_IMPORT"] = "1" if args.allow_full_import else "0"
 
     if not any(arg == "--user-data-dir" or arg.startswith("--user-data-dir=") for arg in electron_args):
         electron_args.insert(0, f"--user-data-dir={state / 'desktop-profile'}")
 
-    print(f"Opening Codiak with {args.model} · {state}", flush=True)
+    print(f"Opening Grundyoke with {args.model} · {state}", flush=True)
     return subprocess.call([str(electron), *electron_args, str(DESKTOP)], cwd=ROOT, env=env)
 
 
@@ -78,6 +78,6 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except (OSError, RuntimeError, subprocess.CalledProcessError) as error:
-        sys.exit(f"Codiak launcher stopped. {error}")
+        sys.exit(f"Grundyoke launcher stopped. {error}")
     except KeyboardInterrupt:
         sys.exit(130)

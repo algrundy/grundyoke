@@ -1,8 +1,8 @@
-// Codiak live desktop: one sandboxed window over the local Codiak runtime.
+// Grundyoke live desktop: one sandboxed window over the local Grundyoke runtime.
 //
 // The window, protocol, and navigation rules follow Vux's desktop shell. The
-// renderer has no Node access; it reaches Codiak only through the IPC
-// operations below, and this process owns the `codiak` child.
+// renderer has no Node access; it reaches Grundyoke only through the IPC
+// operations below, and this process owns the `grundyoke` child.
 
 const { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } = require('electron');
 const fs = require('node:fs');
@@ -10,35 +10,35 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { fileForRequest } = require('./assets.cjs');
 const { graphicsMode } = require('./graphics.cjs');
-const { CodiakRuns, configFromEnvironment } = require('./codiak.cjs');
+const { GrundyokeRuns, configFromEnvironment } = require('./grundyoke.cjs');
 
 const bundleRoot = path.join(__dirname, '..', 'dist');
-const appUrl = 'codiak://app/';
+const appUrl = 'grundyoke://app/';
 let mainWindow = null;
 let quitting = false;
 
 // Chromium's Vulkan path can leave a blank window on some Linux Wayland
 // drivers. As in Vux, Wayland uses software rendering unless
-// CODIAK_LINUX_GRAPHICS=auto or x11 says otherwise.
+// GRUNDYOKE_LINUX_GRAPHICS=auto or x11 says otherwise.
 const graphics = graphicsMode(process.platform, process.env, app.commandLine.getSwitchValue('ozone-platform'));
 if (graphics === 'x11') app.commandLine.appendSwitch('ozone-platform', 'x11');
 if (graphics === 'software') app.disableHardwareAcceleration();
 
 protocol.registerSchemesAsPrivileged([
-  { scheme: 'codiak', privileges: { standard: true, secure: true, supportFetchAPI: true } }
+  { scheme: 'grundyoke', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ]);
 
-const runs = new CodiakRuns(configFromEnvironment(process.env), (event) => {
-  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('codiak:progress', event);
+const runs = new GrundyokeRuns(configFromEnvironment(process.env), (event) => {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('grundyoke:progress', event);
 });
 
 /** Whether a URL is part of the bundled app. Node gives every non-special
- * scheme, codiak: and file: included, the origin "null", so compare the
+ * scheme, grundyoke: and file: included, the origin "null", so compare the
  * protocol and host instead of origins. */
 function isAppUrl(text) {
   try {
     const url = new URL(text);
-    return url.protocol === 'codiak:' && url.host === 'app';
+    return url.protocol === 'grundyoke:' && url.host === 'app';
   } catch {
     return false;
   }
@@ -49,7 +49,7 @@ function fromWindow(event) {
   const frame = event.senderFrame;
   if (!mainWindow || mainWindow.isDestroyed() || event.sender !== mainWindow.webContents ||
       !frame || frame !== event.sender.mainFrame || !isAppUrl(frame.url)) {
-    throw new Error('Unknown Codiak window');
+    throw new Error('Unknown Grundyoke window');
   }
 }
 
@@ -59,7 +59,7 @@ async function createWindow() {
     height: 820,
     minWidth: 720,
     minHeight: 520,
-    title: 'Codiak',
+    title: 'Grundyoke',
     backgroundColor: '#0a0f17',
     show: false,
     webPreferences: {
@@ -87,36 +87,36 @@ app.whenReady().then(() => {
   if (!fs.existsSync(path.join(bundleRoot, 'index.html'))) {
     throw new Error('The desktop bundle is missing; run npm run build in ui/desktop');
   }
-  protocol.handle('codiak', (request) => {
+  protocol.handle('grundyoke', (request) => {
     const file = fileForRequest(bundleRoot, request.url);
     return file ? net.fetch(pathToFileURL(file).toString()) : new Response('Not found', { status: 404 });
   });
 
-  ipcMain.handle('codiak:status', (event) => {
+  ipcMain.handle('grundyoke:status', (event) => {
     fromWindow(event);
     return runs.status();
   });
-  ipcMain.handle('codiak:ask', (event, question) => {
+  ipcMain.handle('grundyoke:ask', (event, question) => {
     fromWindow(event);
     return runs.ask(question);
   });
-  ipcMain.handle('codiak:cancel', (event) => {
+  ipcMain.handle('grundyoke:cancel', (event) => {
     fromWindow(event);
     return runs.cancel();
   });
-  ipcMain.handle('codiak:open-run', (event, runId) => {
+  ipcMain.handle('grundyoke:open-run', (event, runId) => {
     fromWindow(event);
     return runs.open(runId);
   });
-  ipcMain.handle('codiak:list-views', (event, before) => {
+  ipcMain.handle('grundyoke:list-views', (event, before) => {
     fromWindow(event);
     return runs.listViews(before);
   });
-  ipcMain.handle('codiak:open-view', (event, viewId) => {
+  ipcMain.handle('grundyoke:open-view', (event, viewId) => {
     fromWindow(event);
     return runs.openView(viewId);
   });
-  ipcMain.handle('codiak:open-link', (event, href) => {
+  ipcMain.handle('grundyoke:open-link', (event, href) => {
     fromWindow(event);
     if (typeof href !== 'string') throw new Error('Invalid web link');
     const url = new URL(href);
@@ -134,12 +134,12 @@ app.whenReady().then(() => {
   ]));
   return createWindow();
 }).catch((error) => {
-  console.error('Could not open Codiak:', error);
+  console.error('Could not open Grundyoke:', error);
   app.exit(1);
 });
 
 // Closing the window cancels an active run first, so CPM records it as
-// cancelled instead of leaving it running until the next Codiak process.
+// cancelled instead of leaving it running until the next Grundyoke process.
 app.on('before-quit', (event) => {
   if (quitting || !runs.active) return;
   event.preventDefault();

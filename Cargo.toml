@@ -3,13 +3,14 @@
 resolver = "3"
 # Members are listed explicitly so that adding a crate is a deliberate, reviewable change.
 members = [
-    "crates/codiak",
+    "crates/grundyoke",
     "crates/cpm",
     "crates/sact",
     "crates/cruntime",
     "crates/crules",
     "crates/cmcp",
     "crates/wallace",
+    "crates/preference",
     "components/fec-indiv",
 ]
 

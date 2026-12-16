@@ -25,7 +25,7 @@ use valle_core::releases::{
 /// Largest single release object (descriptor, WIT, or component) accepted.
 pub const MAX_RELEASE_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Host capabilities Codiak's local Vact host implements. A release that
+/// Host capabilities Grundyoke's local Vact host implements. A release that
 /// requires anything else (database clients, approved HTTP) is refused at
 /// registration rather than failing at invocation.
 pub const SUPPORTED_CAPABILITIES: [HostCapability; 5] = [
@@ -130,7 +130,7 @@ pub fn verify_release(
     let descriptor = &release.descriptor;
     ensure!(
         descriptor.abi.as_str() == vact_host_bindings::ABI,
-        "unsupported component ABI {}; Codiak hosts {}",
+        "unsupported component ABI {}; Grundyoke hosts {}",
         descriptor.abi.as_str(),
         vact_host_bindings::ABI
     );
@@ -152,7 +152,7 @@ pub fn verify_release(
         .collect();
     ensure!(
         unsupported.is_empty(),
-        "component requires host capabilities Codiak does not provide: {unsupported:?}"
+        "component requires host capabilities Grundyoke does not provide: {unsupported:?}"
     );
     Ok(VerifiedRelease {
         release,
@@ -221,7 +221,7 @@ pub fn blake3(bytes: &[u8]) -> ContentDigest {
     ContentDigest::blake3(blake3::hash(bytes).to_hex().to_string()).expect("BLAKE3 hex is valid")
 }
 
-/// Codiak's text form of a digest. The algorithm always travels with the
+/// Grundyoke's text form of a digest. The algorithm always travels with the
 /// value, for example `blake3:07ae…`.
 pub fn label(digest: &ContentDigest) -> String {
     let algorithm = match digest.algorithm() {
@@ -254,7 +254,7 @@ mod tests {
 
     #[test]
     fn digest_labels_round_trip_and_reject_ambiguity() -> Result<()> {
-        let digest = blake3(b"codiak");
+        let digest = blake3(b"grundyoke");
         assert_eq!(parse_label(&label(&digest))?, digest);
         assert!(parse_label(digest.hex()).is_err());
         assert!(parse_label(&format!("blake3:{}", digest.hex().to_uppercase())).is_err());

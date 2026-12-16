@@ -5,14 +5,14 @@
 SEC requests use the operator's declared request identity. Set `SEC_USER_AGENT` to your organization name and contact address as described in the [SEC access guidance](https://www.sec.gov/about/webmaster-frequently-asked-questions). The launcher passes that setting to the runtime. This source uses the public [EDGAR data API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces).
 
 ```bash
-./run-codiak.py
+./run-grundyoke.py
 ```
 
-Ask Wallace for C.H. Robinson's `us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax` in USD for the fiscal year 2022, with CIK `1043277`, period `2022-01-01` through `2022-12-31`, and form `10-K`. Ask for the filing accession and retained source digest. To inspect the same source through the Codiak CLI, call:
+Ask Wallace for C.H. Robinson's `us-gaap:RevenueFromContractWithCustomerExcludingAssessedTax` in USD for the fiscal year 2022, with CIK `1043277`, period `2022-01-01` through `2022-12-31`, and form `10-K`. Ask for the filing accession and retained source digest. To inspect the same source through the Grundyoke CLI, call:
 
 ```bash
-codiak call sec_company_concept '{"cik":1043277,"taxonomy":"us-gaap","concept":"RevenueFromContractWithCustomerExcludingAssessedTax","unit":"USD","period_start":"2022-01-01","period_end":"2022-12-31","form":"10-K"}'
-codiak artifact get BLAKE3_DIGEST_FROM_RECEIPT
+grundyoke call sec_company_concept '{"cik":1043277,"taxonomy":"us-gaap","concept":"RevenueFromContractWithCustomerExcludingAssessedTax","unit":"USD","period_start":"2022-01-01","period_end":"2022-12-31","form":"10-K"}'
+grundyoke artifact get BLAKE3_DIGEST_FROM_RECEIPT
 ```
 
 Use the accession when citing a filing and the JSON pointer when reproducing an observation from the retained API response. The API can carry a fact for the same fiscal period from several filed reports. The request and response preserve that distinction.

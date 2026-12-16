@@ -160,7 +160,7 @@ impl Capability {
                 "Download a FEC bulk archive for a dataset and a cycle returned by fec_search. Returns the retained source SHA-256. Always fetches the archive again, which can take minutes: call dataset_catalog first, because a published revision may already answer the question. An import row limit does not limit download bytes."
             }
             Self::Profile => {
-                "Measure a bounded prefix of a retained FEC archive without loading it: field counts, and per field position the longest value, empty values, distinct values, and which types every value parses as. Values stay in Codiak."
+                "Measure a bounded prefix of a retained FEC archive without loading it: field counts, and per field position the longest value, empty values, distinct values, and which types every value parses as. Values stay in Grundyoke."
             }
             Self::Import => {
                 "Legacy fixed-schema INDIV import into the fec_indiv table. To publish rows under a proposed table definition, use fec_publish_table instead. Returns a committed import receipt with row count and provenance. Specify max_rows for a sample, or full only when the operator has enabled a full import."
@@ -172,7 +172,7 @@ impl Capability {
                 "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
             }
             Self::DatasetCatalog => {
-                "Discover what this Codiak state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Pass revision or result to get that source's columns with SQL types, its coverage, and the relation dataset_query reads it as."
+                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Pass revision or result to get that source's columns with SQL types, its coverage, and the relation dataset_query reads it as."
             }
             Self::Link => {
                 "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
@@ -190,7 +190,7 @@ impl Capability {
                 "Query one published revision or saved result, which the statement reads as the relation dataset, in any dialect dataset_catalog lists (duckdb: the full DuckDB SELECT grammar, including CTEs, window functions, QUALIFY, GROUP BY ALL, UNPIVOT, list and struct functions). Anything outside that one source (other tables, files, the network) is refused with the reason. Decimals are returned exactly as strings. Set save to keep the whole result for later queries, result_page, and the desktop: the response then carries its result ID and the first rows. The receipt records the statement, the source, its coverage, and its digests. A prefix revision, and any result derived from one, covers only its first rows: state the coverage_note with the answer."
             }
             Self::RunList => {
-                "List recent Codiak runs, newest first, with each run's status, actor, objective, timestamps, attempt count, and latest recorded tool attempt. Filter by status (for example running), actor, or before a run ID."
+                "List recent Grundyoke runs, newest first, with each run's status, actor, objective, timestamps, attempt count, and latest recorded tool attempt. Filter by status (for example running), actor, or before a run ID."
             }
             Self::RunInspect => {
                 "Read one run's durable receipts: the run's objective, status, timestamps, and result, and each tool attempt's ID, tool, status, timestamps, error, and output references (IDs and digests). recorded_state says what the latest receipt shows. A running attempt has no outcome recorded yet."
@@ -480,7 +480,7 @@ pub struct SecCompanyConceptArgs {
     pub form: Option<String>,
 }
 
-/// An FEC bulk dataset that Codiak knows how to acquire.
+/// An FEC bulk dataset that Grundyoke knows how to acquire.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Dataset {
@@ -704,7 +704,7 @@ pub const INVOKE_SERVICE: &str = "invoke_service";
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ComponentArgs {
-    /// Digest of an artifact Codiak already holds, written `blake3:<64 lowercase hex>`. Pass the digest, never the file contents.
+    /// Digest of an artifact Grundyoke already holds, written `blake3:<64 lowercase hex>`. Pass the digest, never the file contents.
     pub input: String,
     /// Input contract, such as `document.csv`. Required only when the release accepts more than one.
     pub contract: Option<String>,

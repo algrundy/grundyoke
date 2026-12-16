@@ -1,6 +1,6 @@
 [package]
-name = "codiak"
-description = "Codiak application entry point and composition root"
+name = "grundyoke"
+description = "Grundyoke application entry point and composition root"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

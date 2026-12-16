@@ -1,4 +1,4 @@
-package codiak:fec-indiv@0.1.0;
+package grundyoke:fec-indiv@0.1.0;
 
 world fec-indiv {
     record contribution {

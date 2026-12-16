@@ -39,7 +39,7 @@ use sact::{ComponentArgs, ComponentTool, DERIVE_ARTIFACT, component_tool_name};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
-use crate::local::{Actor, Coordinator, Run, finish_attempt};
+use crate::local::{Actor, Coordinator, Run, database_path, finish_attempt};
 
 impl Coordinator {
     /// Copies a local file into the artifact store and records it. Returns
@@ -61,7 +61,7 @@ impl Coordinator {
     }
 
     /// Verifies a signed `vactl` release and approves it on the operator's
-    /// authority. Registration is data: no rebuild of Codiak is involved.
+    /// authority. Registration is data: no rebuild of Grundyoke is involved.
     pub fn register_release(
         &self,
         release_path: &Path,
@@ -211,7 +211,7 @@ impl Coordinator {
                 ),
                 name,
                 description: format!(
-                    "{}: {} Input: the digest of one Codiak artifact with contract {}. Output: {} written as a new artifact; the call returns a committed receipt with the output digest, input digest, and exact release, not the data itself. Release {}@{} ({}), approved versions: {}.",
+                    "{}: {} Input: the digest of one Grundyoke artifact with contract {}. Output: {} written as a new artifact; the call returns a committed receipt with the output digest, input digest, and exact release, not the data itself. Release {}@{} ({}), approved versions: {}.",
                     descriptor.catalog.display_name,
                     descriptor.catalog.description,
                     list(&descriptor.accepts),
@@ -271,9 +271,9 @@ impl Coordinator {
                     component_path: &component_path,
                     wit_path: &wit_path,
                     input: admitted.input,
-                    job_id: format!("codiak-attempt-{attempt_id}"),
+                    job_id: format!("grundyoke-attempt-{attempt_id}"),
                     execution_id: attempt_id.to_string(),
-                    trace_id: format!("codiak-run-{run_id}"),
+                    trace_id: format!("grundyoke-run-{run_id}"),
                     binding_id: admitted.tool,
                 },
             )
@@ -322,7 +322,7 @@ impl Coordinator {
             .optional()?
             .with_context(|| match &requested_version {
                 Some(version) => format!("no registered release of {tool} has version {version}"),
-                None => format!("unknown Codiak capability {tool}"),
+                None => format!("unknown Grundyoke capability {tool}"),
             })?;
         tx.execute(
             "INSERT INTO attempts(run_id, capability, version, arguments, effect, policy_sha256, status)
@@ -350,7 +350,7 @@ impl Coordinator {
                     |row| row.get(0),
                 )
                 .optional()?
-                .with_context(|| format!("Codiak holds no artifact {}", args.input))?;
+                .with_context(|| format!("Grundyoke holds no artifact {}", args.input))?;
             let accepts = &release.descriptor.accepts;
             let contract = match args.contract {
                 Some(contract) => ContractId::declared(contract)?,
@@ -621,17 +621,14 @@ pub(crate) fn read_recorded(state: &Path, db: &Connection, digest: &str) -> Resu
             |row| row.get(0),
         )
         .optional()?
-        .with_context(|| format!("Codiak holds no artifact {}", vact::label(&digest)))?;
+        .with_context(|| format!("Grundyoke holds no artifact {}", vact::label(&digest)))?;
     let content = vact::read_capped(&artifact_path(state, &digest), bytes)?;
     vact::verify_bytes(&content, &digest, bytes)?;
     Ok(content)
 }
 
 pub(crate) fn read_only(state: &Path) -> Result<Connection> {
-    let db = Connection::open_with_flags(
-        state.join("codiak.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
+    let db = Connection::open_with_flags(database_path(state)?, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(5))?;
     Ok(db)
 }

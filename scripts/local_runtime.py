@@ -1,4 +1,4 @@
-"""Shared setup for the local Codiak launchers."""
+"""Shared setup for the local Grundyoke launchers."""
 
 import json
 import os
@@ -9,6 +9,14 @@ import sys
 
 ROOT = Path(__file__).resolve().parents[1]
 LOCAL_MODEL_URL = "http://127.0.0.1:11434/v1"
+
+
+def default_state_path():
+    current = ROOT / ".grundyoke"
+    legacy = ROOT / ".codiak"
+    if not current.exists() and legacy.is_dir():
+        return legacy
+    return current
 
 
 def model_environment():
@@ -28,18 +36,18 @@ def run_json(command, env):
     return json.loads(result.stdout)
 
 
-def build_codiak(env):
+def build_grundyoke(env):
     env.setdefault("DUCKDB_DOWNLOAD_LIB", "1")
     metadata = run_json([
         "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1",
     ], env)
     target = Path(metadata["target_directory"])
-    print("Building Codiak", flush=True)
-    subprocess.run(["cargo", "build", "--locked", "-p", "codiak"],
+    print("Building Grundyoke", flush=True)
+    subprocess.run(["cargo", "build", "--locked", "-p", "grundyoke"],
                    cwd=ROOT, env=env, check=True)
     variable = "DYLD_LIBRARY_PATH" if sys.platform == "darwin" else "LD_LIBRARY_PATH"
     paths = [str(target / "debug" / "deps")]
     if env.get(variable):
         paths.append(env[variable])
     env[variable] = os.pathsep.join(paths)
-    return target / "debug" / "codiak", variable
+    return target / "debug" / "grundyoke", variable
