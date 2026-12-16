@@ -1,12 +1,12 @@
 # Vact component releases
 
-Codiak can run signed releases of [Vact](https://gitlab.com/algrundy/vact) components (`valle:vact@1.0.0` WIT) inside the `codiak` process. An operator registers a release; CPM approves it and exposes it as an MCP tool. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest. The first registered release is Vact's `virgil.csv-to-json`.
+Grundyoke can run signed releases of [Vact](https://gitlab.com/algrundy/vact) components (`valle:vact@1.0.0` WIT) inside the `grundyoke` process. An operator registers a release; CPM approves it and exposes it as an MCP tool. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest. The first registered release is Vact's `virgil.csv-to-json`.
 
 The decision record is [0003](../decisions/0003-vact-component-hosting.md). Verification is recorded in [work item 0002](../../work/active/0002-reuse-vact-and-sact.md).
 
 ## Building
 
-Codiak depends on Vact's `vact-host-bindings` and Valle's `core` crate, pinned by revision to their GitLab repositories over SSH. With GitLab access, `cargo build --locked -p codiak` fetches them.
+Grundyoke depends on Vact's `vact-host-bindings` and Valle's `core` crate, pinned by revision to their GitLab repositories over SSH. With GitLab access, `cargo build --locked -p grundyoke` fetches them.
 
 To build from local checkouts instead, for example offline, point Git at them for the duration of the command. Nothing is written to Git or Cargo configuration:
 
@@ -16,22 +16,22 @@ export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=2 \
   GIT_CONFIG_VALUE_0=ssh://git@gitlab.com/algrundy/vact.git \
   GIT_CONFIG_KEY_1=url.$HOME/flatfoot-intelligence/valle.insteadOf \
   GIT_CONFIG_VALUE_1=ssh://git@gitlab.com/algrundy/valle.git
-cargo build --locked -p codiak
+cargo build --locked -p grundyoke
 ```
 
 The checkouts must contain the pinned revisions (`Cargo.toml` names them). Adjust the paths to wherever the repositories are checked out.
 
 ## Operator workflow
 
-A release is the JSON that `vactl publish` prints, plus the three objects it uploads (descriptor, WIT, component) laid out by object key. Codiak reads them from a local directory with the same layout as the bucket. The keyring lists the Ed25519 public keys the operator trusts, in Vworker's format: `{"development": "<base64 32-byte public key>"}`.
+A release is the JSON that `vactl publish` prints, plus the three objects it uploads (descriptor, WIT, component) laid out by object key. Grundyoke reads them from a local directory with the same layout as the bucket. The keyring lists the Ed25519 public keys the operator trusts, in Vworker's format: `{"development": "<base64 32-byte public key>"}`.
 
 ```sh
-codiak register --release release.json --objects OBJECT_DIR --keyring keyring.json
-codiak releases
-codiak artifact add companies.csv      # prints blake3:<digest>
-codiak call virgil_csv-to-json '{"input":"blake3:<digest>"}'
-codiak artifact get blake3:<output digest>
-codiak inspect RUN_ID
+grundyoke register --release release.json --objects OBJECT_DIR --keyring keyring.json
+grundyoke releases
+grundyoke artifact add companies.csv      # prints blake3:<digest>
+grundyoke call virgil_csv-to-json '{"input":"blake3:<digest>"}'
+grundyoke artifact get blake3:<output digest>
+grundyoke inspect RUN_ID
 ```
 
 `register`, `artifact add`, `call`, `wallace`, and `mcp` take the state directory's writer lock. `releases`, `artifact get`, and `inspect` are read-only and work while a writer runs. Registering a new version needs no rebuild. The tool runs the most recently approved version unless the caller passes `"version"`.
@@ -40,10 +40,10 @@ Wallace gets the same tool from MCP discovery:
 
 ```sh
 OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama \
-  codiak wallace --model MODEL 'Convert the CSV artifact blake3:<digest> to JSON and report the receipt.'
+  grundyoke wallace --model MODEL 'Convert the CSV artifact blake3:<digest> to JSON and report the receipt.'
 ```
 
-An MCP client can launch `codiak --state PATH mcp`. `tests/vact-csv-to-json/mcp_client.py` is such a client. It runs sequential or concurrent calls through one server and samples durable state and process resources.
+An MCP client can launch `grundyoke --state PATH mcp`. `tests/vact-csv-to-json/mcp_client.py` is such a client. It runs sequential or concurrent calls through one server and samples durable state and process resources.
 
 ## Contract
 
@@ -51,7 +51,7 @@ The tool name is the component ID with characters outside `[A-Za-z0-9_-]` replac
 
 | Argument | Meaning |
 |---|---|
-| `input` | Digest of an artifact Codiak holds, `blake3:<64 lowercase hex>`. Data never travels in the call. |
+| `input` | Digest of an artifact Grundyoke holds, `blake3:<64 lowercase hex>`. Data never travels in the call. |
 | `contract` | Input contract. Needed only when the release accepts more than one. |
 | `version` | Approved release version to run. Defaults to the most recently approved version. |
 
@@ -91,7 +91,7 @@ There is one Wasmtime engine per process. Compiled code is cached; guest state n
 
 Default limits are 64 MiB of memory, 20 billion units of fuel, a 30-second timeout, and 8 MiB of output. A release's `default_limits` can only tighten them. The input cap defaults to 1 MiB. Vact guests read whole inputs, and the CSV guest itself stops at 1 MiB.
 
-State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifacts`, `component_releases`, `component_calls`, and `component_outputs` tables in `codiak.sqlite3`. The engine, compiled cache, and slot counters are process-lifetime only. `codiak mcp` prints the counters to stderr on exit.
+State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifacts`, `component_releases`, `component_calls`, and `component_outputs` tables in `grundyoke.sqlite3`. The engine, compiled cache, and slot counters are process-lifetime only. `grundyoke mcp` prints the counters to stderr on exit.
 
 ## Failure modes
 

@@ -8,7 +8,7 @@ Answer "who are the top individual donors in a cycle?" from a **complete** INDIV
 
 ## Context
 
-On 2026-12-12 a desktop question asked for the top 10 individual donors in the 2026 cycle. This is run 2 in the local `.codiak` state. Wallace did the following:
+On 2026-12-12 a desktop question asked for the top 10 individual donors in the 2026 cycle. This is run 2 in the local `.grundyoke` state. Wallace did the following:
 
 - Retained the 2.7 GB `indiv26.zip` archive.
 - Called the legacy `fec_import` twice. Both calls failed because the legacy INDIV parser component (`target/fec-indiv.component.wasm`) was not built.

@@ -1,8 +1,8 @@
 {
-  "name": "codiak-desktop",
+  "name": "grundyoke-desktop",
   "private": true,
   "version": "0.0.0",
-  "description": "Codiak live desktop",
+  "description": "Grundyoke live desktop",
   "license": "UNLICENSED",
   "type": "module",
   "main": "electron/main.cjs",

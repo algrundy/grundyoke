@@ -1,0 +1,18 @@
+[package]
+name = "preference"
+description = "Tool-transition preferences learned from grundy-sim traces: decay-weighted Dirichlet posterior and Thompson selection"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "preference-inspect"
+path = "src/bin/preference-inspect.rs"
+
+[dependencies]
+duckdb.workspace = true
+rand = "0.10"
+rand_distr = "0.6"
+serde.workspace = true
+thiserror = "2"
+time = { version = "0.3", features = ["parsing", "formatting"] }

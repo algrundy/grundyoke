@@ -3,7 +3,7 @@
 //!
 //! Every capability, whether native, a Vact component, or an external
 //! Sact service, is described by one [`CapabilityContract`]. MCP serves the
-//! contract with each tool (`_meta["codiak/contract"]`), so a model, a human,
+//! contract with each tool (`_meta["grundyoke/contract"]`), so a model, a human,
 //! or another program can decide whether a tool applies without knowing how
 //! it runs. CPM reads the same contract back to extract the references a
 //! recorded attempt returned.
@@ -35,7 +35,7 @@ pub struct CapabilityContract {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Execution {
-    /// Host code in the Codiak process.
+    /// Host code in the Grundyoke process.
     Native,
     /// A signed Vact WASM release hosted in-process.
     Component,
@@ -46,11 +46,11 @@ pub enum Execution {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetKind {
-    /// An official source outside Codiak, reached over the network.
+    /// An official source outside Grundyoke, reached over the network.
     ExternalSource,
-    /// A source archive Codiak retained, named by SHA-256.
+    /// A source archive Grundyoke retained, named by SHA-256.
     RetainedArchive,
-    /// A content-addressed artifact Codiak holds, named by `blake3:<hex>`.
+    /// A content-addressed artifact Grundyoke holds, named by `blake3:<hex>`.
     Artifact,
     /// A recorded table definition.
     TableDefinition,

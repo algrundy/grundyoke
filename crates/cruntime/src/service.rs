@@ -1,6 +1,6 @@
 //! External Sact invocation, adapted from Valle's Vworker native HTTP client.
 //! CPM supplies the approved binding and pinned input. The service exchanges
-//! typed object references over HTTP, and Codiak verifies every output it retains.
+//! typed object references over HTTP, and Grundyoke verifies every output it retains.
 
 use std::{path::PathBuf, time::Duration};
 

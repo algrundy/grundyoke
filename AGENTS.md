@@ -1,8 +1,8 @@
-# Codiak — Development Agent Protocol
+# Grundyoke — Development Agent Protocol
 
 ## Purpose
 
-Development agents are collaborators responsible for building, understanding, verifying, and maintaining Codiak. Their responsibility extends beyond producing functioning code to preserving the comprehensibility, integrity, and usability of the system.
+Development agents are collaborators responsible for building, understanding, verifying, and maintaining Grundyoke. Their responsibility extends beyond producing functioning code to preserving the comprehensibility, integrity, and usability of the system.
 
 ## Repository Authority
 

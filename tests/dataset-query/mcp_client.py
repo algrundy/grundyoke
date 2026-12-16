@@ -2,15 +2,15 @@
 """Verify dataset_query, saved results and queries, run_list, and run_inspect
 through real MCP processes.
 
-No model is involved. One `codiak mcp` process (the writer) serves a session
-the way Wallace's tools are served. A second `codiak mcp --read-only` process
-(the observer) and the `codiak inspect` CLI inspect that session while one of
+No model is involved. One `grundyoke mcp` process (the writer) serves a session
+the way Wallace's tools are served. A second `grundyoke mcp --read-only` process
+(the observer) and the `grundyoke inspect` CLI inspect that session while one of
 its queries is still running. Every check reads back CPM's durable record.
 
 Run it against a copy of a state directory that has at least two published
 revisions in DuckDB. The script adds one run to that state.
 
-  mcp_client.py --codiak target/debug/codiak --state /tmp/state-copy --revision 1
+  mcp_client.py --grundyoke target/debug/grundyoke --state /tmp/state-copy --revision 1
 
 Prints a JSON report on stdout and exits non-zero if any check fails. Uses
 only the Python standard library.
@@ -25,6 +25,7 @@ import sys
 import tempfile
 import threading
 import time
+from pathlib import Path
 
 
 class Client:
@@ -92,7 +93,7 @@ class Client:
 
     def run_id(self):
         self.stderr.seek(0)
-        match = re.search(r"Codiak run (\d+)", self.stderr.read())
+        match = re.search(r"Grundyoke run (\d+)", self.stderr.read())
         return int(match.group(1)) if match else None
 
     def close(self):
@@ -116,19 +117,23 @@ def slow_sql(joins):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--codiak", required=True)
+    parser.add_argument("--grundyoke", required=True)
     parser.add_argument("--state", required=True)
     parser.add_argument("--revision", type=int, required=True)
     args = parser.parse_args()
     report = Report()
-    database = f"file:{args.state}/codiak.sqlite3?mode=ro"
+    state = Path(args.state)
+    database = state / "grundyoke.sqlite3"
+    if not database.exists():
+        database = state / "codiak.sqlite3"
+    read_only_database = f"{database.resolve().as_uri()}?mode=ro"
 
-    writer = Client([args.codiak, "--state", args.state, "mcp"])
+    writer = Client([args.grundyoke, "--state", args.state, "mcp"])
     run = None
     try:
         # Contracts are discoverable in tools/list.
         tools = {tool["name"]: tool for tool in writer.request("tools/list")["tools"]}
-        contracts = {name: tool.get("_meta", {}).get("codiak/contract") for name, tool in tools.items()}
+        contracts = {name: tool.get("_meta", {}).get("grundyoke/contract") for name, tool in tools.items()}
         query_contract = contracts.get("dataset_query") or {}
         report.check("every tool carries a contract", all(contracts.values()),
                      [name for name, contract in contracts.items() if not contract])
@@ -174,7 +179,7 @@ def main():
                      and result["source"]["revision"]["revision_id"] == args.revision,
                      error)
         attempt = output["attempt_id"] if output else None
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             status, recorded = db.execute("SELECT status, output FROM attempts WHERE id=?", (attempt,)).fetchone()
         recorded = json.loads(recorded)["result"]
         report.check("the receipt records SQL, revision, coverage, and source digest",
@@ -187,11 +192,11 @@ def main():
         # Access outside the selected revision is refused and recorded.
         refused = {
             "other revision's table": f"SELECT * FROM {others[0]['table']}_r{others[0]['revision_id']}" if others else None,
-            "qualified attached table": "SELECT count(*) FROM codiak_source.main.fec_committee_master_r2",
+            "qualified attached table": "SELECT count(*) FROM grundyoke_source.main.fec_committee_master_r2",
             "file read": "SELECT * FROM read_csv('/etc/passwd')",
             "replacement scan": "SELECT * FROM '/etc/passwd'",
             "catalog view": "SELECT table_name FROM information_schema.tables",
-            "second statement": "SELECT 1; SELECT * FROM codiak_source.main.fec_committee_master_r2",
+            "second statement": "SELECT 1; SELECT * FROM grundyoke_source.main.fec_committee_master_r2",
             "write": "CREATE TABLE x AS SELECT 1",
             "extension": "INSTALL httpfs",
             "parquet read": "SELECT * FROM read_parquet('/etc/passwd')",
@@ -203,7 +208,7 @@ def main():
                 continue
             output, error, _ = writer.call("dataset_query", {"revision": args.revision, "sql": sql})
             outcomes[label] = error
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             statuses = [row[0] for row in db.execute(
                 "SELECT status FROM attempts WHERE run_id=? AND capability='dataset_query' ORDER BY id DESC LIMIT ?",
                 (run, len(outcomes)))]
@@ -239,7 +244,7 @@ def main():
         counted, _, _ = writer.call("dataset_query", {"revision": args.revision,
                                                        "sql": "SELECT count(*) FROM dataset WHERE TRANSACTION_AMT >= 500"})
         expected_rows = counted["result"]["rows"][0][0] if counted else None
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             row = db.execute("SELECT digest, rows, bytes, source_revision, coverage_note, label FROM query_results WHERE id=?",
                              (kept.get("result_id"),)).fetchone()
         artifact = f"{args.state}/artifacts/" + (row[0].replace(":", "/") if row else "missing")
@@ -272,7 +277,7 @@ def main():
                      and from_result["result"]["source"]["result"]["result_id"] == result_id,
                      error or from_result["result"]["coverage_note"])
         nested, error, _ = writer.call("dataset_query", {"result": result_id, "sql": by_state, "save": True})
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             lineage = db.execute("SELECT source_result, source_revision FROM query_results WHERE id=?",
                                  ((nested or {}).get("result", {}).get("saved", {}).get("result_id"),)).fetchone()
         report.check("a result saved from a result records its lineage", error is None and lineage == (result_id, None), lineage)
@@ -291,7 +296,7 @@ def main():
         too_large = "SELECT r.range AS n FROM dataset, range(101) r"
         _, error, seconds = writer.call("dataset_query", {"revision": args.revision, "sql": too_large,
                                                            "save": True, "timeout_seconds": 120})
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             status, code = db.execute("SELECT status, json_extract(output, '$.code') FROM attempts "
                                       "WHERE run_id=? ORDER BY id DESC LIMIT 1", (run,)).fetchone()
             results_after = db.execute("SELECT count(*) FROM query_results").fetchone()[0]
@@ -370,7 +375,7 @@ def main():
         output, error, seconds = writer.call(
             "dataset_query", {"revision": args.revision, "sql": slow_sql(3), "timeout_seconds": 1})
         report.facts["timeout_seconds"] = round(seconds, 3)
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             status, recorded = db.execute(
                 "SELECT status, output FROM attempts WHERE run_id=? ORDER BY id DESC LIMIT 1", (run,)).fetchone()
         report.check("a 1 s timeout interrupts the query and records code timeout",
@@ -384,7 +389,7 @@ def main():
         deadline = time.monotonic() + 5
         running = None
         while time.monotonic() < deadline and running is None:
-            with sqlite3.connect(database, uri=True) as db:
+            with sqlite3.connect(read_only_database, uri=True) as db:
                 running = db.execute(
                     "SELECT id FROM attempts WHERE run_id=? AND capability='dataset_query' AND status='running'",
                     (run,)).fetchone()
@@ -392,7 +397,7 @@ def main():
         report.check("the long query is recorded as running", running is not None)
         running = running[0] if running else None
 
-        observer = Client([args.codiak, "--state", args.state, "mcp", "--read-only"])
+        observer = Client([args.grundyoke, "--state", args.state, "mcp", "--read-only"])
         try:
             observed_tools = [tool["name"] for tool in observer.request("tools/list")["tools"]]
             listed, error, list_seconds = observer.call("run_list", {"status": "running"})
@@ -439,11 +444,11 @@ def main():
 
         # The CLI reads the same record, and SQLite has no writer blocking cancel.
         started = time.monotonic()
-        cli = subprocess.run([args.codiak, "--state", args.state, "inspect", str(run), "--summary"],
+        cli = subprocess.run([args.grundyoke, "--state", args.state, "inspect", str(run), "--summary"],
                              capture_output=True, text=True, timeout=30)
         cli_seconds = time.monotonic() - started
         cli_status = {a["id"]: a["status"] for a in json.loads(cli.stdout)["attempts"]}.get(running)
-        writable = sqlite3.connect(f"{args.state}/codiak.sqlite3", timeout=0)
+        writable = sqlite3.connect(database, timeout=0)
         try:
             writable.execute("BEGIN IMMEDIATE")
             writable.execute("ROLLBACK")
@@ -453,12 +458,12 @@ def main():
         finally:
             writable.close()
         report.facts["cli_inspect_seconds"] = round(cli_seconds, 3)
-        report.check("codiak inspect shows the running query", cli_status == "running", cli_status)
+        report.check("grundyoke inspect shows the running query", cli_status == "running", cli_status)
         report.check("no SQLite write transaction is open while DuckDB works", immediate is True, immediate)
 
         response = writer.wait(long_id, timeout=60)
         long_error = response["result"].get("isError")
-        with sqlite3.connect(database, uri=True) as db:
+        with sqlite3.connect(read_only_database, uri=True) as db:
             final = db.execute("SELECT status, json_extract(output, '$.code') FROM attempts WHERE id=?",
                                (running,)).fetchone()
         report.check("the long query ends with its recorded timeout", long_error and final == ("failed", "timeout"), final)

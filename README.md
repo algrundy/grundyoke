@@ -1,22 +1,28 @@
-# Codiak
+# Grundyoke (Grundy's AI Yoke)
 
-Codiak is a component-oriented environment in which Wallace and human operators collaboratively pursue objectives, compose capabilities, retain knowledge, inspect evidence, and revise work.
+Grundyoke is a component-oriented environment in which Wallace and human operators collaboratively pursue objectives, compose capabilities, retain knowledge, inspect evidence, and revise work.
 
 ## Status
 
-Run `./run-codiak.py` to open the live Codiak desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. See [Desktop setup](docs/desktop.md).
+Run `./run-grundyoke.py` to open the live Grundyoke desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. See [Desktop setup](docs/desktop.md).
 
 The first runnable slice covers FEC individual contributions. Wallace and human operators can discover an official bulk archive, retain it, and import its rows through the same MCP tools. See the [FEC INDIV runbook](docs/components/fec-indiv.md) for setup and verification.
 
 Wallace and operators can also retain the official FEC documentation, propose table definitions that deterministic checks validate, publish append-only snapshots of Committee Master and INDIV, and link contributions to the committee snapshot of their cycle. Inferred rows are stored in named DuckDB tables, and SQLite keeps the operational receipts. See [FEC table inference and linking](docs/components/fec-tables.md).
 
-Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `codiak runs`, `codiak inspect`, or `codiak mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/components/queries.md).
+Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `grundyoke runs`, `grundyoke inspect`, or `grundyoke mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/components/queries.md).
 
 Run the historical workflow with `./run-fec.py`. It uses the existing local Ollama endpoint by default and prints commands to reopen the audit.
 
 An operator can also register signed [Vact component releases](docs/components/vact.md). Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
 Operators can register independently running [Sact services](docs/components/native-services.md) through the same tool and receipt workflow.
+
+## Existing local state
+
+New checkouts default to `.grundyoke`. The CLI and both launchers reopen an existing `.codiak` directory when `.grundyoke` is absent. Specify `--state PATH` to select a directory. Existing `codiak.sqlite3` databases open in place when `grundyoke.sqlite3` is absent, so recorded runs, datasets, and artifacts stay available.
+
+Use `grundyoke` as the MCP executable and `./run-grundyoke.py` to start the desktop. The desktop settings use the `GRUNDYOKE_` prefix. MCP clients can read tool contracts at `_meta["grundyoke/contract"]`. The server also publishes the previous key for existing clients.
 
 ## Orientation
 
@@ -31,7 +37,7 @@ Operators can register independently running [Sact services](docs/components/nat
 ## Layout
 
 ```
-crates/       Rust workspace: codiak (binary), cpm, sact, cruntime, crules, cmcp, wallace
+crates/       Rust workspace: grundyoke (binary), cpm, sact, cruntime, crules, cmcp, wallace
 components/   WASM capability components
 services/     Independently managed services (justification required)
 recipes/      Starlark recipe definitions
@@ -61,4 +67,4 @@ The desktop in `ui/desktop/` needs Node.js 22 or newer with npm. Its tests need 
 cd ui/desktop && npm ci && npm test
 ```
 
-The DuckDB build flag downloads the pinned library on supported targets. The library path above is for Linux debug builds. With a compatible system library, omit those exports or point the build to it using `DUCKDB_LIB_DIR`. The linked library runs in the Codiak process.
+The DuckDB build flag downloads the pinned library on supported targets. The library path above is for Linux debug builds. With a compatible system library, omit those exports or point the build to it using `DUCKDB_LIB_DIR`. The linked library runs in the Grundyoke process.

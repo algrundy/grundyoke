@@ -339,8 +339,8 @@ impl VactHost {
             }],
         };
         let context = abi_guest::ComponentContext {
-            deployment_id: "codiak-local".into(),
-            runner_id: "codiak".into(),
+            deployment_id: "grundyoke-local".into(),
+            runner_id: "grundyoke".into(),
             binding_id: call.binding_id,
             replica: 0,
         };

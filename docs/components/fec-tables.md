@@ -30,12 +30,12 @@ From the checkout, run the launcher with Python 3, Rust, and a running Ollama in
 ./run-fec.py
 ```
 
-The launcher builds Codiak once. Two Wallace runs infer and publish the 1980 Committee Master and 25 contribution rows. The launcher then links those revisions, appends the 1982 Committee Master under the validated definition, and verifies the pinned 1980 join. It prints the DuckDB table names and audit commands. The default state directory is `.codiak`. Use `--state PATH` for an isolated run or `--full-indiv` for the full historical contributions archive. Set `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `--model` to use another provider. If a step fails, the Codiak run IDs printed during execution remain available for inspection.
+The launcher builds Grundyoke once. Two Wallace runs infer and publish the 1980 Committee Master and 25 contribution rows. The launcher then links those revisions, appends the 1982 Committee Master under the validated definition, and verifies the pinned 1980 join. It prints the DuckDB table names and audit commands. For state directory defaults and existing data, see [Existing local state](../../README.md#existing-local-state). Use `--state PATH` for an isolated run or `--full-indiv` for the full historical contributions archive. Set `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `--model` to use another provider. If a step fails, the Grundyoke run IDs printed during execution remain available for inspection.
 
-A human runs the same steps with `codiak call`. Build as in the [workspace setup](../../README.md#development). Each call is its own run.
+A human runs the same steps with `grundyoke call`. Build as in the [workspace setup](../../README.md#development). Each call is its own run.
 
 ```sh
-C="cargo run --locked -p codiak -- --max-download-mib 32"
+C="cargo run --locked -p grundyoke -- --max-download-mib 32"
 $C call fec_documentation '{"dataset":"committee_master"}'
 $C call fec_download '{"dataset":"committee_master","cycle":1980}'
 $C call fec_profile '{"cycle":1980,"sha256":"5a51d65f…"}'
@@ -46,7 +46,7 @@ $C call fec_publish_table '{"definition":DEF2,"cycle":1980,"sha256":"a670edc1…
 $C call table_link '{"left_revision":REV_INDIV,"left_field":"CMTE_ID","right_revision":REV_CM80,"right_field":"CMTE_ID"}'
 $C call table_join '{"link":LINK,"left_fields":["NAME","TRANSACTION_AMT"],"right_fields":["CMTE_ID","CMTE_NM"]}'
 $C call fec_source_lines '{"sha256":"5a51d65f…","line":2267}'
-cargo run --locked -p codiak -- artifact get blake3:…   # a retained description page or header
+cargo run --locked -p grundyoke -- artifact get blake3:…   # a retained description page or header
 ```
 
 ### Writing a proposal
@@ -74,12 +74,12 @@ A key must be required, `text` or `integer`, and unique and nonempty in the prof
 | Rows | `datasets.duckdb` | One named, typed table per publication. The SQLite revision receipt lists the table name, source archive, and member. Each row retains its one-based physical `source_line`. |
 | Link | `table_links` | Both pinned revisions and fields, counts, unmatched keys (up to 20), and the result digest. |
 
-Use `codiak inspect RUN_ID --summary` to read the attempt statuses, decisions, revision receipts, and recorded link counts. Full `inspect` includes the original tool inputs and outputs. For a fresh check against the pinned tables, run `codiak call table_join '{"link":1,"limit":1,"verify":true}'`.
+Use `grundyoke inspect RUN_ID --summary` to read the attempt statuses, decisions, revision receipts, and recorded link counts. Full `inspect` includes the original tool inputs and outputs. For a fresh check against the pinned tables, run `grundyoke call table_join '{"link":1,"limit":1,"verify":true}'`.
 
 Open the analytical database from the same state directory with the DuckDB CLI in read-only mode. Use the physical names from the revision receipts. For example, if revisions 1 and 2 are the 1980 committee and contribution snapshots:
 
 ```bash
-duckdb -readonly .codiak/datasets.duckdb
+duckdb -readonly .grundyoke/datasets.duckdb
 ```
 
 ```sql

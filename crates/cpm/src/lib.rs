@@ -1,4 +1,4 @@
-//! # cpm — Codiak Project Manager
+//! # cpm — Grundyoke Project Manager
 //!
 //! **Status: partial.** Implements local runs, policy-gated attempts, the FEC
 //! INDIV import, table definitions with append-only dataset revisions and
@@ -11,7 +11,7 @@
 //!
 //! ## Purpose
 //!
-//! CPM is intended to be the authoritative operational subsystem of Codiak,
+//! CPM is intended to be the authoritative operational subsystem of Grundyoke,
 //! responsible for:
 //!
 //! - Projects, objectives, and tasks.

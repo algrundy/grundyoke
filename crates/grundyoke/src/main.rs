@@ -1,4 +1,4 @@
-//! # codiak — application entry point and composition root
+//! # grundyoke — application entry point and composition root
 //!
 //! **Status: partial.** A local CLI for the FEC INDIV workflow and for
 //! operator-registered Vact components and Sact services. It also provides
@@ -7,7 +7,7 @@
 //!
 //! ## Purpose
 //!
-//! `codiak` assembles the system. It is intended to become responsible for:
+//! `grundyoke` assembles the system. It is intended to become responsible for:
 //!
 //! - Application initialization.
 //! - Configuration.
@@ -42,9 +42,9 @@ use rmcp::model::{CallToolRequestParams, ClientInfo, JsonObject};
 use serde_json::{Value, json};
 
 #[derive(Parser)]
-#[command(about = "Codiak's FEC INDIV workflow and registered tools")]
+#[command(about = "Grundyoke's FEC INDIV workflow and registered tools")]
 struct Cli {
-    #[arg(long, default_value = ".codiak")]
+    #[arg(long, default_value_os_t = default_state_path())]
     state: PathBuf,
     #[arg(long, default_value = "target/fec-indiv.component.wasm")]
     component: PathBuf,
@@ -91,7 +91,7 @@ enum Command {
     Mcp {
         /// Serve only the read-only tools from a read-only connection.
         /// Takes no writer lock and records no run, so it works while
-        /// another Codiak process holds the state directory.
+        /// another Grundyoke process holds the state directory.
         #[arg(long)]
         read_only: bool,
     },
@@ -142,10 +142,20 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ArtifactCommand {
-    /// Copy a local file into Codiak and print its digest.
+    /// Copy a local file into Grundyoke and print its digest.
     Add { path: PathBuf },
     /// Write a recorded artifact to stdout after verifying its digest.
     Get { digest: String },
+}
+
+// Use the same default as the launchers, relative to this process's cwd.
+fn default_state_path() -> PathBuf {
+    let current = PathBuf::from(".grundyoke");
+    let legacy = PathBuf::from(".codiak");
+    if !current.exists() && legacy.is_dir() {
+        return legacy;
+    }
+    current
 }
 
 #[tokio::main]
@@ -252,7 +262,7 @@ async fn main() -> Result<()> {
         Some(StopSignals::listen()?)
     };
     let run = Arc::new(coordinator.begin(actor, objective, cli.allow_full_import)?);
-    eprintln!("Codiak run {}", run.id);
+    eprintln!("Grundyoke run {}", run.id);
     let server = cmcp::Server::new(Arc::clone(&coordinator), Arc::clone(&run));
 
     let result = match stop.as_mut() {
@@ -265,7 +275,7 @@ async fn main() -> Result<()> {
     if serving {
         // Live runtime counters for the session; durable state is in SQLite.
         eprintln!(
-            "Codiak run {} runtime: {}",
+            "Grundyoke run {} runtime: {}",
             run.id,
             serde_json::to_string(&coordinator.host_stats())?
         );
@@ -341,11 +351,11 @@ async fn call(client: &rmcp::service::ServerSink, tool: String, arguments: &str)
 fn cancel(state: &Path, run_id: i64, signal: &str) -> ! {
     let reason = format!("cancelled by the operator ({signal})");
     match cpm::cancel(state, run_id, &reason) {
-        Ok(true) => eprintln!("Codiak run {run_id} cancelled"),
-        Ok(false) => eprintln!("Codiak run {run_id} had already ended"),
+        Ok(true) => eprintln!("Grundyoke run {run_id} cancelled"),
+        Ok(false) => eprintln!("Grundyoke run {run_id} had already ended"),
         Err(error) => eprintln!(
-            "Codiak run {run_id} stopped without recording the cancellation: {error:#}. \
-             The next Codiak process records it as interrupted."
+            "Grundyoke run {run_id} stopped without recording the cancellation: {error:#}. \
+             The next Grundyoke process records it as interrupted."
         ),
     }
     std::process::exit(if signal == "SIGINT" { 130 } else { 143 });

@@ -1,21 +1,21 @@
-# Live Codiak desktop
+# Live Grundyoke desktop
 
-The desktop is an Electron window for asking Wallace questions over a local Codiak state. Decision [0007](decisions/0007-electron-desktop.md) records the design.
+The desktop is an Electron window for asking Wallace questions over a local Grundyoke state. Decision [0007](decisions/0007-electron-desktop.md) records the design.
 
 ## Running it
 
-Run from the Codiak checkout with Python 3, Rust, Node.js 22 or newer with npm, and a running Ollama with `qwen3.5:9b`.
+Run from the Grundyoke checkout with Python 3, Rust, Node.js 22 or newer with npm, and a running Ollama with `qwen3.5:9b`.
 
 ```bash
-./run-codiak.py
+./run-grundyoke.py
 ```
 
 The launcher does the following:
 
-1. Builds Codiak.
+1. Builds Grundyoke.
 2. Installs the desktop's locked npm dependencies in `ui/desktop/` on first use, including Electron's binary.
 3. Builds the renderer.
-4. Opens the window on the same `.codiak` state as `run-fec.py`.
+4. Opens the window on the same [state directory](../README.md#existing-local-state) as `run-fec.py`.
 
 Electron keeps its profile and caches in `desktop-profile/` inside the selected state directory.
 
@@ -25,46 +25,46 @@ Overrides:
 - `OPENAI_BASE_URL` and `OPENAI_API_KEY` select another compatible endpoint.
 - `--allow-full-import` lets the window authorize explicit full-import requests.
 - Options after `--` go to Electron. For example, `-- --user-data-dir=/path/to/profile` selects a different desktop profile.
-- On Wayland, the window uses software rendering. Set `CODIAK_LINUX_GRAPHICS=auto` for native GPU rendering or `x11` for XWayland.
+- On Wayland, the window uses software rendering. Set `GRUNDYOKE_LINUX_GRAPHICS=auto` for native GPU rendering or `x11` for XWayland.
 
 The launcher stays in the terminal until the window closes. The app shows its window as soon as the page loads, including on Wayland sessions where a hidden window may wait indefinitely for its first paint.
 
 ## Using it
 
 - **Ask.** Type a question and press **Send** or Enter. If you have run the FEC workflow, try "Which saved FEC links do you have? Give the link ID, both revisions, and the match counts."
-- **While it works.** The question stays visible. Below it, **Wallace is working** shows three animated dots and an elapsed timer. The run ID appears as soon as Codiak records the run. While CPM records a tool attempt as running, its name and attempt ID appear under the animation. With the system's reduced-motion setting, the status is static.
-- **Cancel.** **Cancel** stops the run. Codiak records the run and any unfinished attempt as `cancelled`. Anything an attempt had already committed stays committed.
+- **While it works.** The question stays visible. Below it, **Wallace is working** shows three animated dots and an elapsed timer. The run ID appears as soon as Grundyoke records the run. While CPM records a tool attempt as running, its name and attempt ID appear under the animation. With the system's reduced-motion setting, the status is static.
+- **Cancel.** **Cancel** stops the run. Grundyoke records the run and any unfinished attempt as `cancelled`. Anything an attempt had already committed stays committed.
 - **Outcome.** A completed run shows Wallace's answer as Markdown, with a receipt line: run ID, status, tool-call count, and elapsed time. A failed, cancelled, or interrupted run shows the error CPM recorded, every failed attempt with its error, and the run ID.
 - **Activity.** **Open receipt** shows the run's attempts in the Activity panel, with their arguments and errors and any revisions or links the run created.
 - **Reopen.** Under **Open a run**, enter any run ID from this state, including runs from the CLI or `run-fec.py`. The recorded question, answer or error, and activity load from CPM.
 
-Each question is its own Codiak run and model context. Include an earlier dataset, link, or run ID when it matters to a follow-up. The conversation in the window is not saved. The run record is.
+Each question is its own Grundyoke run and model context. Include an earlier dataset, link, or run ID when it matters to a follow-up. The conversation in the window is not saved. The run record is.
 
 ## How it works
 
 | Part | File | Role |
 | --- | --- | --- |
-| Launcher | `run-codiak.py` | Builds Codiak and the renderer, then starts Electron with `CODIAK_DESKTOP_BINARY`, `CODIAK_DESKTOP_STATE`, `CODIAK_DESKTOP_MODEL`, and `CODIAK_DESKTOP_FULL_IMPORT`. |
-| Main process | `ui/desktop/electron/main.cjs` | Creates the sandboxed window and serves the bundle at `codiak://app/`. Denies navigation, pop-ups, and permissions. Handles the IPC calls. |
-| Runs | `ui/desktop/electron/codiak.cjs` | Starts `codiak wallace`, reads `Codiak run N` from stderr, and polls `codiak inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `codiak inspect N` for the outcome and receipt. |
+| Launcher | `run-grundyoke.py` | Builds Grundyoke and the renderer, then starts Electron with `GRUNDYOKE_DESKTOP_BINARY`, `GRUNDYOKE_DESKTOP_STATE`, `GRUNDYOKE_DESKTOP_MODEL`, and `GRUNDYOKE_DESKTOP_FULL_IMPORT`. |
+| Main process | `ui/desktop/electron/main.cjs` | Creates the sandboxed window and serves the bundle at `grundyoke://app/`. Denies navigation, pop-ups, and permissions. Handles the IPC calls. |
+| Runs | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace`, reads `Grundyoke run N` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
 | Preload | `ui/desktop/electron/preload.cjs` | Bridges run status, question submission, cancellation, run receipts, saved views, and external links. |
 | Renderer | `ui/desktop/src/` | `WallacePane.svelte` holds the conversation, working indicator, composer, and Activity panel. `WallaceMarkdown.svelte` and `markdown.js` render replies. They are adapted from Vux's `WallacePaneView`, `WallaceMarkdown`, and `wallace-markdown.ts`. `app.css` holds Vux's palette. |
 
-Only one question runs at a time. Codiak's writer lock allows one writer per state directory. While a question runs, `run-fec.py` or `codiak call` against the same state fails at once with "another Codiak process is using this state directory", and a question sent while another writer runs fails the same way. Reopening a run is read-only and works during a run.
+Only one question runs at a time. Grundyoke's writer lock allows one writer per state directory. While a question runs, `run-fec.py` or `grundyoke call` against the same state fails at once with "another Grundyoke process is using this state directory", and a question sent while another writer runs fails the same way. Reopening a run is read-only and works during a run.
 
 ### Failure modes
 
-- **Codiak cannot start a run**, for example because another process holds the writer lock. The window shows Codiak's error with no run ID.
+- **Grundyoke cannot start a run**, for example because another process holds the writer lock. The window shows Grundyoke's error with no run ID.
 - **The model or a tool fails.** The run is `failed`, and the window shows the recorded error and the failed attempts.
-- **A cancelled run does not exit within 10 seconds.** It is killed, and the window says the run has no recorded outcome. The next Codiak process records it as `interrupted`.
+- **A cancelled run does not exit within 10 seconds.** It is killed, and the window says the run has no recorded outcome. The next Grundyoke process records it as `interrupted`.
 - **The window is closed during a run.** Closing cancels the run first, then quits.
 - **Inspection fails during a run.** Polling retries. The outcome is read again when the run ends.
 
 ### Changing or removing it
 
 - Add an IPC operation in `main.cjs`, `preload.cjs`, and the renderer together. Keep each operation fixed and validated. Do not expose a generic command runner.
-- The desktop depends only on the CLI's `wallace` and `inspect` commands, the `Codiak run N` stderr line, and `inspect`'s JSON. A change to any of those must update `codiak.cjs` and its tests.
-- To remove the desktop, delete `ui/desktop/` and `run-codiak.py`. Codiak's CLI is unaffected.
+- The desktop depends only on the CLI's `wallace` and `inspect` commands, the `Grundyoke run N` stderr line, and `inspect`'s JSON. A change to any of those must update `grundyoke.cjs` and its tests.
+- To remove the desktop, delete `ui/desktop/` and `run-grundyoke.py`. Grundyoke's CLI is unaffected.
 
 ### Tests
 
@@ -72,7 +72,7 @@ Only one question runs at a time. Codiak's writer lock allows one writer per sta
 cd ui/desktop && npm test
 ```
 
-The tests run `codiak.cjs` against a fake `codiak` executable. They cover progress, answers, cancellation, failures, a process that never starts a run, a run that ignores SIGTERM, reopening, input validation, and the bundle protocol.
+The tests run `grundyoke.cjs` against a fake `grundyoke` executable. They cover progress, answers, cancellation, failures, a process that never starts a run, a run that ignores SIGTERM, reopening, input validation, and the bundle protocol.
 
 Use [SEC EDGAR](components/sec.md) to enable SEC queries in the same window.
 

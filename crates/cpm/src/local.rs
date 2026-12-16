@@ -63,6 +63,15 @@ pub struct Coordinator {
     pub(crate) db_gate: tokio::sync::Semaphore,
 }
 
+pub(crate) fn database_path(state: &Path) -> Result<PathBuf> {
+    let current = state.join("grundyoke.sqlite3");
+    let legacy = state.join("codiak.sqlite3");
+    if !current.try_exists()? && legacy.try_exists()? {
+        return Ok(legacy);
+    }
+    Ok(current)
+}
+
 impl Coordinator {
     pub fn open(
         state: &Path,
@@ -79,9 +88,9 @@ impl Coordinator {
             .open(state.join("writer.lock"))?;
         state_lock
             .try_lock()
-            .context("another Codiak process is using this state directory")?;
+            .context("another Grundyoke process is using this state directory")?;
         remove_partial_files(state)?;
-        let mut db = Connection::open(state.join("codiak.sqlite3"))?;
+        let mut db = Connection::open(database_path(state)?)?;
         db.busy_timeout(Duration::from_secs(5))?;
         db.execute_batch(
             "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
@@ -465,7 +474,7 @@ impl Coordinator {
                             [&args.sha256],
                             |row| row.get(0),
                         )
-                        .context("Codiak holds no retained FEC archive with this SHA-256")?;
+                        .context("Grundyoke holds no retained FEC archive with this SHA-256")?;
                     let source = resolve_source(tx, cycle, &args.sha256)?;
                     let lines = fec::lines::read_lines(&self.artifacts, &source, args.line, count)?;
                     Ok(json!({
@@ -723,10 +732,8 @@ pub(crate) fn finish_attempt(db: &Connection, id: i64, status: &str, output: &Va
 /// An attempt that commits before the exit keeps its own final status.
 /// Returns false if the run had already ended.
 pub fn cancel(state: &Path, run_id: i64, reason: &str) -> Result<bool> {
-    let mut db = Connection::open_with_flags(
-        state.join("codiak.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_WRITE,
-    )?;
+    let mut db =
+        Connection::open_with_flags(database_path(state)?, OpenFlags::SQLITE_OPEN_READ_WRITE)?;
     db.busy_timeout(Duration::from_secs(5))?;
     db.execute_batch("PRAGMA synchronous=FULL;")?;
     let tx = db.transaction_with_behavior(TransactionBehavior::Immediate)?;
@@ -747,10 +754,8 @@ pub fn cancel(state: &Path, run_id: i64, reason: &str) -> Result<bool> {
 }
 
 pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
-    let mut db = Connection::open_with_flags(
-        state.join("codiak.sqlite3"),
-        OpenFlags::SQLITE_OPEN_READ_ONLY,
-    )?;
+    let mut db =
+        Connection::open_with_flags(database_path(state)?, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(5))?;
     let tx = db.transaction()?;
     let run: String = tx
@@ -792,7 +797,7 @@ mod tests {
     #[test]
     fn cancel_records_the_run_and_its_unfinished_attempts() -> Result<()> {
         let directory = tempfile::tempdir()?;
-        let db = Connection::open(directory.path().join("codiak.sqlite3"))?;
+        let db = Connection::open(directory.path().join("grundyoke.sqlite3"))?;
         db.execute_batch(include_str!("schema.sql"))?;
         db.execute_batch(
             "INSERT INTO runs(actor, objective, full_granted) VALUES('wallace', 'q', 0);

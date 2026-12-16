@@ -53,7 +53,7 @@ use super::query::{
 };
 use super::{FILE_NAME, STORAGE, guard, identifier};
 
-const SOURCE: &str = "codiak_source";
+const SOURCE: &str = "grundyoke_source";
 const PAGE_RELATION: &str = "saved_result";
 
 /// What a caller choosing a dialect needs to know about DuckDB's grammar
@@ -152,7 +152,7 @@ fn run(request: &Request<'_>) -> Result<Output, Failure> {
     let copy = match request.save {
         Some(path) => {
             let wrapped = format!(
-                "SELECT * FROM (\n{sql}\n) AS codiak_result LIMIT {}",
+                "SELECT * FROM (\n{sql}\n) AS grundyoke_result LIMIT {}",
                 limits.max_saved_rows + 1
             );
             check(&db, &wrapped, relation).map_err(|(_, message)| {
@@ -612,11 +612,11 @@ mod tests {
             ),
             ("SELECT * FROM t_r1", "t_r1 is not the selected source"),
             (
-                "SELECT * FROM codiak_source.main.secret_r2",
+                "SELECT * FROM grundyoke_source.main.secret_r2",
                 "outside the selected source",
             ),
             (
-                "SELECT * FROM codiak_source.secret_r2",
+                "SELECT * FROM grundyoke_source.secret_r2",
                 "outside the selected source",
             ),
             ("SELECT * FROM main.dataset", "outside the selected source"),
@@ -627,7 +627,7 @@ mod tests {
             ("SELECT * FROM sqlite_master", "not the selected source"),
             ("SELECT * FROM duckdb_tables()", "duckdb_tables is not"),
             (
-                "SELECT * FROM query('SELECT * FROM codiak_source.secret_r2')",
+                "SELECT * FROM query('SELECT * FROM grundyoke_source.secret_r2')",
                 "query is not",
             ),
             (
@@ -650,7 +650,7 @@ mod tests {
             ("SUMMARIZE dataset", "DESCRIBE and SUMMARIZE"),
             ("PIVOT dataset ON NAME USING sum(AMT)", "FILTER"),
             (
-                "SELECT 1; SELECT * FROM codiak_source.secret_r2",
+                "SELECT 1; SELECT * FROM grundyoke_source.secret_r2",
                 "exactly one query",
             ),
             (

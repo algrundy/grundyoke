@@ -7,12 +7,12 @@
 //! saved-result pages), without a writer.
 //!
 //! Every tool in `tools/list` carries its `sact` capability contract in
-//! `_meta["codiak/contract"]` and a read-only hint, so a client can see what
+//! `_meta["grundyoke/contract"]` and a read-only hint, so a client can see what
 //! the tool accepts and returns without calling it.
 //!
 //! ## Purpose
 //!
-//! CMCP is intended to expose Codiak to agents over MCP:
+//! CMCP is intended to expose Grundyoke to agents over MCP:
 //!
 //! - Agent-facing capability discovery.
 //! - Tool and resource exposure.
@@ -28,7 +28,7 @@
 //! ## Boundaries
 //!
 //! - Permitted internal dependencies: `cpm`, `sact`.
-//! - CMCP is an interface to Codiak, not a separate implementation of its
+//! - CMCP is an interface to Grundyoke, not a separate implementation of its
 //!   application logic. Every operation is carried out by CPM.
 //! - Must not bypass CPM or maintain competing operational state.
 //!
@@ -59,11 +59,10 @@ fn tool(
         .as_object()
         .ok_or_else(|| ErrorData::internal_error("invalid tool schema", None))?;
     let mut meta = serde_json::Map::new();
-    meta.insert(
-        "codiak/contract".to_owned(),
-        serde_json::to_value(contract)
-            .map_err(|error| ErrorData::internal_error(error.to_string(), None))?,
-    );
+    let contract_json = serde_json::to_value(contract)
+        .map_err(|error| ErrorData::internal_error(error.to_string(), None))?;
+    meta.insert("grundyoke/contract".to_owned(), contract_json.clone());
+    meta.insert("codiak/contract".to_owned(), contract_json);
     Ok(Tool::new(name, description, object.clone())
         .with_annotations(ToolAnnotations::new().read_only(contract.read_only))
         .with_meta(Meta(meta)))
@@ -99,7 +98,7 @@ impl Server {
 impl ServerHandler for Server {
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("codiak", "0.1.0"))
+            .with_server_info(Implementation::new("grundyoke", "0.1.0"))
     }
 
     async fn list_tools(
@@ -159,7 +158,7 @@ impl ServerHandler for Server {
 }
 
 /// A read-only MCP server over a state directory's records. It takes no
-/// writer lock and records no run, so it can serve while another Codiak
+/// writer lock and records no run, so it can serve while another Grundyoke
 /// process holds the writer lock, for example to a desktop paging a saved
 /// result while Wallace works. It serves only the tools in
 /// [`Capability::OBSERVE`], through the same CPM functions a recorded call
@@ -177,7 +176,7 @@ impl Observer {
 impl ServerHandler for Observer {
     fn get_info(&self) -> ServerInfo {
         ServerInfo::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("codiak-observer", "0.1.0"))
+            .with_server_info(Implementation::new("grundyoke-observer", "0.1.0"))
     }
 
     async fn list_tools(

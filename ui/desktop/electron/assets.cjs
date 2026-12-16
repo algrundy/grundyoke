@@ -1,4 +1,4 @@
-// Resolves codiak://app/ requests to files in the built bundle only
+// Resolves grundyoke://app/ requests to files in the built bundle only
 // (adapted from Vux's desktop/assets.cjs). A path outside the bundle or a
 // missing asset is refused instead of receiving HTML as JavaScript.
 const fs = require('node:fs');
@@ -11,7 +11,7 @@ function fileForRequest(bundleRoot, requestUrl) {
   } catch {
     return null;
   }
-  if (url.protocol !== 'codiak:' || url.hostname !== 'app') return null;
+  if (url.protocol !== 'grundyoke:' || url.hostname !== 'app') return null;
 
   let requested;
   try {

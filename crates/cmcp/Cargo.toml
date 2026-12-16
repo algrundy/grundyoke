@@ -1,6 +1,6 @@
 [package]
 name = "cmcp"
-description = "Model Context Protocol interface to Codiak"
+description = "Model Context Protocol interface to Grundyoke"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

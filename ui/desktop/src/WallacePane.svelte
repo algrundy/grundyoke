@@ -1,13 +1,13 @@
 <script>
   // Wallace's conversation pane, adapted from Vux's WallacePaneView. Each
-  // question is its own Codiak run; the main process reports progress, and
+  // question is its own Grundyoke run; the main process reports progress, and
   // every outcome and receipt shown here is read back from CPM.
   import { onMount } from 'svelte';
   import WallaceMarkdown from './WallaceMarkdown.svelte';
   import ViewsPane from './ViewsPane.svelte';
   import { elapsed, recordedTime, OUTCOME_LABELS } from './format.js';
 
-  const bridge = typeof window !== 'undefined' ? window.codiak : undefined;
+  const bridge = typeof window !== 'undefined' ? window.grundyoke : undefined;
   const suggestions = [
     'Which saved FEC links do you have? Give the link ID, both revisions, and the match counts.',
     'How many contributions matched in the saved 1980 link? Give me the coverage and link ID.',
@@ -164,10 +164,10 @@
 
 <div class="wallace-pane">
   <header class="pane-header">
-    <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Codiak <span> / {status?.model ?? '…'}</span></p></div></div>
+    <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {status?.model ?? '…'}</span></p></div></div>
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
-      <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Codiak' : status?.ready ? 'Local runtime ready' : 'Codiak not available'}</span>
+      <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? 'Local runtime ready' : 'Grundyoke not available'}</span>
       <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>
@@ -182,7 +182,7 @@
             <div class="face" role="img" aria-label="Wallace's monochrome face"><span class="lens"></span><span class="brow left"></span><span class="brow right"></span><span class="eye left"></span><span class="eye right"></span><span class="mouth"></span></div>
             <span class="eyebrow">LOCAL RESEARCH, ON THE RECORD</span>
             <h2>Let’s work through it.</h2>
-            <p>Ask about retained data, saved links, or official FEC and SEC sources. Each question becomes a Codiak run you can reopen.</p>
+            <p>Ask about retained data, saved links, or official FEC and SEC sources. Each question becomes a Grundyoke run you can reopen.</p>
             <div class="suggestions">{#each suggestions as suggestion}<button onclick={() => { draft = suggestion; }}>{suggestion}<span>↗</span></button>{/each}</div>
           </div>
         {/if}
@@ -199,7 +199,7 @@
               <WallaceMarkdown text={item.text || '_The run completed without an answer._'} />
             {:else}
               <div class="outcome" role={item.reopened ? undefined : 'alert'}>
-                <strong>{item.runId ? `Run ${item.runId} ${OUTCOME_LABELS[item.status] ?? item.status}` : 'Codiak could not start'}</strong>
+                <strong>{item.runId ? `Run ${item.runId} ${OUTCOME_LABELS[item.status] ?? item.status}` : 'Grundyoke could not start'}</strong>
                 {#if item.error}<pre>{item.error}</pre>{/if}
                 {#each problems(item.receipt) as attempt (attempt.id)}
                   <span><code>{attempt.capability}</code> · attempt {attempt.id} · {attempt.status}: {attempt.error}</span>
@@ -229,20 +229,20 @@
             <div class="activity-line">
               {#if working.activity}Tool <code>{working.activity.capability}</code> · attempt {working.activity.id} · {working.activity.status}
               {:else if working.runId}Thinking. No tool attempt is active.
-              {:else}Starting Codiak.{/if}
+              {:else}Starting Grundyoke.{/if}
             </div>
           </div>
         {/if}
       </div>
       <div class="composer-area">
         {#if error}<div class="error" role="alert">{error}</div>{/if}
-        {#if !loading && !status?.ready}<div class="connection-notice">{bridge ? 'Codiak is not available. Start the desktop with ./run-codiak.py.' : 'Open this page through ./run-codiak.py to connect to Codiak.'}<button onclick={() => void refresh()}>Check again</button></div>{/if}
+        {#if !loading && !status?.ready}<div class="connection-notice">{bridge ? 'Grundyoke is not available. Start the desktop with ./run-grundyoke.py.' : 'Open this page through ./run-grundyoke.py to connect to Grundyoke.'}<button onclick={() => void refresh()}>Check again</button></div>{/if}
         <form class="composer" onsubmit={(event) => { event.preventDefault(); void send(); }}>
           <label class="sr-only" for="wallace-message">Message Wallace</label>
           <textarea id="wallace-message" bind:value={draft} maxlength="12000" placeholder="Ask Wallace…" rows="3" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }}></textarea>
           <div class="composer-bottom"><span>Each question is a new run<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={Boolean(working) || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
         </form>
-        <p class="composer-note">Answers and receipts are read from Codiak’s run record.</p>
+        <p class="composer-note">Answers and receipts are read from Grundyoke’s run record.</p>
       </div>
     </section>
     <aside class="context-panel" aria-label="Runs and activity">

@@ -15,7 +15,7 @@ Each step is a capability with a `sact::CapabilityContract`, a policy effect, an
    - Contract: accepts `artifact` from the `digest` argument; returns `artifact_digest` plus a source reference (digest, byte range, media type).
    - Bounds: a maximum window size, and media-type-aware decoding. Binary content returns a summary, never raw bytes into the model.
    - Effect: `read_source`.
-2. **Extract (registered Sact service).** For example Vextract's `document.pdf → document-text-v1`, registered with `codiak register-service` and called through the existing service path.
+2. **Extract (registered Sact service).** For example Vextract's `document.pdf → document-text-v1`, registered with `grundyoke register-service` and called through the existing service path.
    - The derived artifact is retained by digest, as service outputs are today. CPM also records a **derivation link**: input digest, output digest, service release, binding, and receipt. Later steps can then trace text back to its source document.
    - Contract: execution `service`; accepts `artifact` with the input contract; returns input and output digests. A new `ReferenceKind`, for example `derived_from`, is needed only if `run_inspect` should show the link directly.
 3. **Search (built-in, read-only, bounded).** `artifact_search {query, digests?, contract?, limit}` searches extracted text artifacts. Each hit returns:

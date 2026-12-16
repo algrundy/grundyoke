@@ -1,4 +1,4 @@
-//! Pluggable, read-only query execution over Codiak's analytical storage.
+//! Pluggable, read-only query execution over Grundyoke's analytical storage.
 //!
 //! A [`QueryExecutor`] implements one query dialect. It advertises a
 //! [`DialectDescriptor`] that names the dialect, the storage it reads, and a

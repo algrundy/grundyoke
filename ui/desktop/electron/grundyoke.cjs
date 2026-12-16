@@ -1,14 +1,14 @@
-// Owns the Codiak child process for one desktop window.
+// Owns the Grundyoke child process for one desktop window.
 //
-// Each question runs `codiak wallace` as its own CPM run. Codiak prints
-// `Codiak run N` on stderr once the run is recorded; from then on this module
-// polls the read-only `codiak inspect N --summary` for the active tool
-// attempt. When the child exits, the full `codiak inspect N` is the outcome:
+// Each question runs `grundyoke wallace` as its own CPM run. Grundyoke prints
+// `Grundyoke run N` on stderr once the run is recorded; from then on this module
+// polls the read-only `grundyoke inspect N --summary` for the active tool
+// attempt. When the child exits, the full `grundyoke inspect N` is the outcome:
 // CPM, not this process, is the authoritative run history.
 //
-// Cancel sends SIGTERM. Codiak records the run and its unfinished attempts as
+// Cancel sends SIGTERM. Grundyoke records the run and its unfinished attempts as
 // `cancelled` and exits. If it has not exited after the grace period, it gets
-// SIGKILL and the next Codiak process records the run as `interrupted`.
+// SIGKILL and the next Grundyoke process records the run as `interrupted`.
 
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
@@ -21,10 +21,10 @@ const INSPECT_TIMEOUT_MS = 30000;
 
 function configFromEnvironment(env) {
   return {
-    binary: env.CODIAK_DESKTOP_BINARY || '',
-    state: env.CODIAK_DESKTOP_STATE || '',
-    model: env.CODIAK_DESKTOP_MODEL || 'qwen3.5:9b',
-    fullImport: env.CODIAK_DESKTOP_FULL_IMPORT === '1'
+    binary: env.GRUNDYOKE_DESKTOP_BINARY || '',
+    state: env.GRUNDYOKE_DESKTOP_STATE || '',
+    model: env.GRUNDYOKE_DESKTOP_MODEL || 'qwen3.5:9b',
+    fullImport: env.GRUNDYOKE_DESKTOP_FULL_IMPORT === '1'
   };
 }
 
@@ -71,7 +71,7 @@ function parseResult(text) {
   }
 }
 
-/** Reduces a full `codiak inspect` report to what the receipt shows. */
+/** Reduces a full `grundyoke inspect` report to what the receipt shows. */
 function receipt(report) {
   const run = report.run;
   const attempts = (report.attempts || []).map((attempt) => ({
@@ -108,7 +108,7 @@ function receipt(report) {
     objective: run.objective,
     answer: recorded && typeof recorded.answer === 'string' ? recorded.answer : '',
     error: run.status === 'completed' ? '' : run.result ||
-      (run.status === 'interrupted' ? 'The Codiak process stopped without recording an outcome; the next Codiak process marked this run interrupted.' : ''),
+      (run.status === 'interrupted' ? 'The Grundyoke process stopped without recording an outcome; the next Grundyoke process marked this run interrupted.' : ''),
     startedAt: run.started_at,
     finishedAt: run.finished_at,
     attempts,
@@ -124,15 +124,15 @@ function receipt(report) {
 /** Decides what the window shows when a question's child process ends. */
 function outcome({ runId, code, signal, stdout, stderrTail, report, reportError }) {
   if (!runId) {
-    const reason = stderrTail.trim() || `Codiak exited with ${signal || `code ${code}`}.`;
-    return { status: 'failed', runId: null, answer: '', error: `Codiak did not start a run. ${reason}`, receipt: null };
+    const reason = stderrTail.trim() || `Grundyoke exited with ${signal || `code ${code}`}.`;
+    return { status: 'failed', runId: null, answer: '', error: `Grundyoke did not start a run. ${reason}`, receipt: null };
   }
   if (!report) {
     return {
       status: 'failed',
       runId,
       answer: '',
-      error: `Codiak exited with ${signal || `code ${code}`}, and run ${runId} could not be read: ${reportError}`,
+      error: `Grundyoke exited with ${signal || `code ${code}`}, and run ${runId} could not be read: ${reportError}`,
       receipt: null
     };
   }
@@ -142,7 +142,7 @@ function outcome({ runId, code, signal, stdout, stderrTail, report, reportError 
       status: 'stopped',
       runId,
       answer: '',
-      error: `Codiak stopped (${signal || `code ${code}`}) before recording an outcome. The next Codiak process records run ${runId} as interrupted.`,
+      error: `Grundyoke stopped (${signal || `code ${code}`}) before recording an outcome. The next Grundyoke process records run ${runId} as interrupted.`,
       receipt: recorded
     };
   }
@@ -155,7 +155,7 @@ function outcome({ runId, code, signal, stdout, stderrTail, report, reportError 
   return { status: recorded.status, runId, answer, error, receipt: recorded };
 }
 
-class CodiakRuns {
+class GrundyokeRuns {
   /**
    * @param config From configFromEnvironment.
    * @param publish Receives progress events for the window.
@@ -195,7 +195,7 @@ class CodiakRuns {
   ask(question) {
     const text = validQuestion(question);
     if (this.active) throw new Error('Wallace is already working on a question');
-    if (!this.ready()) throw new Error('Codiak is not available. Start the desktop with run-codiak.py.');
+    if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     const args = [...this.stateArgs()];
     if (this.config.fullImport) args.push('--allow-full-import');
     args.push('wallace', '--model', this.config.model, '--', text);
@@ -235,7 +235,7 @@ class CodiakRuns {
     const lines = (active.stderrLine + text).split('\n');
     active.stderrLine = lines.pop();
     for (const line of lines) {
-      const match = /^Codiak run (\d+)$/.exec(line.trim());
+      const match = /^Grundyoke run (\d+)$/.exec(line.trim());
       if (match && active.runId === null) {
         active.runId = Number(match[1]);
         this.publish({ type: 'run', runId: active.runId });
@@ -321,7 +321,7 @@ class CodiakRuns {
           try {
             resolve(JSON.parse(stdout));
           } catch {
-            reject(new Error('Codiak returned an unreadable record'));
+            reject(new Error('Grundyoke returned an unreadable record'));
           }
         }
       );
@@ -329,13 +329,13 @@ class CodiakRuns {
   }
 
   async listViews(before) {
-    if (!this.ready()) throw new Error('Codiak is not available. Start the desktop with run-codiak.py.');
+    if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     const args = before == null ? {} : { before: validRunId(before, 'view') };
     return this.readJson([...this.stateArgs(), 'observe', 'view_catalog', JSON.stringify(args)]);
   }
 
   async openView(viewId) {
-    if (!this.ready()) throw new Error('Codiak is not available. Start the desktop with run-codiak.py.');
+    if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     const view = await this.readJson([
       ...this.stateArgs(), 'observe', 'view_catalog', JSON.stringify({ view: validRunId(viewId, 'view') })
     ]);
@@ -349,7 +349,7 @@ class CodiakRuns {
   /** Reads a recorded run, active or not, from CPM. */
   async open(runId) {
     const id = validRunId(runId);
-    if (!this.ready()) throw new Error('Codiak is not available. Start the desktop with run-codiak.py.');
+    if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     return receipt(await this.inspect(id, false));
   }
 
@@ -364,4 +364,4 @@ class CodiakRuns {
   }
 }
 
-module.exports = { CodiakRuns, configFromEnvironment, activeAttempt, outcome, receipt, validQuestion, validRunId };
+module.exports = { GrundyokeRuns, configFromEnvironment, activeAttempt, outcome, receipt, validQuestion, validRunId };

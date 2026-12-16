@@ -3,18 +3,18 @@ const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
-const { CodiakRuns, validQuestion, validRunId } = require('../electron/codiak.cjs');
+const { GrundyokeRuns, validQuestion, validRunId } = require('../electron/grundyoke.cjs');
 const { fileForRequest } = require('../electron/assets.cjs');
 
-const binary = path.join(__dirname, 'fixtures', 'fake-codiak.cjs');
+const binary = path.join(__dirname, 'fixtures', 'fake-grundyoke.cjs');
 
 function harness(options = {}) {
-  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'codiak-desktop-'));
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'grundyoke-desktop-'));
   const events = [];
   let resolveFinished;
   const finished = new Promise((resolve) => { resolveFinished = resolve; });
   const waiters = [];
-  const runs = new CodiakRuns({ binary, state, model: 'test-model', fullImport: false }, (event) => {
+  const runs = new GrundyokeRuns({ binary, state, model: 'test-model', fullImport: false }, (event) => {
     events.push(event);
     if (event.type === 'finished') resolveFinished(event);
     for (const waiter of waiters.splice(0)) waiter();
@@ -66,13 +66,13 @@ test('a failure surfaces the recorded error, the failed attempt, and the run ID'
   assert.match(done.receipt.attempts[0].error, /fec-indiv\.component\.wasm/);
 });
 
-test('a process that never starts a run reports Codiak\'s error', async () => {
+test('a process that never starts a run reports Grundyoke\'s error', async () => {
   const { runs, finished } = harness();
   runs.ask('nostart');
   const done = await finished;
   assert.equal(done.status, 'failed');
   assert.equal(done.runId, null);
-  assert.match(done.error, /another Codiak process/);
+  assert.match(done.error, /another Grundyoke process/);
 });
 
 test('a run that ignores cancellation is killed and reported as unrecorded', async () => {
@@ -97,12 +97,12 @@ test('reopening reads the run from the record', async () => {
 });
 
 test('an interrupted run explains its missing outcome', () => {
-  const { receipt } = require('../electron/codiak.cjs');
+  const { receipt } = require('../electron/grundyoke.cjs');
   const recorded = receipt({ run: { id: 2, objective: 'q', status: 'interrupted', result: null }, attempts: [], datasets: {} });
   assert.match(recorded.error, /stopped without recording an outcome/);
 });
 
-test('inputs are validated before reaching Codiak', () => {
+test('inputs are validated before reaching Grundyoke', () => {
   assert.throws(() => validQuestion('   '), /Type a question/);
   assert.throws(() => validQuestion('x'.repeat(12001)), /limited/);
   assert.throws(() => validQuestion({}), /text/);
@@ -111,17 +111,17 @@ test('inputs are validated before reaching Codiak', () => {
 });
 
 test('the protocol serves only files inside the bundle', () => {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'codiak-bundle-'));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'grundyoke-bundle-'));
   fs.writeFileSync(path.join(root, 'index.html'), '<!doctype html>');
   fs.mkdirSync(path.join(root, 'assets'));
   fs.writeFileSync(path.join(root, 'assets', 'app.js'), '');
-  assert.equal(fileForRequest(root, 'codiak://app/'), path.join(root, 'index.html'));
-  assert.equal(fileForRequest(root, 'codiak://app/assets/app.js'), path.join(root, 'assets', 'app.js'));
-  assert.equal(fileForRequest(root, 'codiak://app/assets/missing.js'), null);
+  assert.equal(fileForRequest(root, 'grundyoke://app/'), path.join(root, 'index.html'));
+  assert.equal(fileForRequest(root, 'grundyoke://app/assets/app.js'), path.join(root, 'assets', 'app.js'));
+  assert.equal(fileForRequest(root, 'grundyoke://app/assets/missing.js'), null);
   // Dot segments are normalized by the URL parser and stay inside the bundle.
-  assert.equal(fileForRequest(root, 'codiak://app/%2e%2e/%2e%2e/etc/passwd'), path.join(root, 'index.html'));
+  assert.equal(fileForRequest(root, 'grundyoke://app/%2e%2e/%2e%2e/etc/passwd'), path.join(root, 'index.html'));
   // An encoded slash would escape after decoding, so it is refused.
-  assert.equal(fileForRequest(root, 'codiak://app/..%2f..%2fetc%2fpasswd'), null);
-  assert.equal(fileForRequest(root, 'codiak://other/index.html'), null);
+  assert.equal(fileForRequest(root, 'grundyoke://app/..%2f..%2fetc%2fpasswd'), null);
+  assert.equal(fileForRequest(root, 'grundyoke://other/index.html'), null);
   assert.equal(fileForRequest(root, 'file:///etc/passwd'), null);
 });

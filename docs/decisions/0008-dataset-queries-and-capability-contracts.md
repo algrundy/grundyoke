@@ -11,7 +11,7 @@
 Two questions asked through the desktop showed gaps that tools would have to fill.
 
 - **"Which contributor names appear most often in the 2026 sample?"** A 50,000-row 2026 INDIV revision was already published in DuckDB, but no tool could aggregate it. Wallace could only download the archive again, profile it, and rank rows itself. That is slow, does not reproduce, and says nothing about coverage.
-- **"What did Wallace do in run 13?"** Runs and attempts were durable in SQLite, but only `codiak inspect` could read them, and Wallace had no access to them. A second caller also could not watch a live run through MCP, because every `codiak` command that serves tools takes the state directory's single writer lock.
+- **"What did Wallace do in run 13?"** Runs and attempts were durable in SQLite, but only `grundyoke inspect` could read them, and Wallace had no access to them. A second caller also could not watch a live run through MCP, because every `grundyoke` command that serves tools takes the state directory's single writer lock.
 
 The handoff also asked that capabilities declare what they accept, which syntax and dialect they speak, and which IDs and evidence references they return. A future SQL backend, or a retrieval capability served by a Sact service, should then plug in through the same declaration rather than with prompt text.
 
@@ -20,7 +20,7 @@ Forces:
 - **Invariant 13.** Authority is enforced outside Wallace. A query must not be able to reach anything except the revision it names, whatever SQL the model writes.
 - **CPM owns receipts.** Its SQLite transactions must stay short, as they do for component calls in [0003](0003-vact-component-hosting.md).
 - **Storage.** DuckDB is the analytical store ([0006](0006-duckdb-dataset-storage.md)), and its SQL dialect is the one available.
-- **Scope.** The handoff ruled out a SQL parser of Codiak's own and any new services.
+- **Scope.** The handoff ruled out a SQL parser of Grundyoke's own and any new services.
 
 ## Decision
 
@@ -50,7 +50,7 @@ Forces:
   - `run_inspect` pages attempts (at most 100 per call). Each attempt has a clipped summary: its tool, status, timestamps, error, arguments, and the references its contract says it returns.
   - The answer includes a `recorded_state` sentence built only from receipts, such as "attempt 51 (run_inspect) is recorded as running since … and has no recorded outcome yet". It never infers progress.
   - CPM owns the SQL (`cpm/src/runs.rs`). The tools take only typed filters.
-- **The observer path (the human lead's decision).** `codiak runs`, `codiak inspect`, and `codiak mcp --read-only` open SQLite read-only. They take no writer lock and record no run, so they work while another process holds the lock. `codiak mcp --read-only` serves only the two run tools.
+- **The observer path (the human lead's decision).** `grundyoke runs`, `grundyoke inspect`, and `grundyoke mcp --read-only` open SQLite read-only. They take no writer lock and record no run, so they work while another process holds the lock. `grundyoke mcp --read-only` serves only the two run tools.
 - **Unchanged.** The writer lock and startup recovery are untouched. A second *recorded* Wallace run still cannot start while one is live; see the open decision below.
 
 ### 3. Capability contracts in `sact`
@@ -62,14 +62,14 @@ Forces:
 - Its **syntax**, when it takes a statement: the argument, the language, the dialects, the relation, and the statement form.
 - The **references it returns**, as a typed reference kind plus a JSON pointer into its output. `*` matches every array element.
 
-`cmcp` publishes the contract in each tool's `_meta["codiak/contract"]` and sets the MCP read-only hint. `run_inspect` uses the same contracts to pull IDs and digests out of any attempt's output. A registered component or service gets a contract derived from its signed descriptor or its service binding, with `execution` set to `component` or `service` and its returns set to the attempt ID and the input and output digests.
+`cmcp` publishes the contract in each tool's `_meta["grundyoke/contract"]` and sets the MCP read-only hint. `run_inspect` uses the same contracts to pull IDs and digests out of any attempt's output. A registered component or service gets a contract derived from its signed descriptor or its service binding, with `execution` set to `component` or `service` and its returns set to the attempt ID and the input and output digests.
 
 A query backend is a `sact::QueryDialect` variant with an executor in `cruntime` (see the runbook). Every contract that lists dialects then advertises it, and the policy's dialect allowlist decides whether it may run.
 
 ## Alternatives considered
 
 - **A hand-written SQL parser or a SQL allowlist (sqlparser-rs).** Rejected. A second parser can disagree with DuckDB about what a statement means, and that gap is where confinement would fail. The guard reads DuckDB's own tree for the exact statement it will run.
-- **Catalog isolation alone (only the view visible), without a guard.** Rejected after testing on DuckDB 1.5.3. Without a guard, `codiak_source.other_table`, `information_schema`, `sqlite_master`, and the `query()` table function can each reach other tables. With the guard alone, a gap in the walk would expose them. Both layers are kept.
+- **Catalog isolation alone (only the view visible), without a guard.** Rejected after testing on DuckDB 1.5.3. Without a guard, `grundyoke_source.other_table`, `information_schema`, `sqlite_master`, and the `query()` table function can each reach other tables. With the guard alone, a gap in the walk would expose them. Both layers are kept.
 - **Copy the revision into a scratch database per query.** Rejected. This costs seconds and disk for large revisions and adds nothing over a read-only attachment with a locked configuration.
 - **Reuse the writer's DuckDB connection.** Rejected. Its configuration is not locked, and external access is needed for publishing.
 - **Return amounts as JSON numbers.** Rejected. Floats lose exactness and FEC amounts are DECIMAL. Text keeps the exact value that the receipt digests.

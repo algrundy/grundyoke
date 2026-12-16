@@ -9,10 +9,10 @@
   function openDesktopLinks(node) {
     function onClick(event) {
       const link = event.target.closest('a[href]');
-      if (!link || !window.codiak) return;
+      if (!link || !window.grundyoke) return;
       event.preventDefault();
       linkError = false;
-      window.codiak.openLink(link.href).catch(() => { linkError = true; });
+      window.grundyoke.openLink(link.href).catch(() => { linkError = true; });
     }
     node.addEventListener('click', onClick);
     return { destroy: () => node.removeEventListener('click', onClick) };

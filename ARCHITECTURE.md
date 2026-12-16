@@ -1,4 +1,4 @@
-# Codiak — Architecture
+# Grundyoke — Architecture
 
 > **Status: DRAFT, pending human review.**
 > The [FEC INDIV slice](docs/components/fec-indiv.md) and [signed Vact component releases](docs/components/vact.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
@@ -6,7 +6,7 @@
 
 ## 1. Overview
 
-Codiak is a component-oriented environment where Wallace and human operators work together on objectives. In it they compose capabilities, retain knowledge, inspect evidence, and revise work.
+Grundyoke is a component-oriented environment where Wallace and human operators work together on objectives. In it they compose capabilities, retain knowledge, inspect evidence, and revise work.
 
 The architecture separates five concerns:
 
@@ -18,7 +18,7 @@ The architecture separates five concerns:
 | Execution | How is authorized work actually run? | `cruntime` |
 | Decision-making | Which actions should be taken to pursue an objective? | `wallace` or a human |
 
-`cmcp` and the desktop in `ui/desktop/` are interfaces. `codiak` assembles the backend. The Electron desktop runs each question through the normal `codiak wallace` command, follows the active attempt with read-only `codiak inspect`, and shows the persisted receipt. Cancellation is recorded by Codiak in CPM. See [Live Codiak desktop](docs/desktop.md) and [decision 0007](docs/decisions/0007-electron-desktop.md).
+`cmcp` and the desktop in `ui/desktop/` are interfaces. `grundyoke` assembles the backend. The Electron desktop runs each question through the normal `grundyoke wallace` command, follows the active attempt with read-only `grundyoke inspect`, and shows the persisted receipt. Cancellation is recorded by Grundyoke in CPM. See [Live Grundyoke desktop](docs/desktop.md) and [decision 0007](docs/decisions/0007-electron-desktop.md).
 
 ## 2. Repository layout
 
@@ -33,21 +33,22 @@ The architecture separates five concerns:
 | `docs/decisions/` | Architectural decision records. |
 | `docs/components/` | Per-component documentation. |
 | `work/` | Durable coordination between humans and development agents. |
-| `tests/` | Cross-crate and user-facing workflow tests. `vact-csv-to-json/` drives a real `codiak mcp` process. |
+| `tests/` | Cross-crate and user-facing workflow tests. `vact-csv-to-json/` drives a real `grundyoke mcp` process. |
 
-Codiak owns coordination and execution. Vact and Sact stay in separate repositories and publish capabilities through their respective contracts. Signed Vact releases run in-process. Operator-configured Sact services run independently and are called through their native HTTP contract. See [decision 0004](docs/decisions/0004-external-components-and-services.md).
+Grundyoke owns coordination and execution. Vact and Sact stay in separate repositories and publish capabilities through their respective contracts. Signed Vact releases run in-process. Operator-configured Sact services run independently and are called through their native HTTP contract. See [decision 0004](docs/decisions/0004-external-components-and-services.md).
 
 ## 3. Crate responsibilities
 
 Each crate's `lib.rs` or `main.rs` holds the authoritative short description of its purpose, ownership, and boundaries. A summary:
 
-- **`codiak`** (binary): the entry point and composition root. It handles initialization, configuration, building dependencies, subsystem lifecycle, startup, and graceful shutdown. It should contain minimal application logic.
-- **`cpm`**, the Codiak Project Manager: the authoritative operational subsystem. It manages projects, objectives, and tasks. It handles job submission and execution supervision, durable execution state, recovery, retries, and cancellation. It registers recipes and policies, keeps artifacts, evidence, and history, and applies authorization and operational constraints. CPM is domain-independent and usable without Wallace or an inference model. It decides *whether* work is permissible, not *which* work is useful.
+- **`grundyoke`** (binary): the entry point and composition root. It handles initialization, configuration, building dependencies, subsystem lifecycle, startup, and graceful shutdown. It should contain minimal application logic.
+- **`cpm`**, the Grundyoke Project Manager: the authoritative operational subsystem. It manages projects, objectives, and tasks. It handles job submission and execution supervision, durable execution state, recovery, retries, and cancellation. It registers recipes and policies, keeps artifacts, evidence, and history, and applies authorization and operational constraints. CPM is domain-independent and usable without Wallace or an inference model. It decides *whether* work is permissible, not *which* work is useful.
 - **`sact`**: shared capability contracts and action semantics. It covers definitions, schemas, preconditions and effects, resource requirements, compatibility, invocation contracts, retry semantics, and validation. It must not depend on databases, application state, inference providers, MCP, Starlark, or runtimes.
 - **`cruntime`**: the capability execution environment. It covers WASM hosting, loading and registering components, invocation, host resources, limits and isolation, shared pools and caches, and native and service adapters. It runs authorized work and owns no objectives, durable job state, or planning.
 - **`crules`**: declarative evaluation of rules and recipes, using Starlark. It covers recipes, adaptive strategies, policies, capability relationship constraints, preconditions, and evaluation of proposed actions. It does no investigative work, does not execute components, and owns no durable state. Its outputs must be inspectable, deterministic within their evaluation environment, and enforceable by CPM.
 - **`cmcp`**: the Model Context Protocol interface. It covers capability discovery, exposure of tools and resources, job submission, inspection of project state, discovery of recipes and policies, and retrieval of results. It is an interface to CPM, not a second implementation, and it keeps no operational state of its own.
 - **`wallace`**: Wallace's cognitive architecture and agent lifecycle. It is deliberately unformalized. Wallace is not an LLM. Inference models are replaceable capabilities within it.
+- **`preference`** (proposed, [0010](docs/decisions/0010-preference-crate.md)): tool-transition posteriors learned from grundy-sim Parquet traces, with Thompson selection. It is a pure-CPU library with no internal dependencies and no owned state. Nothing depends on it yet.
 
 ## 4. Dependency boundaries
 
@@ -61,10 +62,11 @@ These are **architectural permissions**, not a list of current Cargo dependencie
 | `cpm` | `sact`, `cruntime`, `crules` |
 | `cmcp` | `cpm`, `sact` |
 | `wallace` | `sact`, MCP client interface *(provider undecided; see §10)* |
-| `codiak` | All required application crates |
+| `grundyoke` | All required application crates |
+| `preference` | None *(proposed in [0010](docs/decisions/0010-preference-crate.md); no crate depends on it yet)* |
 
 ```
-              codiak   (composition root; may depend on any crate it assembles)
+              grundyoke   (composition root; may depend on any crate it assembles)
            ┌────┴─────────────┐
            ▼                  ▼
          cmcp ◀· · · · · · wallace      · · ·  MCP protocol, not a Rust dependency
@@ -96,11 +98,11 @@ Under invariant 22 ("Components must have clear ownership and boundaries"), ever
 | Jobs, execution progress, retries, cancellation, recovery | `cpm` | Yes | Language runtimes and execution hosts are never authoritative over job progress. |
 | Artifacts, evidence, execution history | `cpm` | Yes | Revision must not destroy history (invariant 12). |
 | Registered recipes and policies | `cpm` | Yes | Stored and versioned by CPM. Evaluated by `crules`. |
-| Capability contracts (definitions) | `sact` defines the types | — | Built-in contracts are code in `sact` (`CapabilityContract`). Registered components and services derive theirs from the stored release or binding. `cmcp` publishes each in `tools/list` `_meta["codiak/contract"]`. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md). |
+| Capability contracts (definitions) | `sact` defines the types | — | Built-in contracts are code in `sact` (`CapabilityContract`). Registered components and services derive theirs from the stored release or binding. `cmcp` publishes each in `tools/list` `_meta["grundyoke/contract"]`. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md). |
 | Loaded components, resource pools, caches, in-flight invocations | `cruntime` | No | Ephemeral. Rebuilt from CPM's record after a restart. |
 | Rule evaluation results | `crules` produces them | No | CPM records any result it relies on for enforcement. |
 | Protocol sessions | `cmcp` | No | No operational state. |
-| Configuration | `codiak` | — | Process-level only. |
+| Configuration | `grundyoke` | — | Process-level only. |
 | Wallace's memory, knowledge, procedural knowledge | **Undecided** | Must be (invariant 01) | See §10. |
 
 SQLite stores local runs, policy revisions, source metadata, and receipts. The legacy INDIV import keeps its original SQLite table. Archived bytes are retained on disk by SHA-256.
@@ -113,7 +115,7 @@ For components, CPM also owns the `artifacts`, `component_releases`, `component_
 
 - CPM decides whether work is **permissible** and supervises its execution. Wallace decides **which** work is useful and **how** to pursue an objective.
 - Wallace works within rules and permissions that are enforced from outside it, by CPM using `crules` evaluations. It cannot expand its own authority (invariant 13).
-- Wallace reaches Codiak through the same operational interfaces available to other agents (MCP via `cmcp`), and the UI reaches it through the same capabilities. A human can do anything Wallace can (invariant 10).
+- Wallace reaches Grundyoke through the same operational interfaces available to other agents (MCP via `cmcp`), and the UI reaches it through the same capabilities. A human can do anything Wallace can (invariant 10).
 - CPM must work fully without Wallace or any inference model.
 - Everything Wallace does through CPM is recorded by CPM, so it can be inspected and revised (invariants 09, 11).
 
@@ -121,7 +123,7 @@ For components, CPM also owns the `artifacts`, `component_releases`, `component_
 
 - **Sact** describes capabilities: what they need, what they produce, their effects, and how they are invoked. It gives Wallace enough information to decide whether a capability applies ("Action semantics" in the invariants). It also gives CPM and `cruntime` a shared contract that doesn't depend on how a capability is implemented.
 - **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. The local FEC policy gates the FEC tools, `policies/local-datasets.star` authorizes appending dataset revisions, `policies/local-components.star` gates component calls, and `policies/local-queries.star` authorizes dataset queries by dialect.
-- **MCP** (in `cmcp`) is how agents, including Wallace, reach Codiak. It translates protocol requests into CPM operations and adds no logic of its own. The FEC tools and one tool per approved component release are served over an in-process MCP connection or stdio. `codiak mcp --read-only` serves only the read-only views (runs, the catalog, and saved-result pages) from a read-only connection, without the writer lock.
+- **MCP** (in `cmcp`) is how agents, including Wallace, reach Grundyoke. It translates protocol requests into CPM operations and adds no logic of its own. The FEC tools and one tool per approved component release are served over an in-process MCP connection or stdio. `grundyoke mcp --read-only` serves only the read-only views (runs, the catalog, and saved-result pages) from a read-only connection, without the writer lock.
 
 ## 8. Components versus services
 
@@ -141,29 +143,30 @@ The criteria are elaborated in [components/README.md](components/README.md) and 
 
 ## 9. Logical boundaries versus deployment boundaries
 
-The seven crates are **logical** boundaries. They define responsibility, ownership, and contracts. They are **not** deployment boundaries. The intended deployment is a single `codiak` process that links the crates it needs, plus any services that are individually justified.
+The seven crates are **logical** boundaries. They define responsibility, ownership, and contracts. They are **not** deployment boundaries. The intended deployment is a single `grundyoke` process that links the crates it needs, plus any services that are individually justified.
 
 A new crate, component, or recipe never on its own justifies a new process, a network hop, or new infrastructure. Introducing an operational boundary requires its own justification and a decision record.
 
 ## 10. Open questions (unresolved, require human decision)
 
-1. **Which crate provides Wallace's "MCP client interface"?** `cmcp` is described as the server-side interface to Codiak. The options are a client module in `cmcp`, a separate crate, or a third-party MCP client. It is also undecided whether Wallace, if it runs in the same process as `codiak`, reaches CPM over a real MCP transport or through an in-process equivalent with the same semantics.
+1. **Which crate provides Wallace's "MCP client interface"?** `cmcp` is described as the server-side interface to Grundyoke. The options are a client module in `cmcp`, a separate crate, or a third-party MCP client. It is also undecided whether Wallace, if it runs in the same process as `grundyoke`, reaches CPM over a real MCP transport or through an in-process equivalent with the same semantics.
 2. **Where does Wallace's durable memory live?** Invariant 01 requires it to be durable and externally accessible. If CPM stores it, CPM must hold it without becoming Wallace-specific. If `wallace` owns its own store, that adds a second owner of durable state, which needs justification.
-3. **Does Wallace run inside the `codiak` process?** The table allows `codiak` to depend on `wallace`, which implies that Wallace runs in the same process. This has not been stated as a decision.
+3. **Does Wallace run inside the `grundyoke` process?** The table allows `grundyoke` to depend on `wallace`, which implies that Wallace runs in the same process. This has not been stated as a decision.
 4. **Where are registered capability contracts persisted?** For Vact releases, CPM stores the signed release in `component_releases` (proposed in [0003](docs/decisions/0003-vact-component-hosting.md)). Since [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md), every tool also has a derived `sact::CapabilityContract`, which is not stored separately. The general answer for other capability kinds is still open.
 5. **Where will user-facing workflow tests live?** [0003](docs/decisions/0003-vact-component-hosting.md) proposes external MCP clients under `tests/` that drive the real binary. See [tests/README.md](tests/README.md).
-6. **May a second recorded run start while another is live?** Today each recorded run holds the state directory's writer lock, and startup recovery marks every `running` run interrupted. Read-only observers (`codiak runs`, `codiak inspect`, `codiak mcp --read-only`) work alongside a live run. Concurrent recorded runs would need per-run liveness. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md).
+6. **May a second recorded run start while another is live?** Today each recorded run holds the state directory's writer lock, and startup recovery marks every `running` run interrupted. Read-only observers (`grundyoke runs`, `grundyoke inspect`, `grundyoke mcp --read-only`) work alongside a live run. Concurrent recorded runs would need per-run liveness. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md).
 
 ## 11. Implemented versus proposed
 
 | Item | State |
 |---|---|
 | Cargo workspace with seven crates, edition 2024, resolver 3 | **Implemented** |
-| `codiak` binary | **Implemented** for local Wallace, direct tool calls, MCP stdio, and run inspection. |
+| `grundyoke` binary | **Implemented** for local Wallace, direct tool calls, MCP stdio, and run inspection. |
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
 | FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
 | Table definitions, dataset revisions, and links | **Implemented** for FEC Committee Master and INDIV in SQLite: documentation retention, validated proposals, policy-gated append-only snapshots, and pinned links. See [0005](docs/decisions/0005-table-definitions-and-dataset-revisions.md) and the [runbook](docs/components/fec-tables.md). |
 | Signed Vact component releases | **Implemented** for local release objects: operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md). |
 | Dataset queries and run inspection | **Implemented** for DuckDB revisions and Parquet saved results: `dataset_query` through the `QueryExecutor` registry in a sandbox with a parser-based guard; saved results, saved queries, and `result_page`; `run_list`/`run_inspect`; capability contracts in `tools/list` with the installed dialects; and a read-only observer path. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md), [0009](docs/decisions/0009-saved-results-and-query-executors.md), and the [runbook](docs/components/queries.md). The desktop results view is not built. |
 | Native Sact services | **Implemented** for independently running services: operator registration, MCP calls, scoped artifact exchange, and durable receipts. Managed startup and parking remain planned. See the [service runbook](docs/components/native-services.md). |
+| `preference` crate and `preference-inspect` | **Implemented** as a library and an inspection binary over Parquet traces. It is not yet reachable by Wallace, MCP or the desktop. See [0010](docs/decisions/0010-preference-crate.md) and the [runbook](docs/components/preference.md). |
 | Broader runtime, recipes, persistent agent memory, and desktop integration | **Proposed** |

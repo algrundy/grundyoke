@@ -1,6 +1,6 @@
 [package]
 name = "cpm"
-description = "Codiak Project Manager: authoritative operational subsystem"
+description = "Grundyoke Project Manager: authoritative operational subsystem"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true

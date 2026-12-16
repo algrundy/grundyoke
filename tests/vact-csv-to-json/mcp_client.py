@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Drive one long-lived `codiak mcp` process as an external MCP client.
+"""Drive one long-lived `grundyoke mcp` process as an external MCP client.
 
 Every call goes over the same stdio JSON-RPC interface any MCP client uses.
 While calls are in flight a sampler reads CPM's SQLite state (read-only, so it
@@ -8,11 +8,11 @@ never contends with the writer lock) and /proc for the server process.
 Examples:
 
   # Two calls in one process, one after the other (compiled-cache reuse).
-  mcp_client.py --codiak target/debug/codiak --state .codiak \
+  mcp_client.py --grundyoke target/debug/grundyoke --state .grundyoke \
       --tool virgil_csv-to-json --input blake3:... --calls 2 --sequential
 
   # 67 concurrent calls against four execution slots.
-  mcp_client.py --codiak target/debug/codiak --state .codiak \
+  mcp_client.py --grundyoke target/debug/grundyoke --state .grundyoke \
       --tool virgil_csv-to-json --input blake3:... --calls 67 --slots 4
 
 Prints one JSON summary on stdout and exits non-zero if any check fails.
@@ -138,7 +138,7 @@ class Sampler(threading.Thread):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--codiak", required=True)
+    parser.add_argument("--grundyoke", required=True)
     parser.add_argument("--state", required=True)
     parser.add_argument("--tool", required=True)
     parser.add_argument("--input", required=True, help="artifact digest")
@@ -150,7 +150,7 @@ def main():
     args = parser.parse_args()
 
     stderr = tempfile.TemporaryFile(mode="w+")
-    command = [args.codiak, "--state", args.state, "--execution-slots", str(args.slots), "mcp"]
+    command = [args.grundyoke, "--state", args.state, "--execution-slots", str(args.slots), "mcp"]
     client = Client(command, stderr)
     pid = client.process.pid
 
@@ -159,7 +159,7 @@ def main():
         {
             "protocolVersion": "2025-06-18",
             "capabilities": {},
-            "clientInfo": {"name": "codiak-mcp-client", "version": "0"},
+            "clientInfo": {"name": "grundyoke-mcp-client", "version": "0"},
         },
     )
     assert "result" in init, init
@@ -170,10 +170,12 @@ def main():
     baseline = {"fds": len(os.listdir(f"/proc/{pid}/fd")), "threads": threads(pid)}
 
     stderr.seek(0)
-    match = re.search(r"Codiak run (\d+)", stderr.read())
+    match = re.search(r"Grundyoke run (\d+)", stderr.read())
     assert match, "server did not report its run ID"
     run_id = int(match.group(1))
-    database = os.path.join(args.state, "codiak.sqlite3")
+    database = os.path.join(args.state, "grundyoke.sqlite3")
+    if not os.path.exists(database):
+        database = os.path.join(args.state, "codiak.sqlite3")
     sampler = Sampler(database, pid, run_id, args.interval)
     sampler.start()
 
