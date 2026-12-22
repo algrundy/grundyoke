@@ -3,7 +3,7 @@
 - Status: **active.** Slices 1–3 (single-process WASM) and independently managed Sact invocation are implemented and verified through the human path. Managed startup and idle parking are pending.
 - Owner: development agent (Claude Code), on instruction from the human lead.
 - Decision record: [0003 — Hosting signed Vact releases](../../docs/decisions/0003-vact-component-hosting.md) (Proposed).
-- Runbook: [docs/components/vact.md](../../docs/components/vact.md).
+- Runbook: [docs/components/capabilities.md](../../docs/components/capabilities.md) (was `vact.md`; the contract moved into Grundyoke in decision 0012).
 
 ## Objective
 

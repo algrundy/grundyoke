@@ -95,15 +95,25 @@ pub struct VerifiedRelease {
     pub component_bytes: Vec<u8>,
 }
 
-/// Verifies a `vactl` release against objects laid out by object key under
-/// `objects` (the same layout `vactl publish` writes to its bucket).
+/// Verifies a `grundyctl` release against objects laid out by object key
+/// under `objects` (the directory `grundyctl publish --out` writes).
 pub fn verify_release(
     release_json: &str,
     objects: &Path,
     keyring: &Keyring,
 ) -> Result<VerifiedRelease> {
+    // Name the format before parsing strictly, so a release from another
+    // producer (such as Vact's retired `vactl`) is refused for what it is.
+    let document: Value = serde_json::from_str(release_json).context("release is not JSON")?;
+    let kind = document["descriptor_ref"]["payload_kind"].as_str();
+    ensure!(
+        kind == Some(COMPONENT_DESCRIPTOR_PAYLOAD_KIND),
+        "not a capability release: payload kind is {}, expected {COMPONENT_DESCRIPTOR_PAYLOAD_KIND}; \
+         publish the component with grundyctl (a Valle-era vactl release uses component_descriptor)",
+        kind.map_or("missing".to_owned(), |kind| format!("`{kind}`"))
+    );
     let release: ComponentRelease =
-        serde_json::from_str(release_json).context("parse Vact component release")?;
+        serde_json::from_value(document).context("parse capability release")?;
     release.validate()?;
     let signing_public_key = keyring.verify(&release.descriptor_ref)?.to_owned();
 

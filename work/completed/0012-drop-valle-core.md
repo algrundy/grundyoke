@@ -1,7 +1,7 @@
 # 0012 — Drop the Valle `core` dependency
 
 - **Owner:** development agent (Claude), for the human lead
-- **Status:** implemented and verified on branch `drop-valle-core`. Not committed. Awaiting review of [decision 0011](../../docs/decisions/0011-own-vact-release-format.md).
+- **Status:** completed (commit `3c38448`, branch `drop-valle-core`). Decision 0011 was then superseded by [0012](../../docs/decisions/0012-capability-contract-in-grundyoke.md); follow-on work is [0013](../active/0013-capability-contract.md).
 
 ## Objective
 
@@ -40,5 +40,4 @@ Grundyoke should neither need nor use Valle. The direction was set by the human 
 
 ## Next
 
-- Human review of decision 0011, then commit.
-- Optional: run the native-services procedure against MinIO and Vextract to close the Sact gap.
+Continued in [0013](../active/0013-capability-contract.md).

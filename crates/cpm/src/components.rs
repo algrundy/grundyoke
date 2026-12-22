@@ -60,7 +60,7 @@ impl Coordinator {
         Ok(json!({"digest": label, "bytes": bytes}))
     }
 
-    /// Verifies a signed `vactl` release and approves it on the operator's
+    /// Verifies a signed `grundyctl` release and approves it on the operator's
     /// authority. Registration is data: no rebuild of Grundyoke is involved.
     pub fn register_release(
         &self,

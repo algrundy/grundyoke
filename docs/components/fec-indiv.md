@@ -30,7 +30,7 @@ cargo run --locked -p grundyoke -- call fec_import '{"cycle":1980,"sha256":"SHA2
 
 Use `--allow-full-import` before the subcommand and `"full":true` in an import request to load the entire member. Import defaults to the first 1,000 rows. The sample limit applies to database rows. The download always retains the complete compressed archive, subject to the process's `--max-download-mib` limit. The 1979–1980 archive is about 8 MB.
 
-An MCP client can launch `grundyoke --state PATH --component PATH mcp` over stdio. It gets the same FEC tools, including the [table definition and linking tools](fec-tables.md), plus any [registered component tools](vact.md). `fec_search` and `fec_download` default to this dataset; pass `"dataset":"committee_master"` for Committee Master. A state directory has one writer at a time. `inspect` can read committed state while that writer runs. For state directory defaults and existing data, see [Existing local state](../../README.md#existing-local-state).
+An MCP client can launch `grundyoke --state PATH --component PATH mcp` over stdio. It gets the same FEC tools, including the [table definition and linking tools](fec-tables.md), plus any [registered component tools](capabilities.md). `fec_search` and `fec_download` default to this dataset; pass `"dataset":"committee_master"` for Committee Master. A state directory has one writer at a time. `inspect` can read committed state while that writer runs. For state directory defaults and existing data, see [Existing local state](../../README.md#existing-local-state).
 
 ## Data and provenance
 

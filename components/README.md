@@ -1,6 +1,6 @@
 # Components
 
-The [FEC INDIV parser](../docs/components/fec-indiv.md) runs as a WASM component in `cruntime`. [Vact component releases](../docs/components/vact.md) are built and signed in the Vact repository and registered at runtime. They are not kept in this directory.
+The [FEC INDIV parser](../docs/components/fec-indiv.md) runs as a WASM component in `cruntime`. [Capability components](../docs/components/capabilities.md) are built in capability repositories such as Vact, published with `grundyctl`, and registered at runtime. They are not kept in this directory.
 
 This directory holds capabilities implemented as **composable WASM components**. Components are the default way to implement a capability in Grundyoke. See invariants 04 and 05 and "Component Primacy and Service Justification" in [INVARIANTS.md](../INVARIANTS.md).
 

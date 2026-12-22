@@ -1,6 +1,6 @@
 # 0011 — Grundyoke owns its copy of the Vact release and Sact service wire formats
 
-- Status: **Proposed**. The direction (stop depending on Valle; Grundyoke owns copies of the types it uses) was chosen by the human lead on 2026-12-22. The details below were chosen by the development agent and await review.
+- Status: **Superseded by [0012](0012-capability-contract-in-grundyoke.md)** (2026-12-22). The human lead approved dropping Valle, then directed that Grundyoke own the only copy: the contract moved into `crates/capability` and `vactl` moved in as `grundyctl`. This record documents the intermediate step (commit `3c38448`).
 - Date: 2026-12-22
 - Decided by: pending
 - Partly supersedes [0003](0003-vact-component-hosting.md): the Valle `core` half of decision 1 and the Valle half of decision 2.

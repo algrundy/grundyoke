@@ -1,36 +1,78 @@
-# Vact component releases
+# Capability components
 
-Grundyoke can run signed releases of [Vact](https://gitlab.com/algrundy/vact) components (`valle:vact@1.0.0` WIT) inside the `grundyoke` process. An operator registers a release; CPM approves it and exposes it as an MCP tool. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest. The first registered release is Vact's `virgil.csv-to-json`.
+Grundyoke runs signed WebAssembly capability components inside the `grundyoke` process. A component implements the `grundy:capability@1.0.0` ABI. It lives in a capability repository, such as [Vact](https://gitlab.com/algrundy/vact), and is published with `grundyctl`. An operator registers a release; CPM approves it and exposes it as an MCP tool. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest.
 
-The decision record is [0003](../decisions/0003-vact-component-hosting.md). Verification is recorded in [work item 0002](../../work/active/0002-reuse-vact-and-sact.md).
+Decision records: [0003](../decisions/0003-vact-component-hosting.md) covers hosting; [0012](../decisions/0012-capability-contract-in-grundyoke.md) covers the contract and its ownership; [0013](../decisions/0013-capability-registry.md) proposes a registry of capability sources.
 
-## Building
+## The contract
 
-Grundyoke depends on Vact's `vact-host-bindings`, pinned by revision to its GitLab repository over SSH. With GitLab access, `cargo build --locked -p grundyoke` fetches it. Grundyoke does not depend on Valle. The signed release format is Grundyoke's own copy, in `crates/cruntime/src/vact/wire.rs` ([decision 0011](../decisions/0011-own-vact-release-format.md)).
+Grundyoke owns everything a capability repository and the host must agree on:
 
-To build from a local checkout instead, for example offline, point Git at it for the duration of the command. Nothing is written to Git or Cargo configuration:
+| Piece | Where | Used by |
+|---|---|---|
+| Component ABI (WIT) | `crates/capability/wit/capability-v1.wit`, `capability::WIT` | Host bindings, guest SDK, every release |
+| Guest SDK | `crates/capability-sdk` | Capability repositories (git dependency) |
+| Host bindings | `capability::host` (feature `host`) | `cruntime`; capability repositories' native tests |
+| Release format | `capability::release` | `grundyctl` (writes), `cruntime::vact::verify_release` (reads) |
+| Packaging and signing | `crates/grundyctl` | Capability authors and operators |
+
+Grundyoke has no git dependencies. `cargo build --locked -p grundyoke -p grundyctl` builds both binaries.
+
+### Format stability
+
+Two things are byte-sensitive. Changing either is a format version change:
+
+- **The signed payload:** compact JSON of `payload_kind` (`capability_descriptor`), `schema_version` (1), the descriptor `ObjectRef` (fields in declaration order), and `signing_key_id`. Test: `release::tests::signature_payload_bytes_are_stable`.
+- **The WIT,** which is published byte for byte with every release and compared with `capability::WIT` at registration.
+
+Every release document refuses unknown fields. Registration also compares the embedded descriptor with the signed descriptor object as whole JSON documents.
+
+## Authoring a component
+
+In the capability repository, depend on `capability-sdk`, pinned by revision:
+
+```toml
+capability-sdk = { git = "ssh://git@gitlab.com/algrundy/grundyoke.git", rev = "<commit>" }
+```
+
+Implement `capability_sdk::Guest` and `GuestComponent`, then export with `capability_sdk::export!(MyComponent with_types_in capability_sdk);`. Build for `wasm32-unknown-unknown` and wrap the result with `wasm-tools component new`. `grundyctl` refuses WASI imports.
+
+To build a capability repository against a local Grundyoke checkout, redirect the URL for one command. Nothing is written to Git or Cargo configuration:
 
 ```sh
 export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=1 \
-  GIT_CONFIG_KEY_0=url.$HOME/flatfoot-intelligence/vact.insteadOf \
-  GIT_CONFIG_VALUE_0=ssh://git@gitlab.com/algrundy/vact.git
-cargo build --locked -p grundyoke
+  GIT_CONFIG_KEY_0=url.$HOME/grundycraft/grundyoke.insteadOf \
+  GIT_CONFIG_VALUE_0=ssh://git@gitlab.com/algrundy/grundyoke.git
 ```
 
-The checkout must contain the pinned revision (`Cargo.toml` names it). Adjust the path to wherever the repository is checked out.
+## Publishing with grundyctl
 
-### Release format compatibility
+```sh
+grundyctl keygen --key-id dev --secret-key-out dev.key > keyring.json   # once; secret file is mode 0600
+grundyctl package --wasm csv.component.wasm --component-id virgil.csv-to-json --version 0.2.0 \
+  --input document.csv --output records.csv.json --catalog catalog/csv-to-json.json   # validate only
+grundyctl publish  ...same arguments... --out releases \
+  --signing-key-id dev --signing-key-file dev.key > release.json
+```
 
-`vactl` writes releases with Vact's own copy of the format, so Grundyoke's copy must match it. Two places are byte-sensitive. Both are pinned by tests with reference bytes produced by `vactl`'s format code:
+`grundyctl` checks the following before it writes anything:
 
-- The signed payload: compact JSON of `payload_kind`, `schema_version`, the descriptor `ObjectRef` (fields in declaration order), and `signing_key_id`. Test: `wire::tests::signature_payload_bytes_match_vactl`.
-- The descriptor schema version Grundyoke accepts: `COMPONENT_DESCRIPTOR_SCHEMA_VERSION` (3).
+- the artifact is a WebAssembly component, not a core module;
+- it imports `grundy:capability/host@1.0.0` and exports `.../guest@1.0.0`;
+- it has no WASI imports.
 
-Grundyoke parses only the descriptor fields it uses. Registration still refuses a release whose embedded descriptor differs in any way from the signed descriptor object, because the two are compared as whole JSON documents.
+It writes the WIT, the component, and the descriptor into `releases/` by content address (`contracts/`, `objects/`, `descriptors/`), then signs the descriptor reference. Objects are immutable: republishing identical bytes is a no-op, and different bytes at an existing key are an error.
+
+A descriptor names:
+
+- the input contracts the component accepts;
+- the output contracts it may emit;
+- its host capabilities: `read_input_object` and `write_output_object` always, plus optionally `emit_progress`, `structured_log`, and `monotonic_clock`;
+- a catalog with `display_name` and `description`, shown in tool discovery.
 
 ## Operator workflow
 
-A release is the JSON that `vactl publish` prints, plus the three objects it uploads (descriptor, WIT, component) laid out by object key. Grundyoke reads them from a local directory with the same layout as the bucket. The keyring lists the Ed25519 public keys the operator trusts, in Vworker's format: `{"development": "<base64 32-byte public key>"}`.
+The keyring lists the Ed25519 public keys the operator trusts: `{"dev": "<base64 32-byte public key>"}`, as `grundyctl keygen` prints it.
 
 ```sh
 grundyoke register --release release.json --objects OBJECT_DIR --keyring keyring.json
@@ -68,7 +110,7 @@ A completed call returns, and `inspect` shows:
 
 ```json
 {"attempt_id": 1, "receipt": {
-  "release": {"component_id": "virgil.csv-to-json", "version": "0.1.0", "abi": "valle:vact@1.0.0",
+  "release": {"component_id": "virgil.csv-to-json", "version": "0.2.0", "abi": "grundy:capability@1.0.0",
               "descriptor": "blake3:3d75…", "artifact": "blake3:07ae…", "wit_contract": "blake3:85af…",
               "signing_key_id": "development", "release_id": 1},
   "input":   {"digest": "blake3:c44b…", "bytes": 102, "contract": "document.csv"},
@@ -96,7 +138,7 @@ Every digest keeps its algorithm. `started_at` and `released_at` bound the call'
 
 There is one Wasmtime engine per process. Compiled code is cached; guest state never is. The SQLite mutex is held only for admission, the `running` update, and completion. Async callers queue for it on a semaphore, so a burst waits as futures rather than as blocked threads.
 
-Default limits are 64 MiB of memory, 20 billion units of fuel, a 30-second timeout, and 8 MiB of output. A release's `default_limits` can only tighten them. The input cap defaults to 1 MiB. Vact guests read whole inputs, and the CSV guest itself stops at 1 MiB.
+Default limits are 64 MiB of memory, 20 billion units of fuel, a 30-second timeout, and 8 MiB of output. A release's `default_limits` can only tighten them. The input cap defaults to 1 MiB. Guests read whole inputs, and the CSV guest itself stops at 1 MiB.
 
 State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifacts`, `component_releases`, `component_calls`, and `component_outputs` tables in `grundyoke.sqlite3`. The engine, compiled cache, and slot counters are process-lifetime only. `grundyoke mcp` prints the counters to stderr on exit.
 
@@ -104,9 +146,10 @@ State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifact
 
 | Failure | Result |
 |---|---|
-| Untrusted key, bad signature, embedded descriptor differing from the signed object, wrong ABI or WIT, digest or size mismatch, unsupported host capability, component that does not compile or link | `register` fails. Nothing is recorded. |
+| Untrusted key, bad signature, embedded descriptor differing from the signed object, unknown field, wrong ABI or WIT, digest or size mismatch, unknown host capability, component that does not compile or link | `register` fails. Nothing is recorded. |
 | Same component and version registered with a different descriptor | `register` fails. Identical re-registration returns the existing release. |
 | Unknown tool or version | Tool error. No attempt is recorded. |
+| Release built for a retired ABI (`valle:vact@1.0.0`), or a Valle-era `vactl` release | Not offered in `tools/list`. Calling it by version records a `failed` attempt that says to rebuild against `capability-sdk` and republish under a new version. Registering a Valle-era release fails by payload kind. |
 | Malformed arguments, unknown input digest, unaccepted contract | Attempt `failed` with the reason. |
 | Policy refusal | Attempt `denied` with the policy reason. |
 | Input over the cap, stored input or component altered after it was recorded, guest failure, trap, fuel, memory, output limit, timeout | Attempt `failed` with a code such as `input_too_large`, `input_changed`, `artifact_verification_failed`, `fuel_exhausted`, or `invocation_timeout`. No outputs are recorded. |
@@ -115,11 +158,11 @@ State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifact
 ## Limits of this slice
 
 - One input per call. Configuration entries are not passed; the CSV guest takes none.
-- Releases are read from a local directory. MinIO retrieval should reuse Vact's publication path when it is added.
+- Releases are read from a local directory. Connecting whole capability repositories and remote sources is proposed in [0013](../decisions/0013-capability-registry.md).
 - An approved release cannot yet be revoked from the CLI, although the policy already refuses any status other than `approved`.
 - Concurrent component calls do not overlap a running FEC call's database work. The FEC path still holds the SQLite mutex for its whole import.
 - Artifact garbage collection is not implemented.
 
 ## Removal
 
-Delete `crates/cruntime/src/vact/`, `crates/cpm/src/components.rs`, the component tables in `crates/cpm/src/schema.sql`, `policies/local-components.star` and its `crules` entry points, the component branch in `cmcp`, the `register`, `releases`, and `artifact` commands, and the `vact-host-bindings` git dependency. The FEC slice does not use any of them.
+Delete `crates/cruntime/src/vact/`, `crates/cpm/src/components.rs`, `crates/grundyctl`, `crates/capability-sdk`, the `release` module and `host` feature of `crates/capability`, the component tables in `crates/cpm/src/schema.sql`, `policies/local-components.star` and its `crules` entry points, the component branch in `cmcp`, and the `register`, `releases`, and `artifact` commands. The FEC slice does not use any of them.

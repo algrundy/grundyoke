@@ -116,7 +116,7 @@ enum Command {
     },
     /// Verify a signed Vact release and approve it as a component tool.
     Register {
-        /// Release JSON printed by `vactl publish`.
+        /// Release JSON printed by `grundyctl publish`.
         #[arg(long)]
         release: PathBuf,
         /// Directory holding the release objects by object key.

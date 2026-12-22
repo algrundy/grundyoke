@@ -1,7 +1,7 @@
 # Grundyoke — Architecture
 
 > **Status: DRAFT, pending human review.**
-> The [FEC INDIV slice](docs/components/fec-indiv.md) and [signed Vact component releases](docs/components/vact.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
+> The [FEC INDIV slice](docs/components/fec-indiv.md) and [signed capability components](docs/components/capabilities.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
 > Binding requirements are in [INVARIANTS.md](INVARIANTS.md). Where this document and the invariants disagree, the invariants win. Report the disagreement; don't settle it silently.
 
 ## 1. Overview
@@ -35,7 +35,7 @@ The architecture separates five concerns:
 | `work/` | Durable coordination between humans and development agents. |
 | `tests/` | Cross-crate and user-facing workflow tests. `vact-csv-to-json/` drives a real `grundyoke mcp` process. |
 
-Grundyoke owns coordination and execution. Vact and Sact stay in separate repositories and publish capabilities through their respective contracts. Signed Vact releases run in-process. Operator-configured Sact services run independently and are called through their native HTTP contract. See [decision 0004](docs/decisions/0004-external-components-and-services.md).
+Grundyoke owns coordination, execution, and the capability contract (`crates/capability`, [decision 0012](docs/decisions/0012-capability-contract-in-grundyoke.md)). Vact and Sact stay in separate repositories as capability repositories. Signed capability releases (built with `capability-sdk`, published with `grundyctl`) run in-process. Operator-configured Sact services run independently and are called through their native HTTP contract. See [decision 0004](docs/decisions/0004-external-components-and-services.md).
 
 ## 3. Crate responsibilities
 
@@ -48,16 +48,22 @@ Each crate's `lib.rs` or `main.rs` holds the authoritative short description of 
 - **`crules`**: declarative evaluation of rules and recipes, using Starlark. It covers recipes, adaptive strategies, policies, capability relationship constraints, preconditions, and evaluation of proposed actions. It does no investigative work, does not execute components, and owns no durable state. Its outputs must be inspectable, deterministic within their evaluation environment, and enforceable by CPM.
 - **`cmcp`**: the Model Context Protocol interface. It covers capability discovery, exposure of tools and resources, job submission, inspection of project state, discovery of recipes and policies, and retrieval of results. It is an interface to CPM, not a second implementation, and it keeps no operational state of its own.
 - **`wallace`**: Wallace's cognitive architecture and agent lifecycle. It is deliberately unformalized. Wallace is not an LLM. Inference models are replaceable capabilities within it.
+- **`capability`**: the contract with capability repositories: the component WIT (`grundy:capability@1.0.0`), the signed release format, the Sact native service protocol, and Wasmtime host bindings behind feature `host`. External repositories compile against it, so it stays small and has no internal dependencies.
+- **`capability-sdk`**: the guest-side SDK capability repositories depend on. It generates bindings from `capability`'s WIT file and depends on no Grundyoke crate.
+- **`grundyctl`** (binary): packages, validates, signs, and publishes capability releases into a release directory. It depends only on `capability`.
 - **`preference`** (proposed, [0010](docs/decisions/0010-preference-crate.md)): tool-transition posteriors learned from grundy-sim Parquet traces, with Thompson selection. It is a pure-CPU library with no internal dependencies and no owned state. Nothing depends on it yet.
 
 ## 4. Dependency boundaries
 
-These are **architectural permissions**, not a list of current Cargo dependencies. Add a dependency edge only when an implementation needs it, and only if this table permits it. External contract crates are not internal edges: `cruntime` depends on Vact's `vact-host-bindings` for the Vact ABI ([decision 0003](docs/decisions/0003-vact-component-hosting.md)), and `cpm` uses it only through `cruntime::vact`. Grundyoke owns its copy of the signed release format and the Sact service protocol types (`cruntime/src/vact/wire.rs`, `cruntime/src/service.rs`; [decision 0011](docs/decisions/0011-own-vact-release-format.md)). It does not depend on Valle.
+These are **architectural permissions**, not a list of current Cargo dependencies. Add a dependency edge only when an implementation needs it, and only if this table permits it. Grundyoke has no external contract dependencies. `capability` is the contract that capability repositories depend on ([decision 0012](docs/decisions/0012-capability-contract-in-grundyoke.md)). `cpm` uses it only through `cruntime::vact`. Grundyoke does not depend on Valle or on any capability repository.
 
 | Crate | Permitted internal dependencies |
 |---|---|
 | `sact` | None |
-| `cruntime` | `sact` |
+| `capability` | None *(external repositories depend on it)* |
+| `capability-sdk` | None *(reads `capability`'s WIT file at build time)* |
+| `grundyctl` | `capability` |
+| `cruntime` | `sact`, `capability` |
 | `crules` | `sact` |
 | `cpm` | `sact`, `cruntime`, `crules` |
 | `cmcp` | `cpm`, `sact` |
@@ -165,7 +171,8 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
 | FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
 | Table definitions, dataset revisions, and links | **Implemented** for FEC Committee Master and INDIV in SQLite: documentation retention, validated proposals, policy-gated append-only snapshots, and pinned links. See [0005](docs/decisions/0005-table-definitions-and-dataset-revisions.md) and the [runbook](docs/components/fec-tables.md). |
-| Signed Vact component releases | **Implemented** for local release objects: operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md). |
+| Signed capability components | **Implemented** for local release directories: `grundyctl` publishing, operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md) and [0012](docs/decisions/0012-capability-contract-in-grundyoke.md). |
+| Capability sources (registry) | **Proposed** in [0013](docs/decisions/0013-capability-registry.md). Not implemented. |
 | Dataset queries and run inspection | **Implemented** for DuckDB revisions and Parquet saved results: `dataset_query` through the `QueryExecutor` registry in a sandbox with a parser-based guard; saved results, saved queries, and `result_page`; `run_list`/`run_inspect`; capability contracts in `tools/list` with the installed dialects; and a read-only observer path. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md), [0009](docs/decisions/0009-saved-results-and-query-executors.md), and the [runbook](docs/components/queries.md). The desktop results view is not built. |
 | Native Sact services | **Implemented** for independently running services: operator registration, MCP calls, scoped artifact exchange, and durable receipts. Managed startup and parking remain planned. See the [service runbook](docs/components/native-services.md). |
 | `preference` crate and `preference-inspect` | **Implemented** as a library and an inspection binary over Parquet traces. It is not yet reachable by Wallace, MCP or the desktop. See [0010](docs/decisions/0010-preference-crate.md) and the [runbook](docs/components/preference.md). |
