@@ -30,9 +30,13 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+mod serve;
+
 use std::io::Write;
+use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::{Parser, Subcommand};
@@ -73,7 +77,29 @@ enum Command {
     Wallace {
         #[arg(long)]
         model: String,
+        /// Internal flag used by `grundyoke serve`: abort immediately without
+        /// recording `cancelled` if the supervising parent closes stdin (crash).
+        #[arg(long, hide = true)]
+        abort_on_stdin_eof: bool,
         objective: String,
+    },
+    /// Serve the Grundyoke HTTP/SSE API on a loopback address for remote clients.
+    Serve {
+        /// Loopback address to bind (must be 127.0.0.1 or ::1).
+        #[arg(long, default_value = "127.0.0.1:4190")]
+        bind: SocketAddr,
+        /// Default tool-capable model used when a submitted run omits `model`.
+        #[arg(long, default_value = "qwen3.5:9b")]
+        model: String,
+        /// Path to the private bearer token file (mode 0600; default <state>/serve.token).
+        #[arg(long)]
+        token_file: Option<PathBuf>,
+        /// Seconds to wait after SIGTERM on a cancelled run before escalating to SIGKILL.
+        #[arg(long, default_value_t = 10)]
+        cancel_grace_seconds: u64,
+        /// Seconds to wait for an active run to finish during planned shutdown before cancelling it.
+        #[arg(long, default_value_t = 300)]
+        shutdown_drain_seconds: u64,
     },
     /// Call one of the same MCP tools directly with JSON arguments.
     Call {
@@ -221,6 +247,40 @@ async fn main() -> Result<()> {
         (1..=65536).contains(&cli.max_input_kib),
         "--max-input-kib must be between 1 and 65536"
     );
+    if let Command::Serve {
+        bind,
+        model,
+        token_file,
+        cancel_grace_seconds,
+        shutdown_drain_seconds,
+    } = cli.command
+    {
+        return serve::run(serve::ServeConfig {
+            state: cli.state,
+            component: cli.component,
+            max_download_mib: cli.max_download_mib,
+            allow_full_import: cli.allow_full_import,
+            execution_slots: cli.execution_slots,
+            compiled_cache_mib: cli.compiled_cache_mib,
+            max_input_kib: cli.max_input_kib,
+            bind,
+            model,
+            token_file,
+            cancel_grace: Duration::from_secs(cancel_grace_seconds),
+            shutdown_drain: Duration::from_secs(shutdown_drain_seconds),
+            worker_exe: std::env::current_exe().context("locate current grundyoke executable")?,
+        })
+        .await;
+    }
+    if matches!(
+        cli.command,
+        Command::Wallace {
+            abort_on_stdin_eof: true,
+            ..
+        }
+    ) {
+        spawn_parent_death_watchdog()?;
+    }
     let coordinator = Arc::new(Coordinator::open(
         &cli.state,
         cli.component,
@@ -311,11 +371,11 @@ async fn execute(server: cmcp::Server, command: Command) -> Result<Value> {
         async { Ok::<_, anyhow::Error>(ClientInfo::default().serve(client_io).await?) }
     )?;
     let result = match command {
-        Command::Wallace { model, objective } => {
-            wallace::pursue(client.peer().clone(), &model, &objective)
-                .await
-                .map(|answer| json!({"answer": answer}))
-        }
+        Command::Wallace {
+            model, objective, ..
+        } => wallace::pursue(client.peer().clone(), &model, &objective)
+            .await
+            .map(|answer| json!({"answer": answer})),
         Command::Call { tool, arguments } => call(client.peer(), tool, &arguments).await,
         _ => unreachable!("only model and tool commands use an in-process client"),
     };
@@ -362,14 +422,14 @@ fn cancel(state: &Path, run_id: i64, signal: &str) -> ! {
 }
 
 #[cfg(unix)]
-struct StopSignals {
+pub(crate) struct StopSignals {
     terminate: tokio::signal::unix::Signal,
     interrupt: tokio::signal::unix::Signal,
 }
 
 #[cfg(unix)]
 impl StopSignals {
-    fn listen() -> Result<Self> {
+    pub(crate) fn listen() -> Result<Self> {
         use tokio::signal::unix::{SignalKind, signal};
         Ok(Self {
             terminate: signal(SignalKind::terminate())?,
@@ -377,7 +437,7 @@ impl StopSignals {
         })
     }
 
-    async fn recv(&mut self) -> &'static str {
+    pub(crate) async fn recv(&mut self) -> &'static str {
         tokio::select! {
             _ = self.terminate.recv() => "SIGTERM",
             _ = self.interrupt.recv() => "SIGINT",
@@ -386,18 +446,41 @@ impl StopSignals {
 }
 
 #[cfg(not(unix))]
-struct StopSignals;
+pub(crate) struct StopSignals;
 
 #[cfg(not(unix))]
 impl StopSignals {
-    fn listen() -> Result<Self> {
+    pub(crate) fn listen() -> Result<Self> {
         Ok(Self)
     }
 
-    async fn recv(&mut self) -> &'static str {
+    pub(crate) async fn recv(&mut self) -> &'static str {
         let _ = tokio::signal::ctrl_c().await;
         "Ctrl-C"
     }
+}
+
+/// Watches the private stdin pipe opened by `grundyoke serve`. If the server
+/// crashes abruptly (e.g. SIGKILL), the kernel closes the pipe and this thread
+/// terminates the worker without recording `cancelled`, so the next startup's
+/// CPM recovery marks the run `interrupted`.
+fn spawn_parent_death_watchdog() -> Result<()> {
+    std::thread::Builder::new()
+        .name("parent-watchdog".into())
+        .spawn(|| {
+            let mut stdin = std::io::stdin().lock();
+            let mut buf = [0u8; 16];
+            loop {
+                match std::io::Read::read(&mut stdin, &mut buf) {
+                    Ok(0) => std::process::exit(137),
+                    Ok(_) => continue,
+                    Err(error) if error.kind() == std::io::ErrorKind::Interrupted => continue,
+                    Err(_) => std::process::exit(137),
+                }
+            }
+        })
+        .context("spawn parent-death watchdog")?;
+    Ok(())
 }
 
 /// Parses a command-line value into one of Sact's typed filters.
@@ -410,7 +493,7 @@ fn print_json(value: &Value) -> Result<()> {
     Ok(())
 }
 
-fn summarize_inspection(report: &mut Value) {
+pub(crate) fn summarize_inspection(report: &mut Value) {
     if let Some(attempts) = report["attempts"].as_array_mut() {
         for attempt in attempts {
             let failed = matches!(

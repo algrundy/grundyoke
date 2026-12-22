@@ -72,6 +72,85 @@ pub(crate) fn database_path(state: &Path) -> Result<PathBuf> {
     Ok(current)
 }
 
+struct PreparedState {
+    db: Connection,
+    state_lock: File,
+    policy_sha256: String,
+    component_policy_sha256: String,
+    service_policy_sha256: String,
+    query_policy_sha256: String,
+}
+
+fn prepare_state(state: &Path) -> Result<PreparedState> {
+    fs::create_dir_all(state)?;
+    let state_lock = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(state.join("writer.lock"))?;
+    state_lock
+        .try_lock()
+        .context("another Grundyoke process is using this state directory")?;
+    remove_partial_files(state)?;
+    let mut db = Connection::open(database_path(state)?)?;
+    db.busy_timeout(Duration::from_secs(5))?;
+    db.execute_batch(
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
+    )?;
+    let tx = db.transaction()?;
+    tx.execute_batch(include_str!("schema.sql"))?;
+    cruntime::fec::migrate(&tx)?;
+    tx.execute_batch(
+        "UPDATE attempts SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status IN ('queued', 'running');
+         UPDATE runs SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status='running';",
+    )?;
+    let policy_sha256 = crules::policy_digest();
+    tx.execute(
+        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+        params![policy_sha256, crules::LOCAL_FEC_POLICY],
+    )?;
+    let component_policy_sha256 = crules::component_policy_digest();
+    tx.execute(
+        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+        params![component_policy_sha256, crules::LOCAL_COMPONENT_POLICY],
+    )?;
+    let service_policy_sha256 = crules::service_policy_digest();
+    tx.execute(
+        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+        params![service_policy_sha256, crules::LOCAL_SERVICE_POLICY],
+    )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+        params![
+            crules::dataset_policy_digest(),
+            crules::LOCAL_DATASET_POLICY
+        ],
+    )?;
+    let query_policy_sha256 = crules::query_policy_digest();
+    tx.execute(
+        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+        params![query_policy_sha256, crules::LOCAL_QUERY_POLICY],
+    )?;
+    tx.commit()?;
+    datasets::migrate_rows(&mut db, state)?;
+    Ok(PreparedState {
+        db,
+        state_lock,
+        policy_sha256,
+        component_policy_sha256,
+        service_policy_sha256,
+        query_policy_sha256,
+    })
+}
+
+/// Acquires the writer lock briefly to initialize the state directory, remove
+/// partial `.tmp*` files, and mark any orphaned `running`/`queued` runs and
+/// attempts as `interrupted`, then releases the writer lock.
+pub fn recover(state: &Path) -> Result<()> {
+    let _prepared = prepare_state(state)?;
+    Ok(())
+}
+
 impl Coordinator {
     pub fn open(
         state: &Path,
@@ -80,68 +159,18 @@ impl Coordinator {
         host: HostConfig,
     ) -> Result<Self> {
         let host = VactHost::new(host)?;
-        fs::create_dir_all(state)?;
-        let state_lock = OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(false)
-            .open(state.join("writer.lock"))?;
-        state_lock
-            .try_lock()
-            .context("another Grundyoke process is using this state directory")?;
-        remove_partial_files(state)?;
-        let mut db = Connection::open(database_path(state)?)?;
-        db.busy_timeout(Duration::from_secs(5))?;
-        db.execute_batch(
-            "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
-        )?;
-        let tx = db.transaction()?;
-        tx.execute_batch(include_str!("schema.sql"))?;
-        cruntime::fec::migrate(&tx)?;
-        tx.execute_batch(
-            "UPDATE attempts SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status IN ('queued', 'running');
-             UPDATE runs SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status='running';",
-        )?;
-        let policy_sha256 = crules::policy_digest();
-        tx.execute(
-            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-            params![policy_sha256, crules::LOCAL_FEC_POLICY],
-        )?;
-        let component_policy_sha256 = crules::component_policy_digest();
-        tx.execute(
-            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-            params![component_policy_sha256, crules::LOCAL_COMPONENT_POLICY],
-        )?;
-        let service_policy_sha256 = crules::service_policy_digest();
-        tx.execute(
-            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-            params![service_policy_sha256, crules::LOCAL_SERVICE_POLICY],
-        )?;
-        tx.execute(
-            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-            params![
-                crules::dataset_policy_digest(),
-                crules::LOCAL_DATASET_POLICY
-            ],
-        )?;
-        let query_policy_sha256 = crules::query_policy_digest();
-        tx.execute(
-            "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-            params![query_policy_sha256, crules::LOCAL_QUERY_POLICY],
-        )?;
-        tx.commit()?;
-        datasets::migrate_rows(&mut db, state)?;
+        let prepared = prepare_state(state)?;
         Ok(Self {
-            db: Mutex::new(db),
-            _state_lock: state_lock,
+            db: Mutex::new(prepared.db),
+            _state_lock: prepared.state_lock,
             state: state.to_owned(),
             artifacts: state.join("archives"),
             component,
             max_download_bytes,
-            policy_sha256,
-            component_policy_sha256,
-            service_policy_sha256,
-            query_policy_sha256,
+            policy_sha256: prepared.policy_sha256,
+            component_policy_sha256: prepared.component_policy_sha256,
+            service_policy_sha256: prepared.service_policy_sha256,
+            query_policy_sha256: prepared.query_policy_sha256,
             host,
             db_gate: tokio::sync::Semaphore::new(1),
         })
@@ -753,21 +782,26 @@ pub fn cancel(state: &Path, run_id: i64, reason: &str) -> Result<bool> {
     Ok(cancelled)
 }
 
-pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
+/// Inspects one persisted run from a read-only connection, returning `None`
+/// when no run exists with `run_id`.
+pub fn try_inspect(state: &Path, run_id: i64) -> Result<Option<Value>> {
     let mut db =
         Connection::open_with_flags(database_path(state)?, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(5))?;
     let tx = db.transaction()?;
-    let run: String = tx
+    let Some(run) = tx
         .query_row(
             "SELECT json_object('id',id,'actor',actor,'objective',objective,'full_granted',
             CASE WHEN full_granted THEN json('true') ELSE json('false') END,
             'status',status,'result',result,'started_at',started_at,'finished_at',finished_at)
          FROM runs WHERE id=?1",
             [run_id],
-            |row| row.get(0),
+            |row| row.get::<_, String>(0),
         )
-        .context("find run by ID")?;
+        .optional()?
+    else {
+        return Ok(None);
+    };
     let mut statement = tx.prepare(
         "SELECT json_object('id',a.id,'capability',a.capability,'version',a.version,'arguments',json(a.arguments),
             'effect',a.effect,'policy_sha256',a.policy_sha256,'policy',p.source,'decision',a.decision,
@@ -783,11 +817,15 @@ pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
     for row in statement.query_map([run_id], |row| row.get::<_, String>(0))? {
         attempts.push(serde_json::from_str::<Value>(&row?)?);
     }
-    Ok(json!({
+    Ok(Some(json!({
         "run": serde_json::from_str::<Value>(&run)?,
         "attempts": attempts,
         "datasets": datasets::evidence(&tx, run_id)?,
-    }))
+    })))
+}
+
+pub fn inspect(state: &Path, run_id: i64) -> Result<Value> {
+    try_inspect(state, run_id)?.context("find run by ID")
 }
 
 #[cfg(test)]

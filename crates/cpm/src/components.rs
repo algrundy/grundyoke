@@ -620,10 +620,52 @@ pub fn releases(state: &Path) -> Result<Value> {
     Ok(json!({"releases": releases}))
 }
 
+/// Outcome of looking up a recorded artifact by digest.
+pub enum ArtifactLookup {
+    /// Verified artifact bytes matching the recorded digest and length.
+    Found(Vec<u8>),
+    /// Valid digest syntax, but CPM holds no recorded artifact with this digest.
+    NotFound,
+    /// Malformed digest syntax (expected `<algorithm>:<hex>`).
+    InvalidDigest(String),
+}
+
+/// Looks up and verifies a recorded artifact by digest without taking the
+/// writer lock, distinguishing invalid syntax and missing records from I/O
+/// or integrity errors.
+pub fn lookup_artifact(state: &Path, digest: &str) -> Result<ArtifactLookup> {
+    let parsed = match vact::parse_label(digest) {
+        Ok(parsed) => parsed,
+        Err(error) => return Ok(ArtifactLookup::InvalidDigest(format!("{error:#}"))),
+    };
+    let db = read_only(state)?;
+    let label = vact::label(&parsed);
+    let Some(bytes) = db
+        .query_row(
+            "SELECT bytes FROM artifacts WHERE digest=?1",
+            [&label],
+            |row| row.get::<_, u64>(0),
+        )
+        .optional()?
+    else {
+        return Ok(ArtifactLookup::NotFound);
+    };
+    let content = vact::read_capped(&artifact_path(state, &parsed), bytes)?;
+    vact::verify_bytes(&content, &parsed, bytes)?;
+    Ok(ArtifactLookup::Found(content))
+}
+
 /// Reads a recorded artifact and verifies it against its digest, without
 /// taking the writer lock.
 pub fn read_artifact(state: &Path, digest: &str) -> Result<Vec<u8>> {
-    read_recorded(state, &read_only(state)?, digest)
+    match lookup_artifact(state, digest)? {
+        ArtifactLookup::Found(bytes) => Ok(bytes),
+        ArtifactLookup::NotFound => {
+            let parsed = vact::parse_label(digest)?;
+            bail!("Grundyoke holds no artifact {}", vact::label(&parsed));
+        }
+        ArtifactLookup::InvalidDigest(message) => bail!("{message}"),
+    }
 }
 
 /// Reads a recorded artifact through an open connection and verifies it.

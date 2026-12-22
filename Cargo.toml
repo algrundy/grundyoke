@@ -25,10 +25,13 @@ publish = false
 
 [workspace.dependencies]
 anyhow = "1"
+axum = "0.8"
 base64 = "0.22"
 blake3 = "1"
 clap = { version = "4", features = ["derive"] }
 duckdb = "=1.10503.1"
+futures-util = "0.3"
+rand = "0.9"
 reqwest = { version = "0.13", features = ["blocking"] }
 rmcp = { version = "2", features = ["client", "transport-async-rw", "transport-io"] }
 rusqlite = { version = "0.37", features = ["bundled"] }
@@ -36,5 +39,6 @@ schemars = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "signal", "sync", "time"] }
+subtle = "2"
+tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "net", "process", "signal", "sync", "time"] }
 
