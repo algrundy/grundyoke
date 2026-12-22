@@ -20,10 +20,15 @@ const MAX_REPORT_BYTES = 64 * 1024 * 1024;
 const INSPECT_TIMEOUT_MS = 30000;
 
 function configFromEnvironment(env) {
+  const remoteUrl = (env.GRUNDYOKE_DESKTOP_REMOTE_URL || '').trim();
   return {
+    mode: remoteUrl ? 'remote' : 'local',
+    remoteUrl,
+    remoteTokenFile: (env.GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE || '').trim(),
+    remoteToken: (env.GRUNDYOKE_DESKTOP_REMOTE_TOKEN || '').trim(),
     binary: env.GRUNDYOKE_DESKTOP_BINARY || '',
     state: env.GRUNDYOKE_DESKTOP_STATE || '',
-    model: env.GRUNDYOKE_DESKTOP_MODEL || 'qwen3.5:9b',
+    model: env.GRUNDYOKE_DESKTOP_MODEL || (remoteUrl ? '' : 'qwen3.5:9b'),
     fullImport: env.GRUNDYOKE_DESKTOP_FULL_IMPORT === '1'
   };
 }
@@ -71,6 +76,94 @@ function parseResult(text) {
   }
 }
 
+function formatAttemptError(output) {
+  if (!output || output.error == null) return '';
+  if (typeof output.error === 'string') return output.error;
+  if (typeof output.error === 'object') {
+    const code = output.error.code ? `${output.error.code}: ` : '';
+    const message = output.error.message || JSON.stringify(output.error);
+    return `${code}${message}`;
+  }
+  return String(output.error);
+}
+
+/** Extracts compact, inspectable tool receipt facts and artifact/evidence digests. */
+function attemptEvidence(attempt) {
+  const output = attempt.output;
+  if (!output || typeof output !== 'object') return [];
+  const items = [];
+  const rec = output.receipt;
+  if (rec && typeof rec === 'object') {
+    if (rec.release) {
+      const r = rec.release;
+      items.push({
+        label: 'Release',
+        value: `${r.component_id}@${r.version} (${r.abi})`,
+        detail: r.descriptor || ''
+      });
+    }
+    if (rec.service) {
+      const s = rec.service;
+      items.push({
+        label: 'Service',
+        value: `${s.id}@${s.version}`,
+        detail: s.binding_digest || ''
+      });
+    }
+    if (rec.input?.digest) {
+      const contract = rec.input.contract ? ` (${rec.input.contract})` : '';
+      items.push({
+        label: 'Input',
+        value: `${rec.input.digest}${contract}`,
+        digest: rec.input.digest
+      });
+    }
+    if (Array.isArray(rec.outputs)) {
+      for (const out of rec.outputs) {
+        if (!out?.digest) continue;
+        const meta = [];
+        if (out.contract) meta.push(out.contract);
+        if (out.emitted_records != null) meta.push(`${out.emitted_records} records`);
+        if (out.bytes != null) meta.push(`${out.bytes} B`);
+        items.push({
+          label: 'Output',
+          value: meta.length ? `${out.digest} (${meta.join(', ')})` : out.digest,
+          digest: out.digest
+        });
+      }
+    }
+    if (rec.fuel_consumed != null) {
+      items.push({
+        label: 'Fuel',
+        value: Number(rec.fuel_consumed).toLocaleString()
+      });
+    }
+  }
+  const res = output.result;
+  if (res && typeof res === 'object') {
+    if (res.saved?.digest) {
+      items.push({
+        label: 'Saved result',
+        value: `Result ${res.saved.result_id} · ${res.saved.rows} rows · ${res.saved.digest}`,
+        digest: res.saved.digest
+      });
+    }
+    if (typeof res.sha256 === 'string') {
+      items.push({ label: 'Archive SHA-256', value: res.sha256, digest: res.sha256 });
+    }
+    if (res.source?.digest) {
+      items.push({ label: 'Source', value: res.source.digest, digest: res.source.digest });
+    }
+    if (Array.isArray(res.archives) && res.archives.length > 0 && res.archives[0]?.url) {
+      items.push({ label: 'Catalog URL', value: res.archives[0].url });
+    }
+    if (res.row_count != null && !res.saved) {
+      items.push({ label: 'Rows', value: `${res.row_count} returned` });
+    }
+  }
+  return items;
+}
+
 /** Reduces a full `grundyoke inspect` report to what the receipt shows. */
 function receipt(report) {
   const run = report.run;
@@ -80,7 +173,8 @@ function receipt(report) {
     status: attempt.status,
     arguments: compact(attempt.arguments, 160),
     decision: attempt.decision || '',
-    error: attempt.output && typeof attempt.output.error === 'string' ? attempt.output.error : '',
+    error: formatAttemptError(attempt.output),
+    evidence: attemptEvidence(attempt),
     startedAt: attempt.started_at,
     finishedAt: attempt.finished_at
   }));
@@ -161,6 +255,7 @@ class GrundyokeRuns {
    * @param publish Receives progress events for the window.
    */
   constructor(config, publish, { env = process.env, pollMs = 1000, graceMs = 10000 } = {}) {
+    this.mode = 'local';
     this.config = config;
     this.publish = publish;
     this.env = env;
@@ -185,7 +280,7 @@ class GrundyokeRuns {
       activity: this.active.activity,
       cancelling: this.active.cancelling
     };
-    return { ready: this.ready(), model: this.config.model, state: this.config.state, active };
+    return { ready: this.ready(), mode: 'local', model: this.config.model, state: this.config.state, active };
   }
 
   stateArgs() {
@@ -326,6 +421,13 @@ class GrundyokeRuns {
         }
       );
     });
+  }
+
+  async listRuns(before) {
+    if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
+    const args = [...this.stateArgs(), 'runs', '--limit', '20'];
+    if (before != null) args.push('--before', String(validRunId(before, 'run')));
+    return this.readJson(args);
   }
 
   async listViews(before) {

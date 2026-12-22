@@ -86,7 +86,7 @@ enum Command {
     /// Serve the Grundyoke HTTP/SSE API on a loopback address for remote clients.
     Serve {
         /// Loopback address to bind (must be 127.0.0.1 or ::1).
-        #[arg(long, default_value = "127.0.0.1:4190")]
+        #[arg(long, default_value = "127.0.0.1:4810")]
         bind: SocketAddr,
         /// Default tool-capable model used when a submitted run omits `model`.
         #[arg(long, default_value = "qwen3.5:9b")]

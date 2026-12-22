@@ -49,28 +49,57 @@ def main():
         epilog="Arguments after -- are passed to Electron.",
     )
     parser.add_argument("--state", type=Path, default=default_state_path(),
-                        help="Grundyoke state directory (default: .grundyoke or existing .codiak in this checkout)")
-    parser.add_argument("--model", default="qwen3.5:9b", help="tool-capable model (default: qwen3.5:9b)")
+                        help="Grundyoke state directory (local mode) or Electron profile root (remote mode)")
+    parser.add_argument("--model", default=None,
+                        help="tool-capable model (local default: qwen3.5:9b; remote default: server's --model)")
     parser.add_argument("--allow-full-import", action="store_true",
-                        help="authorize full imports requested from this window")
+                        help="authorize full imports requested from this window (local mode only)")
+    parser.add_argument("--remote", default=None,
+                        help="connect to a remote `grundyoke serve` loopback URL (e.g. http://127.0.0.1:4810 over SSH)")
+    parser.add_argument("--token-file", type=Path, default=None,
+                        help="path to the 0600 bearer token file for --remote")
     parser.add_argument("electron_args", nargs=argparse.REMAINDER, help=argparse.SUPPRESS)
     args = parser.parse_args()
     electron_args = args.electron_args[1:] if args.electron_args[:1] == ["--"] else args.electron_args
 
     env = model_environment()
-    binary, _ = build_grundyoke(env)
-    electron = prepare_desktop(env)
+    # Unset ELECTRON_RUN_AS_NODE in case the launcher is invoked from an
+    # Electron-based IDE terminal, which would otherwise start Electron as Node.
+    env.pop("ELECTRON_RUN_AS_NODE", None)
     state = args.state.resolve()
     state.mkdir(parents=True, exist_ok=True)
-    env["GRUNDYOKE_DESKTOP_BINARY"] = str(binary)
-    env["GRUNDYOKE_DESKTOP_STATE"] = str(state)
-    env["GRUNDYOKE_DESKTOP_MODEL"] = args.model
-    env["GRUNDYOKE_DESKTOP_FULL_IMPORT"] = "1" if args.allow_full_import else "0"
+
+    if args.remote:
+        electron = prepare_desktop(env)
+        env["GRUNDYOKE_DESKTOP_REMOTE_URL"] = args.remote
+        if args.token_file is not None:
+            env["GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE"] = str(args.token_file.resolve())
+        elif not env.get("GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE") and not env.get("GRUNDYOKE_DESKTOP_REMOTE_TOKEN"):
+            raise RuntimeError(
+                "--remote requires --token-file PATH (or GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE)"
+            )
+        if args.model is not None:
+            env["GRUNDYOKE_DESKTOP_MODEL"] = args.model
+        else:
+            env.pop("GRUNDYOKE_DESKTOP_MODEL", None)
+        target_label = f"remote {args.remote}"
+    else:
+        binary, _ = build_grundyoke(env)
+        electron = prepare_desktop(env)
+        model = args.model or "qwen3.5:9b"
+        env.pop("GRUNDYOKE_DESKTOP_REMOTE_URL", None)
+        env.pop("GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE", None)
+        env.pop("GRUNDYOKE_DESKTOP_REMOTE_TOKEN", None)
+        env["GRUNDYOKE_DESKTOP_BINARY"] = str(binary)
+        env["GRUNDYOKE_DESKTOP_STATE"] = str(state)
+        env["GRUNDYOKE_DESKTOP_MODEL"] = model
+        env["GRUNDYOKE_DESKTOP_FULL_IMPORT"] = "1" if args.allow_full_import else "0"
+        target_label = f"{model} · {state}"
 
     if not any(arg == "--user-data-dir" or arg.startswith("--user-data-dir=") for arg in electron_args):
         electron_args.insert(0, f"--user-data-dir={state / 'desktop-profile'}")
 
-    print(f"Opening Grundyoke with {args.model} · {state}", flush=True)
+    print(f"Opening Grundyoke with {target_label}", flush=True)
     return subprocess.call([str(electron), *electron_args, str(DESKTOP)], cwd=ROOT, env=env)
 
 

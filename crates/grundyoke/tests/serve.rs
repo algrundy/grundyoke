@@ -787,7 +787,7 @@ async fn refuses_non_loopback_bind_and_loose_token_permissions() {
     let non_loopback = Command::new(grundyoke_bin())
         .arg("--state")
         .arg(dir.path())
-        .args(["serve", "--bind", "0.0.0.0:4190"])
+        .args(["serve", "--bind", "0.0.0.0:4810"])
         .output()
         .await
         .unwrap();

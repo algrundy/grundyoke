@@ -6,6 +6,7 @@ contextBridge.exposeInMainWorld('grundyoke', {
   status: () => ipcRenderer.invoke('grundyoke:status'),
   ask: (question) => ipcRenderer.invoke('grundyoke:ask', question),
   cancel: () => ipcRenderer.invoke('grundyoke:cancel'),
+  listRuns: (before) => ipcRenderer.invoke('grundyoke:list-runs', before),
   openRun: (runId) => ipcRenderer.invoke('grundyoke:open-run', runId),
   listViews: (before) => ipcRenderer.invoke('grundyoke:list-views', before),
   openView: (viewId) => ipcRenderer.invoke('grundyoke:open-view', viewId),

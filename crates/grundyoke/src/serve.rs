@@ -201,7 +201,7 @@ fn find_active_attempt(report: &Value) -> Option<Value> {
 pub(crate) async fn run(config: ServeConfig) -> Result<()> {
     ensure!(
         config.bind.ip().is_loopback(),
-        "grundyoke serve binds only to loopback addresses (such as 127.0.0.1:4190); \
+        "grundyoke serve binds only to loopback addresses (such as 127.0.0.1:4810); \
          reach it remotely over SSH port forwarding"
     );
     validate_model(&config.model)?;
