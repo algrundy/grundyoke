@@ -6,23 +6,47 @@ Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `
 
 `grundyoke serve` binds **only** to loopback (`127.0.0.1:4810` by default) and creates a private `0600` bearer token at `<state>/serve.token` on first launch.
 
+Build once per checkout update. DuckDB's shared library is downloaded into `target/debug/deps` and must be on the loader path at run time:
+
 ```bash
 ssh smackman@192.168.0.73
 cd ~/grundycraft/grundyoke
-source ~/grundycraft/headless-smoke.env
-state="$HOME/.local/state/grundyoke/remote-verify"
+DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke
+```
 
-"$gy" --state "$state" serve \
+Launch from the checkout root (the default `--component` path is relative to it). The server passes its environment to each Wallace worker, so the model endpoint is set here:
+
+```bash
+cd ~/grundycraft/grundyoke
+export LD_LIBRARY_PATH="$PWD/target/debug/deps"
+export OPENAI_BASE_URL=http://127.0.0.1:11434/v1   # Ollama
+export OPENAI_API_KEY=ollama
+./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve \
   --bind 127.0.0.1:4810 \
   --model qwen3.5:9b
 ```
+
+### Keep it running in `tmux`
+
+Run the same commands inside a detached `tmux` session so the server outlives the SSH login:
+
+```bash
+tmux new-session -d -s grundyoke-serve -c ~/grundycraft/grundyoke \
+  'export LD_LIBRARY_PATH="$PWD/target/debug/deps" OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama;
+   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3.5:9b;
+   echo "grundyoke serve exited with $?"; read -r'
+```
+
+- **Check it:** `tmux capture-pane -p -t grundyoke-serve` shows the `Grundyoke server listening on …` line and later log lines. `tmux attach -t grundyoke-serve` to watch it (detach with `Ctrl+B D`).
+- **Stop it (drain):** `tmux send-keys -t grundyoke-serve C-c`, or press Ctrl+C while attached. The server stops admitting runs and gives an active run time to finish. The trailing `read` keeps the pane open to show the exit status. A second Ctrl+C requests cancellation. The server keeps retrying blocked recovery until the run settles.
+- Ctrl+C reaches only the server. Each Wallace worker runs in its own process group, so the terminal's interrupt never cancels a run directly.
 
 Useful server options:
 
 - `--token-file PATH` overrides `<state>/serve.token` (must be `0600` if it already exists).
 - `--allow-full-import` authorizes explicit full-import requests on this server (clients cannot grant this themselves).
 - `--cancel-grace-seconds N` (default `10`) controls `SIGTERM` → `SIGKILL` escalation on cancelled runs.
-- `--shutdown-drain-seconds N` (default `300`) controls how long `SIGTERM`/`SIGINT` waits for an active run to finish before cancelling it.
+- `--shutdown-drain-seconds N` (default `300`) sets the time allowed for an active worker to finish before the server requests cancellation. Shutdown waits for CPM settlement after that deadline.
 
 ## 2. Open the SSH tunnel and copy the token on the Mac
 
@@ -54,7 +78,7 @@ From the Mac Grundyoke checkout (no local Rust build is required in `--remote` m
 
 - **Close mid-run:** Closing the Mac window releases SSE subscriptions without cancelling the server-side run.
 - **Reopen:** Reopening connects to `GET /health` (auto-attaching live SSE if a run is still active) and populates **Server runs** from `GET /runs`. Click any run (or enter its ID) to view its answer and full tool receipts/evidence digests.
-- **Explicit cancel:** Clicking **Cancel** sends `POST /runs/{id}/cancel`. The server keeps the writer slot occupied until the child exits and settles.
+- **Explicit cancel:** Clicking **Cancel** sends `POST /runs/{id}/cancel`. The server keeps the writer slot occupied until the child exits and CPM records a terminal status (`cancelled`, or `interrupted` if the worker had to be killed).
 
 ## 4. Second-client observation from a terminal
 
@@ -72,10 +96,12 @@ curl -N -H "Authorization: Bearer $TOKEN" http://127.0.0.1:4810/runs/1/events
 # Read full persisted receipt
 curl -sS -H "Authorization: Bearer $TOKEN" http://127.0.0.1:4810/runs/1
 
-# Fetch a verified recorded artifact by digest
+# Fetch a verified recorded artifact by digest (up to 64 MiB)
 curl -sS -H "Authorization: Bearer $TOKEN" \
   http://127.0.0.1:4810/artifacts/blake3:06cd4767a23b463c8452cce6b792c08bf89de74493066ba7b2ac2ab19d4c3f9c
 ```
+
+HTTP artifact reads over 64 MiB return `413 artifact_too_large`. To retrieve a larger artifact, run `grundyoke --state PATH artifact get DIGEST > FILE` on Smackstation.
 
 ## Architecture, control flow, and failure modes
 
@@ -88,9 +114,10 @@ curl -sS -H "Authorization: Bearer $TOKEN" \
 
 Failure modes:
 
-- **Competing submission while busy:** `POST /runs` returns `409 Conflict` (`code: "busy"`) naming `active_run_id` and `active_state` (`starting`, `running`, `cancelling`, or `external_writer`).
+- **Competing submission while busy:** `POST /runs` returns `409 Conflict` (`code: "busy"`) naming `active_run_id`, `active_state` (`starting`, `running`, `cancelling`, or `external_writer`), and `recovery_error` (non-null while settlement is retrying).
 - **Tunnel drops mid-run:** The server run continues unaffected. Electron automatically reconnects to `GET /runs/{id}/events` and receives a fresh committed `snapshot` (or `terminal` if finished).
-- **Planned server shutdown (`SIGTERM`/`SIGINT`):** New submissions receive `503 Service Unavailable` (`code: "draining"`). The active run finishes before the server exits; a second signal cancels and settles immediately.
+- **Planned server shutdown (`SIGTERM`/`SIGINT`, including Ctrl+C in the server's terminal):** New submissions receive `503 Service Unavailable` (`code: "draining"`). The worker can finish during the drain window. A second signal or the drain timeout requests cancellation. The server exits after CPM records a terminal result. A terminal interrupt reaches the server's process group, while the worker runs in its own group.
+- **Settlement blocked after a worker exits:** If CPM cannot record the run's terminal status (for example, another SQLite connection holds the write lock, or an operator CLI took `writer.lock`), the server logs the error, keeps the slot busy, and retries recovery after 250 ms, doubling to at most 5 s between attempts. Meanwhile `GET /health` and `409 busy` responses carry `recovery_error`, active SSE observers receive a `recovery_error` event, and no `terminal` frame is sent until the run is `completed`, `failed`, `cancelled`, or `interrupted`. During planned shutdown the same retries continue, so release the external lock and let the drain finish. After a forced stop, startup recovery marks a still-running run `interrupted`.
 - **Unexpected server crash (`SIGKILL` / host reboot):** The child's private stdin watchdog exits (`137`) without recording `cancelled`, releasing `writer.lock`. The next `grundyoke serve` startup calls `cpm::recover`, marking the run and unfinished attempts `interrupted` and removing `.tmp*` partial files while keeping earlier committed attempts intact.
 
 ### Extending or removing

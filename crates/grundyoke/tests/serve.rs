@@ -166,6 +166,18 @@ struct TestServer {
 
 impl TestServer {
     async fn start(state: &Path, llm_url: &str, extra_args: &[&str]) -> Self {
+        Self::spawn(state, llm_url, extra_args, false).await
+    }
+
+    /// Starts the server as the leader of a new process group, standing in
+    /// for the foreground job of an interactive terminal: a terminal's Ctrl+C
+    /// delivers SIGINT to every process in that group.
+    #[cfg(unix)]
+    async fn start_as_foreground_job(state: &Path, llm_url: &str, extra_args: &[&str]) -> Self {
+        Self::spawn(state, llm_url, extra_args, true).await
+    }
+
+    async fn spawn(state: &Path, llm_url: &str, extra_args: &[&str], own_group: bool) -> Self {
         let bind = free_loopback_addr();
         let token_path = state.join("serve.token");
         let mut cmd = Command::new(grundyoke_bin());
@@ -181,7 +193,15 @@ impl TestServer {
             .env("OPENAI_API_KEY", "test-key")
             .stdin(Stdio::null())
             .stdout(Stdio::null())
-            .stderr(Stdio::piped());
+            .stderr(Stdio::piped())
+            // A failed assertion must not leave the server running.
+            .kill_on_drop(true);
+        #[cfg(unix)]
+        if own_group {
+            cmd.process_group(0);
+        }
+        #[cfg(not(unix))]
+        let _ = own_group;
 
         let mut child = cmd.spawn().expect("spawn grundyoke serve");
         let stderr = child.stderr.take().expect("stderr");
@@ -642,6 +662,335 @@ async fn planned_shutdown_drains_active_run() {
     assert_eq!(report["run"]["status"], "completed");
 }
 
+/// Reads a run's committed status through the read-only CLI observer path.
+async fn inspect_status(state: &Path, run_id: i64) -> String {
+    let inspect = Command::new(grundyoke_bin())
+        .arg("--state")
+        .arg(state)
+        .arg("inspect")
+        .arg(run_id.to_string())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        inspect.status.success(),
+        "inspect failed: {}",
+        String::from_utf8_lossy(&inspect.stderr)
+    );
+    let report: Value = serde_json::from_slice(&inspect.stdout).unwrap();
+    report["run"]["status"].as_str().unwrap().to_owned()
+}
+
+async fn health(client: &Client, server: &TestServer) -> Value {
+    client
+        .get(format!("{}/health", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap()
+}
+
+/// Ctrl+C in the terminal running `grundyoke serve` sends SIGINT to the whole
+/// foreground process group. It must start a drain of the server only: the
+/// supervised worker keeps running, finishes, and CPM records `completed`.
+#[cfg(unix)]
+#[tokio::test]
+async fn foreground_interrupt_drains_without_cancelling_the_worker() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut llm = MockLlm::start(true).await;
+    let mut server = TestServer::start_as_foreground_job(dir.path(), &llm.base_url, &[]).await;
+    let client = Client::builder().no_proxy().build().unwrap();
+
+    let created: Value = client
+        .post(format!("{}/runs", server.base_url))
+        .bearer_auth(&server.token)
+        .json(&json!({"objective": "Survive the terminal's Ctrl+C"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let run_id = created["run_id"].as_i64().unwrap();
+    llm.wait_for_turn2(1).await;
+
+    // Ctrl+C: SIGINT to every member of the server's process group.
+    let pgid = server.child.id().unwrap();
+    let sent = Command::new("kill")
+        .args(["-INT", "--", &format!("-{pgid}")])
+        .status()
+        .await
+        .unwrap();
+    assert!(sent.success(), "kill -INT to the process group failed");
+
+    let mut saw_draining = false;
+    for _ in 0..40 {
+        if health(&client, &server).await["draining"] == Value::Bool(true) {
+            saw_draining = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+    assert!(saw_draining, "expected SIGINT to start a drain");
+
+    // Give a worker that did receive SIGINT time to record `cancelled`.
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert_eq!(inspect_status(dir.path(), run_id).await, "running");
+
+    // Let the mock model finish; the drained server then exits 0.
+    llm.release_turn2();
+    let status = tokio::time::timeout(Duration::from_secs(15), server.child.wait())
+        .await
+        .expect("server did not exit after draining")
+        .unwrap();
+    assert!(status.success(), "expected exit 0 after drain, got {status}");
+    assert_eq!(inspect_status(dir.path(), run_id).await, "completed");
+}
+
+/// If CPM cannot record a cancelled run's terminal status (another SQLite
+/// connection holds the write lock), the server keeps the slot busy, surfaces
+/// the recovery error, and retries until the record settles.
+#[tokio::test]
+async fn blocked_cancellation_settlement_keeps_admission_busy_until_recorded() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut llm = MockLlm::start(true).await;
+    let server =
+        TestServer::start(dir.path(), &llm.base_url, &["--cancel-grace-seconds", "1"]).await;
+    let client = Client::builder().no_proxy().build().unwrap();
+
+    let created: Value = client
+        .post(format!("{}/runs", server.base_url))
+        .bearer_auth(&server.token)
+        .json(&json!({"objective": "Cancel me while SQLite is locked"}))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let run_id = created["run_id"].as_i64().unwrap();
+    llm.wait_for_turn2(1).await;
+
+    // Hold a SQLite write transaction so neither the worker's `cpm::cancel`
+    // nor the server's `cpm::recover` can commit.
+    let blocker = rusqlite::Connection::open(dir.path().join("grundyoke.sqlite3")).unwrap();
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    let cancel = client
+        .post(format!("{}/runs/{run_id}/cancel", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(cancel.status(), 202);
+
+    // The worker is killed after the 1 s grace; recovery then fails after
+    // SQLite's 5 s busy timeout and the server reports it.
+    let mut blocked = Value::Null;
+    for _ in 0..200 {
+        let body = health(&client, &server).await;
+        if body["recovery_error"].is_string() {
+            blocked = body;
+            break;
+        }
+        assert_eq!(body["busy"], true, "slot released before settlement: {body}");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(blocked["recovery_error"].is_string(), "no recovery error surfaced");
+    assert_eq!(blocked["busy"], true);
+    assert_eq!(blocked["active_run_id"], run_id);
+    assert_eq!(inspect_status(dir.path(), run_id).await, "running");
+
+    // A second submission is refused while recovery is blocked.
+    let busy = client
+        .post(format!("{}/runs", server.base_url))
+        .bearer_auth(&server.token)
+        .json(&json!({"objective": "Wait for settlement"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(busy.status(), 409);
+    let busy: Value = busy.json().await.unwrap();
+    assert_eq!(busy["code"], "busy");
+    assert_eq!(busy["active_run_id"], run_id);
+    assert!(busy["recovery_error"].is_string());
+
+    // Clear the lock; the next retry settles the run as `interrupted`.
+    blocker.execute_batch("ROLLBACK").unwrap();
+    drop(blocker);
+    let mut idle = false;
+    for _ in 0..200 {
+        if health(&client, &server).await["busy"] == false {
+            idle = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(idle, "slot never released after the lock cleared");
+    assert_eq!(inspect_status(dir.path(), run_id).await, "interrupted");
+
+    // The next submission is admitted and completes.
+    llm.set_hold_turn2(false);
+    let next = client
+        .post(format!("{}/runs", server.base_url))
+        .bearer_auth(&server.token)
+        .json(&json!({"objective": "Run after settlement"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(next.status(), 201);
+    let next: Value = next.json().await.unwrap();
+    let next_id = next["run_id"].as_i64().unwrap();
+    let mut completed = false;
+    for _ in 0..150 {
+        if inspect_status(dir.path(), next_id).await == "completed" {
+            completed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(completed, "run after settlement did not complete");
+    assert!(server.stop_gracefully().await.success());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn drain_timeout_waits_for_settlement_behind_writer_lock() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut llm = MockLlm::start(true).await;
+    let mut server = TestServer::start(
+        dir.path(),
+        &llm.base_url,
+        &[
+            "--shutdown-drain-seconds",
+            "1",
+            "--cancel-grace-seconds",
+            "1",
+        ],
+    )
+    .await;
+    let client = Client::builder().no_proxy().build().unwrap();
+
+    let created: Value = client
+        .post(format!("{}/runs", server.base_url))
+        .bearer_auth(&server.token)
+        .json(&json!({"objective": "Drain while the writer lock is held"}))
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let run_id = created["run_id"].as_i64().unwrap();
+    llm.wait_for_turn2(1).await;
+
+    let mut events = client
+        .get(format!("{}/runs/{run_id}/events", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap()
+        .error_for_status()
+        .unwrap();
+    let blocker = rusqlite::Connection::open(dir.path().join("grundyoke.sqlite3")).unwrap();
+    // Keep the worker's cancel handler from recording a terminal status.
+    // Once it is killed, switch to the same file lock taken by a CLI writer.
+    blocker.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let writer_lock = fs::OpenOptions::new()
+        .write(true)
+        .open(dir.path().join("writer.lock"))
+        .unwrap();
+    assert!(matches!(
+        writer_lock.try_lock(),
+        Err(std::fs::TryLockError::WouldBlock)
+    ));
+
+    let started = tokio::time::Instant::now();
+    let pid = server.child.id().unwrap();
+    assert!(
+        Command::new("kill")
+            .args(["-TERM", &pid.to_string()])
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            match writer_lock.try_lock() {
+                Ok(()) => break,
+                Err(std::fs::TryLockError::WouldBlock) => {
+                    tokio::time::sleep(Duration::from_millis(20)).await;
+                }
+                Err(error) => panic!("could not take writer.lock: {error}"),
+            }
+        }
+    })
+    .await
+    .expect("drain timeout did not cancel and reap the worker");
+    blocker.execute_batch("ROLLBACK").unwrap();
+    drop(blocker);
+
+    tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            let status = health(&client, &server).await;
+            assert_eq!(status["draining"], true);
+            assert_eq!(status["busy"], true);
+            if status["recovery_error"]
+                .as_str()
+                .is_some_and(|error| error.contains("another Grundyoke process"))
+            {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("settlement did not report contention on writer.lock");
+
+    // Cross the former exit deadline: drain (1 s) + cancel grace (1 s) + 5 s.
+    tokio::time::sleep_until(started + Duration::from_millis(7500)).await;
+    assert!(server.child.try_wait().unwrap().is_none());
+    assert_eq!(inspect_status(dir.path(), run_id).await, "running");
+    assert_eq!(health(&client, &server).await["busy"], true);
+    let refused = client
+        .post(format!("{}/runs", server.base_url))
+        .bearer_auth(&server.token)
+        .json(&json!({"objective": "Wait until shutdown is settled"}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(refused.status(), 503);
+
+    drop(writer_lock);
+    let terminal = tokio::time::timeout(Duration::from_secs(10), async {
+        let mut buffer = String::new();
+        loop {
+            let frame = read_sse_frame(&mut events, &mut buffer)
+                .await
+                .expect("SSE closed before terminal status");
+            if frame.event == "terminal" {
+                break frame;
+            }
+        }
+    })
+    .await
+    .expect("run did not settle after writer.lock was released");
+    assert_eq!(terminal.data["status"], "interrupted");
+    drop(events);
+    let status = tokio::time::timeout(Duration::from_secs(10), server.child.wait())
+        .await
+        .expect("server did not exit after settlement")
+        .unwrap();
+    assert!(status.success());
+    assert_eq!(inspect_status(dir.path(), run_id).await, "interrupted");
+}
+
 #[tokio::test]
 async fn unexpected_crash_recovers_interrupted_run_on_restart() {
     let dir = tempfile::tempdir().unwrap();
@@ -774,6 +1123,29 @@ async fn artifacts_endpoint_serves_only_recorded_digests() {
         .await
         .unwrap();
     assert_eq!(bad.status(), 400);
+
+    // A recorded size over the HTTP limit is rejected before opening the file.
+    // No file is created for this fixture, so a premature open would yield an I/O error.
+    let too_large = format!("blake3:{}", "1".repeat(64));
+    let max_bytes = 64_i64 * 1024 * 1024;
+    let db = rusqlite::Connection::open(dir.path().join("grundyoke.sqlite3")).unwrap();
+    db.execute(
+        "INSERT INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, 'fixture')",
+        rusqlite::params![too_large, max_bytes + 1],
+    )
+    .unwrap();
+    drop(db);
+    let response = client
+        .get(format!("{}/artifacts/{too_large}", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 413);
+    let body: Value = response.json().await.unwrap();
+    assert_eq!(body["code"], "artifact_too_large");
+    assert_eq!(body["bytes"], max_bytes + 1);
+    assert_eq!(body["max_bytes"], max_bytes);
 
     let status = server.stop_gracefully().await;
     assert!(status.success());

@@ -64,6 +64,22 @@ Enable running the Electron desktop on a MacBook while Smackstation (`192.168.0.
   - **Run 3 (`completed`):** Submitted `dataset_catalog` check from Electron immediately after Run 2 settled; admitted cleanly on first try, attempt `#2` (`dataset_catalog`, `completed`).
   - Graceful `SIGTERM` shutdown of `grundyoke serve` on Smackstation exited `0` with all three runs intact.
 
+### Repair pass (2026-12-22): foreground Ctrl+C and blocked settlement
+
+- **Foreground Ctrl+C cancelled the run.** The worker shared the server's process group, so a terminal's SIGINT reached both. The server drained and exited 0 while the worker recorded `cancelled`. The worker now runs in its own process group (`process_group(0)`). Regression: `foreground_interrupt_drains_without_cancelling_the_worker` sends SIGINT to the server's process group mid-run and checks CPM records `completed`.
+- **Blocked settlement released the slot.** With another SQLite connection holding a write transaction, `cpm::recover` failed (SQLITE_BUSY, immediately), the slot went idle, and SSE emitted `terminal` with status `running`. Settlement now retries with a delay doubling from 250 ms to 5 s, publishing `recovery_error` (health, `409 busy`, SSE). SSE emits `terminal` only for a terminal status. Regression: `blocked_cancellation_settlement_keeps_admission_busy_until_recorded`.
+- **Both regressions failed before the fix and pass after it**, on Smackstation: 8/8 `cargo test --locked -p grundyoke --test serve`, the `serve` unit test, `cargo clippy -p grundyoke --all-targets` clean, and desktop `npm test` 14/14 on the Mac.
+- **Live check on Smackstation:** ran the runbook's `tmux` recipe with scratch state on port 4811, submitted a real `qwen3.5:9b` run, and sent `tmux send-keys C-c` mid-run. The worker had its own process group, the server reported `draining`, the run recorded `completed`, and the server exited 0.
+- `docs/remote.md` now gives explicit build and launch commands and a `tmux` recipe instead of sourcing `headless-smoke.env`.
+
+### Follow-up: bounded downloads and shutdown settlement
+
+- HTTP artifact lookup enforces a 64 MiB cap against the recorded size before opening the file. The route returns `413 artifact_too_large`.
+- The drain deadline triggers cancellation. The server stays in draining mode until the supervisor settles the run, including while an external writer holds `writer.lock`.
+- The HTTP regression covers an oversized recorded artifact with no backing file. The shutdown regression holds the writer lock past the former exit deadline, releases it, and checks the terminal report and server exit.
+- [Workflow overview](../../docs/workflow-overview.md) describes the day-to-day client and runtime path.
+- The Rust workspace suite (75 tests) and desktop suite (14 tests) passed on the Mac. This follow-up has not been run on Smackstation.
+
 ## Unverified / limitations
 
 - Live **Views pane** (`GET /views` and `GET /views/{id}`) in remote Electron against a saved DuckDB/Parquet view was not exercised live (the isolated state directory used the verified CSV capability rather than publishing an FEC DuckDB revision and chart). The endpoints delegate directly to the already-tested `cpm::observe` (`view_catalog` / `result_page`) paths.

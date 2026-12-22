@@ -31,6 +31,7 @@ Use `grundyoke` as the MCP executable and `./run-grundyoke.py` to start the desk
 | [INVARIANTS.md](INVARIANTS.md) | Foundational, binding requirements. |
 | [AGENTS.md](AGENTS.md) | Protocol for development agents. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Proposed architecture: crates, dependency boundaries, state ownership (draft). |
+| [Workflow overview](docs/workflow-overview.md) | Run Wallace from the Mac, inspect receipts, and manage the Smackstation runtime. |
 | [docs/decisions/](docs/decisions/) | Architectural decision records. |
 | [work/](work/) | Active, backlog, and completed work items. |
 

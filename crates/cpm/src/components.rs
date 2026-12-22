@@ -624,6 +624,8 @@ pub fn releases(state: &Path) -> Result<Value> {
 pub enum ArtifactLookup {
     /// Verified artifact bytes matching the recorded digest and length.
     Found(Vec<u8>),
+    /// The recorded length exceeds the caller's limit.
+    TooLarge { bytes: u64 },
     /// Valid digest syntax, but CPM holds no recorded artifact with this digest.
     NotFound,
     /// Malformed digest syntax (expected `<algorithm>:<hex>`).
@@ -631,9 +633,9 @@ pub enum ArtifactLookup {
 }
 
 /// Looks up and verifies a recorded artifact by digest without taking the
-/// writer lock, distinguishing invalid syntax and missing records from I/O
-/// or integrity errors.
-pub fn lookup_artifact(state: &Path, digest: &str) -> Result<ArtifactLookup> {
+/// writer lock. Checks the recorded length against the limit before opening
+/// or buffering the artifact.
+pub fn lookup_artifact(state: &Path, digest: &str, max_bytes: u64) -> Result<ArtifactLookup> {
     let parsed = match vact::parse_label(digest) {
         Ok(parsed) => parsed,
         Err(error) => return Ok(ArtifactLookup::InvalidDigest(format!("{error:#}"))),
@@ -650,6 +652,9 @@ pub fn lookup_artifact(state: &Path, digest: &str) -> Result<ArtifactLookup> {
     else {
         return Ok(ArtifactLookup::NotFound);
     };
+    if bytes > max_bytes {
+        return Ok(ArtifactLookup::TooLarge { bytes });
+    }
     let content = vact::read_capped(&artifact_path(state, &parsed), bytes)?;
     vact::verify_bytes(&content, &parsed, bytes)?;
     Ok(ArtifactLookup::Found(content))
@@ -658,8 +663,11 @@ pub fn lookup_artifact(state: &Path, digest: &str) -> Result<ArtifactLookup> {
 /// Reads a recorded artifact and verifies it against its digest, without
 /// taking the writer lock.
 pub fn read_artifact(state: &Path, digest: &str) -> Result<Vec<u8>> {
-    match lookup_artifact(state, digest)? {
+    match lookup_artifact(state, digest, u64::MAX)? {
         ArtifactLookup::Found(bytes) => Ok(bytes),
+        ArtifactLookup::TooLarge { bytes } => {
+            bail!("artifact is too large to read ({bytes} bytes)")
+        }
         ArtifactLookup::NotFound => {
             let parsed = vact::parse_label(digest)?;
             bail!("Grundyoke holds no artifact {}", vact::label(&parsed));

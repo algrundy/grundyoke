@@ -24,10 +24,14 @@
 //!   HTTP/SSE handler; run lifetime belongs to the server. Explicit
 //!   `POST /runs/{id}/cancel` sends `SIGTERM` to the supervised child (with
 //!   `SIGKILL` escalation after the grace period) and keeps the writer slot
-//!   occupied until the child is reaped and `cpm::recover` has settled any
-//!   uncommitted state or partial `.tmp*` files.
+//!   occupied until the child is reaped and CPM records a terminal status. If
+//!   `cpm::recover` cannot commit (SQLite busy, `writer.lock` held), settlement
+//!   is retried with a capped backoff and the error is published as
+//!   `recovery_error`; admission stays busy until the run settles.
 //! - **Drain vs. crash recovery.** Planned shutdown (`SIGTERM`/`SIGINT`) stops
-//!   admitting new runs (`503`) and drains any active run before exiting. An
+//!   admitting new runs (`503`) and drains any active run before exiting. The
+//!   worker runs in its own process group, so a terminal's Ctrl+C reaches only
+//!   the server and starts a drain rather than cancelling the run. An
 //!   unexpected server crash closes the child's private stdin watchdog pipe so
 //!   the child exits without recording `cancelled`, leaving the next startup's
 //!   `cpm::recover` to mark it `interrupted`.
@@ -69,10 +73,13 @@ use crate::summarize_inspection;
 const MAX_OBJECTIVE_CHARS: usize = 12_000;
 const MAX_MODEL_CHARS: usize = 256;
 const MAX_REQUEST_BODY_BYTES: usize = 64 * 1024;
+const MAX_HTTP_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
 const STARTUP_RUN_ID_TIMEOUT: Duration = Duration::from_secs(30);
 const POLL_INTERVAL: Duration = Duration::from_millis(250);
 const EXTERNAL_POLL_INTERVAL: Duration = Duration::from_millis(500);
 const STDERR_TAIL_BYTES: usize = 16 * 1024;
+const SETTLE_RETRY_INITIAL: Duration = Duration::from_millis(250);
+const SETTLE_RETRY_MAX: Duration = Duration::from_secs(5);
 
 #[derive(Clone)]
 pub(crate) struct ServeConfig {
@@ -97,7 +104,7 @@ struct AppState {
     _server_lock: File,
     slot: Mutex<SlotState>,
     draining: AtomicBool,
-    idle_notify: Notify,
+    slot_changed: Notify,
     shutdown_rx: watch::Receiver<bool>,
 }
 
@@ -112,6 +119,18 @@ struct ActiveHandle {
     cancelling: bool,
     cancel_tx: Option<oneshot::Sender<()>>,
     events: watch::Sender<RunSnapshot>,
+    /// Set while the worker has exited but CPM has not yet recorded a
+    /// terminal status (settlement is retrying). The slot stays busy.
+    recovery_error: Option<String>,
+}
+
+impl ActiveHandle {
+    fn request_cancel(&mut self) {
+        self.cancelling = true;
+        if let Some(cancel_tx) = self.cancel_tx.take() {
+            let _ = cancel_tx.send(());
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -124,9 +143,16 @@ struct RunSnapshot {
     attempt_count: usize,
     fingerprint: String,
     report: Value,
+    recovery_error: Option<String>,
 }
 
 impl RunSnapshot {
+    fn with_recovery_error(mut self, error: Option<String>) -> Self {
+        self.fingerprint = format!("{}|{error:?}", self.fingerprint);
+        self.recovery_error = error;
+        self
+    }
+
     fn from_report(run_id: i64, cancelling: bool, full_report: Value, settled: bool) -> Self {
         let status = full_report["run"]["status"]
             .as_str()
@@ -163,6 +189,7 @@ impl RunSnapshot {
             attempt_count,
             fingerprint,
             report,
+            recovery_error: None,
         }
     }
 
@@ -174,6 +201,7 @@ impl RunSnapshot {
             "active_attempt": self.active_attempt,
             "attempt_count": self.attempt_count,
             "report": self.report,
+            "recovery_error": self.recovery_error,
         })
     }
 }
@@ -247,7 +275,7 @@ pub(crate) async fn run(config: ServeConfig) -> Result<()> {
         _server_lock: server_lock,
         slot: Mutex::new(SlotState::Idle),
         draining: AtomicBool::new(false),
-        idle_notify: Notify::new(),
+        slot_changed: Notify::new(),
         shutdown_rx,
     });
 
@@ -317,11 +345,11 @@ async fn require_bearer(
 
 async fn health(State(state): State<Arc<AppState>>) -> Response {
     let draining = state.draining.load(Ordering::SeqCst);
-    let (busy, active_run_id, active_state) = {
+    let (busy, active_run_id, active_state, recovery_error) = {
         let slot = state.slot.lock().expect("slot lock poisoned");
         match &*slot {
-            SlotState::Idle => (false, None, None),
-            SlotState::Starting => (true, None, Some("starting")),
+            SlotState::Idle => (false, None, None, None),
+            SlotState::Starting => (true, None, Some("starting"), None),
             SlotState::Active(handle) => (
                 true,
                 Some(handle.run_id),
@@ -330,6 +358,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
                 } else {
                     "running"
                 }),
+                handle.recovery_error.clone(),
             ),
         }
     };
@@ -341,6 +370,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
         "busy": busy,
         "active_run_id": active_run_id,
         "active_state": active_state,
+        "recovery_error": recovery_error,
     }))
     .into_response()
 }
@@ -373,7 +403,7 @@ impl Drop for SlotResetGuard {
             if let Ok(mut slot) = self.state.slot.lock() {
                 *slot = SlotState::Idle;
             }
-            self.state.idle_notify.notify_waiters();
+            self.state.slot_changed.notify_waiters();
         }
     }
 }
@@ -400,16 +430,15 @@ async fn create_run(
         None => state.config.model.clone(),
     };
 
-    if state.draining.load(Ordering::SeqCst) {
-        return api_error(
-            StatusCode::SERVICE_UNAVAILABLE,
-            "draining",
-            "server is shutting down and not accepting new runs",
-        );
-    }
-
     {
         let mut slot = state.slot.lock().expect("slot lock poisoned");
+        if state.draining.load(Ordering::SeqCst) {
+            return api_error(
+                StatusCode::SERVICE_UNAVAILABLE,
+                "draining",
+                "server is shutting down and not accepting new runs",
+            );
+        }
         match &*slot {
             SlotState::Idle => *slot = SlotState::Starting,
             SlotState::Starting => {
@@ -437,6 +466,7 @@ async fn create_run(
                         "error": format!("run {} is already {active_state} on this runtime", handle.run_id),
                         "active_run_id": handle.run_id,
                         "active_state": active_state,
+                        "recovery_error": handle.recovery_error,
                     })),
                 )
                     .into_response();
@@ -472,6 +502,14 @@ async fn create_run(
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    // Put the worker in its own process group. Run in a terminal, the server
+    // belongs to the foreground job, and Ctrl+C (SIGINT), Ctrl+\ (SIGQUIT)
+    // and Ctrl+Z (SIGTSTP) reach every process in that job. Only the server
+    // should see them: it drains instead of cancelling. The worker stops only
+    // when the server signals its PID (explicit cancel, drain timeout, second
+    // signal) or when the server dies and the stdin pipe closes.
+    #[cfg(unix)]
+    command.process_group(0);
 
     let mut child = match command.spawn() {
         Ok(child) => child,
@@ -595,9 +633,11 @@ async fn create_run(
             cancelling: false,
             cancel_tx: Some(cancel_tx),
             events: events_tx.clone(),
+            recovery_error: None,
         });
     }
     guard.disarm();
+    state.slot_changed.notify_waiters();
 
     tokio::spawn(supervise_run(
         Arc::clone(&state),
@@ -766,23 +806,16 @@ async fn supervise_run(
     // The child process is now reaped and its writer lock is released by the OS.
     drop(child_stdin);
 
-    // Inspect committed state. If the run was cancelled, killed, or crashed
-    // before recording a terminal status, run `cpm::recover` while the server's
-    // active slot is STILL occupied so partial `.tmp*` files are cleaned and an
-    // unrecorded stop is immediately marked `interrupted`.
-    let dir = state.config.state.clone();
-    let post_exit = tokio::task::spawn_blocking(move || -> Result<Option<Value>> {
-        let report = cpm::try_inspect(&dir, run_id)?;
-        let still_running = report
-            .as_ref()
-            .and_then(|value| value["run"]["status"].as_str())
-            .is_some_and(|status| status == "running");
-        if still_running || cancel_sent || forced_kill {
-            cpm::recover(&dir)?;
-            return cpm::try_inspect(&dir, run_id);
-        }
-        Ok(report)
-    })
+    // Settle while the slot is STILL occupied: admission stays busy until CPM
+    // holds a terminal status for this run, so the next worker never starts
+    // beside an unsettled record.
+    let final_report = settle_run(
+        &state,
+        run_id,
+        cancel_sent || forced_kill,
+        cancel_sent,
+        &events_tx,
+    )
     .await;
 
     // Release the writer slot BEFORE broadcasting the terminal SSE event so
@@ -791,13 +824,88 @@ async fn supervise_run(
     {
         let mut slot = state.slot.lock().expect("slot lock poisoned");
         *slot = SlotState::Idle;
-    }
-    state.idle_notify.notify_waiters();
-
-    if let Ok(Ok(Some(final_report))) = post_exit {
         let terminal = RunSnapshot::from_report(run_id, false, final_report, true);
         let _ = events_tx.send(terminal);
     }
+    state.slot_changed.notify_waiters();
+}
+
+/// Retries settlement until CPM records a terminal status for `run_id`.
+///
+/// A worker that exits normally has already recorded `completed` or `failed`.
+/// After a cancel, a forced kill, or a crash, `cpm::recover` must also run:
+/// it removes partial `.tmp*` files and marks a still-`running` run and its
+/// unfinished attempts `interrupted` (keeping `cancelled` when the worker
+/// recorded it). Recovery fails while another SQLite connection holds the
+/// write lock or another process holds `writer.lock`. Each failure is logged,
+/// published as `recovery_error` (health, busy responses, SSE), and retried
+/// after a delay that doubles from 250 ms up to 5 s.
+async fn settle_run(
+    state: &AppState,
+    run_id: i64,
+    force_recover: bool,
+    cancelling: bool,
+    events_tx: &watch::Sender<RunSnapshot>,
+) -> Value {
+    let mut delay = SETTLE_RETRY_INITIAL;
+    loop {
+        let dir = state.config.state.clone();
+        let outcome = tokio::task::spawn_blocking(move || settle_once(&dir, run_id, force_recover))
+            .await
+            .unwrap_or_else(|error| Err(anyhow::anyhow!("settlement task failed: {error}")));
+        let error = match outcome {
+            Ok(report) => return report,
+            Err(error) => format!("{error:#}"),
+        };
+        eprintln!(
+            "Grundyoke server could not settle run {run_id}: {error}; retrying in {} ms",
+            delay.as_millis()
+        );
+        {
+            let mut slot = state.slot.lock().expect("slot lock poisoned");
+            if let SlotState::Active(handle) = &mut *slot
+                && handle.run_id == run_id
+            {
+                handle.recovery_error = Some(error.clone());
+            }
+        }
+        let dir = state.config.state.clone();
+        if let Ok(Ok(Some(report))) =
+            tokio::task::spawn_blocking(move || cpm::try_inspect(&dir, run_id)).await
+        {
+            let snapshot = RunSnapshot::from_report(run_id, cancelling, report, false)
+                .with_recovery_error(Some(error));
+            events_tx.send_if_modified(|current| {
+                if current.fingerprint != snapshot.fingerprint {
+                    *current = snapshot;
+                    true
+                } else {
+                    false
+                }
+            });
+        }
+        tokio::time::sleep(delay).await;
+        delay = (delay * 2).min(SETTLE_RETRY_MAX);
+    }
+}
+
+/// One settlement attempt. A returned report holds a terminal status.
+fn settle_once(dir: &Path, run_id: i64, force_recover: bool) -> Result<Value> {
+    let report = cpm::try_inspect(dir, run_id)?
+        .with_context(|| format!("run {run_id} is missing during settlement"))?;
+    let status = report["run"]["status"].as_str().unwrap_or("unknown");
+    if !force_recover && is_terminal(status) {
+        return Ok(report);
+    }
+    cpm::recover(dir).context("recover CPM state after the worker exited")?;
+    let report = cpm::try_inspect(dir, run_id)?
+        .with_context(|| format!("run {run_id} disappeared during recovery"))?;
+    let status = report["run"]["status"].as_str().unwrap_or("unknown");
+    ensure!(
+        is_terminal(status),
+        "run {run_id} is still {status} after recovery"
+    );
+    Ok(report)
 }
 
 #[cfg(unix)]
@@ -941,7 +1049,7 @@ async fn run_events(
         let slot = state.slot.lock().expect("slot lock poisoned");
         match &*slot {
             SlotState::Active(handle) if handle.run_id == run_id => Some((
-                handle.cancelling,
+                (handle.cancelling, handle.recovery_error.clone()),
                 handle.events.subscribe(),
             )),
             _ => None,
@@ -974,12 +1082,14 @@ async fn run_events(
         }
     };
 
-    let initial_cancelling = active_rx.as_ref().is_some_and(|(cancelling, _)| *cancelling);
+    let initial_cancelling = active_rx.as_ref().is_some_and(|((cancelling, _), _)| *cancelling);
+    let initial_recovery_error = active_rx.as_ref().and_then(|((_, error), _)| error.clone());
     let initial_settled = active_rx.is_none()
         && initial_report["run"]["status"]
             .as_str()
             .is_some_and(is_terminal);
-    let initial = RunSnapshot::from_report(run_id, initial_cancelling, initial_report, initial_settled);
+    let initial = RunSnapshot::from_report(run_id, initial_cancelling, initial_report, initial_settled)
+        .with_recovery_error(initial_recovery_error);
     let shutdown_rx = state.shutdown_rx.clone();
 
     let event_stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> =
@@ -1061,6 +1171,8 @@ fn active_sse_stream(
                 if current.fingerprint != s.last.fingerprint {
                     let event_name = if current.cancelling && !s.last.cancelling {
                         "cancelling"
+                    } else if current.recovery_error.is_some() && current.recovery_error != s.last.recovery_error {
+                        "recovery_error"
                     } else {
                         "progress"
                     };
@@ -1076,7 +1188,13 @@ fn active_sse_stream(
                             s.done = true;
                             let dir = s.state.config.state.clone();
                             let run_id = s.run_id;
-                            if let Ok(Ok(Some(report))) = tokio::task::spawn_blocking(move || cpm::try_inspect(&dir, run_id)).await {
+                            // Only a committed terminal status ends the stream with
+                            // `terminal`; otherwise (server shutting down before
+                            // settlement) close it so the client reconnects and
+                            // reads the record again.
+                            if let Ok(Ok(Some(report))) = tokio::task::spawn_blocking(move || cpm::try_inspect(&dir, run_id)).await
+                                && report["run"]["status"].as_str().is_some_and(is_terminal)
+                            {
                                 let final_snapshot = RunSnapshot::from_report(run_id, false, report, true);
                                 let event = sse_event("terminal", &final_snapshot.to_payload());
                                 return Some((Ok(event), s));
@@ -1085,7 +1203,8 @@ fn active_sse_stream(
                         }
                     }
                     _ = s.shutdown_rx.changed() => {
-                        if *s.shutdown_rx.borrow() {
+                        // The supervisor publishes the terminal report before shutdown.
+                        if *s.shutdown_rx.borrow() && !s.rx.borrow().terminal {
                             return None;
                         }
                     }
@@ -1243,22 +1362,7 @@ fn trigger_active_cancel(state: &AppState, run_id: i64) -> bool {
     if let SlotState::Active(handle) = &mut *slot
         && handle.run_id == run_id
     {
-        handle.cancelling = true;
-        if let Some(cancel_tx) = handle.cancel_tx.take() {
-            let _ = cancel_tx.send(());
-        }
-        return true;
-    }
-    false
-}
-
-fn trigger_any_active_cancel(state: &AppState) -> bool {
-    let mut slot = state.slot.lock().expect("slot lock poisoned");
-    if let SlotState::Active(handle) = &mut *slot {
-        handle.cancelling = true;
-        if let Some(cancel_tx) = handle.cancel_tx.take() {
-            let _ = cancel_tx.send(());
-        }
+        handle.request_cancel();
         return true;
     }
     false
@@ -1270,7 +1374,11 @@ async fn get_artifact(
 ) -> Response {
     let dir = state.config.state.clone();
     let requested = digest.clone();
-    match tokio::task::spawn_blocking(move || cpm::lookup_artifact(&dir, &requested)).await {
+    match tokio::task::spawn_blocking(move || {
+        cpm::lookup_artifact(&dir, &requested, MAX_HTTP_ARTIFACT_BYTES)
+    })
+    .await
+    {
         Ok(Ok(ArtifactLookup::Found(bytes))) => {
             let mut response = Response::new(Body::from(bytes));
             let headers = response.headers_mut();
@@ -1295,6 +1403,16 @@ async fn get_artifact(
             }
             response
         }
+        Ok(Ok(ArtifactLookup::TooLarge { bytes })) => (
+            StatusCode::PAYLOAD_TOO_LARGE,
+            Json(json!({
+                "code": "artifact_too_large",
+                "error": format!("artifact has {bytes} bytes and exceeds the HTTP limit of {MAX_HTTP_ARTIFACT_BYTES} bytes"),
+                "bytes": bytes,
+                "max_bytes": MAX_HTTP_ARTIFACT_BYTES,
+            })),
+        )
+            .into_response(),
         Ok(Ok(ArtifactLookup::InvalidDigest(message))) => {
             api_error(StatusCode::BAD_REQUEST, "invalid_digest", &message)
         }
@@ -1408,9 +1526,9 @@ async fn get_view(
     }
 }
 
-/// Coordinates planned shutdown: stops admitting new runs, drains any active
-/// run up to `shutdown_drain` (or cancels immediately on a second signal),
-/// then releases Axum's graceful shutdown trigger.
+/// Stops admitting new runs and lets the worker finish until `shutdown_drain`
+/// or a second signal requests cancellation. Keeps HTTP available until CPM
+/// settles the run, then releases Axum's graceful shutdown trigger.
 async fn coordinate_shutdown(state: Arc<AppState>, shutdown_tx: watch::Sender<bool>) {
     let mut signals = match crate::StopSignals::listen() {
         Ok(signals) => signals,
@@ -1426,45 +1544,33 @@ async fn coordinate_shutdown(state: Arc<AppState>, shutdown_tx: watch::Sender<bo
 
     let drain_deadline = tokio::time::sleep(state.config.shutdown_drain);
     tokio::pin!(drain_deadline);
+    let mut cancel_due = false;
 
     loop {
-        let notified = state.idle_notify.notified();
-        if matches!(*state.slot.lock().expect("slot lock poisoned"), SlotState::Idle) {
-            break;
-        }
-        tokio::select! {
-            _ = notified => {}
-            _ = &mut drain_deadline => {
-                eprintln!("Grundyoke server drain timeout reached; cancelling active run");
-                trigger_any_active_cancel(&state);
-                let _ = wait_until_idle(&state, state.config.cancel_grace + Duration::from_secs(5)).await;
-                break;
+        let changed = state.slot_changed.notified();
+        {
+            let mut slot = state.slot.lock().expect("slot lock poisoned");
+            match &mut *slot {
+                SlotState::Idle => break,
+                SlotState::Active(handle) if cancel_due => handle.request_cancel(),
+                _ => {}
             }
-            second = signals.recv() => {
-                eprintln!("Grundyoke server received second signal ({second}); cancelling active run");
-                trigger_any_active_cancel(&state);
-                let _ = wait_until_idle(&state, state.config.cancel_grace + Duration::from_secs(5)).await;
-                break;
+        }
+
+        tokio::select! {
+            _ = changed => {}
+            _ = &mut drain_deadline, if !cancel_due => {
+                eprintln!("Grundyoke server drain timeout reached; requesting cancellation and waiting for settlement");
+                cancel_due = true;
+            }
+            second = signals.recv(), if !cancel_due => {
+                eprintln!("Grundyoke server received second signal ({second}); requesting cancellation and waiting for settlement");
+                cancel_due = true;
             }
         }
     }
 
     let _ = shutdown_tx.send(true);
-}
-
-async fn wait_until_idle(state: &AppState, timeout: Duration) -> bool {
-    let deadline = tokio::time::sleep(timeout);
-    tokio::pin!(deadline);
-    loop {
-        let notified = state.idle_notify.notified();
-        if matches!(*state.slot.lock().expect("slot lock poisoned"), SlotState::Idle) {
-            return true;
-        }
-        tokio::select! {
-            _ = notified => {}
-            _ = &mut deadline => return false,
-        }
-    }
 }
 
 fn load_or_create_token(path: &Path) -> Result<String> {
@@ -1643,7 +1749,7 @@ sleep 60
             _server_lock: server_lock,
             slot: Mutex::new(SlotState::Idle),
             draining: AtomicBool::new(false),
-            idle_notify: Notify::new(),
+            slot_changed: Notify::new(),
             shutdown_rx,
         });
 
@@ -1689,10 +1795,17 @@ sleep 60
         assert_eq!(busy_body["active_state"], "cancelling");
 
         // Wait for grace period escalation + SIGKILL + cpm::recover settlement.
-        assert!(
-            wait_until_idle(&app_state, Duration::from_secs(5)).await,
-            "slot did not settle after SIGKILL escalation"
-        );
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let changed = app_state.slot_changed.notified();
+                if matches!(*app_state.slot.lock().unwrap(), SlotState::Idle) {
+                    break;
+                }
+                changed.await;
+            }
+        })
+        .await
+        .expect("slot did not settle after SIGKILL escalation");
 
         // Run and unfinished attempt were recovered as `interrupted`, and `.tmp` file removed.
         let report: Value = client
