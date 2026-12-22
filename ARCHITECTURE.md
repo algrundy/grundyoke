@@ -18,7 +18,7 @@ The architecture separates five concerns:
 | Execution | How is authorized work actually run? | `cruntime` |
 | Decision-making | Which actions should be taken to pursue an objective? | `wallace` or a human |
 
-`cmcp` and the desktop in `ui/desktop/` are interfaces. `grundyoke` assembles the backend. The Electron desktop runs each question through the normal `grundyoke wallace` command, follows the active attempt with read-only `grundyoke inspect`, and shows the persisted receipt. Cancellation is recorded by Grundyoke in CPM. See [Live Grundyoke desktop](docs/desktop.md) and [decision 0007](docs/decisions/0007-electron-desktop.md).
+`cmcp` and the desktop in `ui/desktop/` are interfaces. `grundyoke` assembles the backend. In local mode, the Electron desktop runs each question through `grundyoke wallace`, follows the active attempt with read-only `grundyoke inspect`, and shows the persisted receipt. In remote mode, `grundyoke serve` exposes a loopback HTTP/SSE API (reached over SSH port forwarding) that supervises `grundyoke wallace` on the runtime host, reuses CPM's read-only observer for SSE progress and artifact reads, and owns run lifetime independently of client windows. Cancellation is recorded by Grundyoke in CPM. See [Live Grundyoke desktop](docs/desktop.md), [Remote Wallace execution](docs/remote.md), [decision 0007](docs/decisions/0007-electron-desktop.md), and [decision 0014](docs/decisions/0014-remote-wallace-execution.md).
 
 ## 2. Repository layout
 
@@ -167,7 +167,7 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | Item | State |
 |---|---|
 | Cargo workspace with seven crates, edition 2024, resolver 3 | **Implemented** |
-| `grundyoke` binary | **Implemented** for local Wallace, direct tool calls, MCP stdio, and run inspection. |
+| `grundyoke` binary | **Implemented** for local Wallace, loopback remote server (`grundyoke serve`), direct tool calls, MCP stdio, and run inspection. |
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
 | FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
 | Table definitions, dataset revisions, and links | **Implemented** for FEC Committee Master and INDIV in SQLite: documentation retention, validated proposals, policy-gated append-only snapshots, and pinned links. See [0005](docs/decisions/0005-table-definitions-and-dataset-revisions.md) and the [runbook](docs/components/fec-tables.md). |
@@ -176,4 +176,5 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | Dataset queries and run inspection | **Implemented** for DuckDB revisions and Parquet saved results: `dataset_query` through the `QueryExecutor` registry in a sandbox with a parser-based guard; saved results, saved queries, and `result_page`; `run_list`/`run_inspect`; capability contracts in `tools/list` with the installed dialects; and a read-only observer path. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md), [0009](docs/decisions/0009-saved-results-and-query-executors.md), and the [runbook](docs/components/queries.md). The desktop results view is not built. |
 | Native Sact services | **Implemented** for independently running services: operator registration, MCP calls, scoped artifact exchange, and durable receipts. Managed startup and parking remain planned. See the [service runbook](docs/components/native-services.md). |
 | `preference` crate and `preference-inspect` | **Implemented** as a library and an inspection binary over Parquet traces. It is not yet reachable by Wallace, MCP or the desktop. See [0010](docs/decisions/0010-preference-crate.md) and the [runbook](docs/components/preference.md). |
+| Remote Wallace execution (`grundyoke serve` + remote Electron mode) | **Implemented** on loopback HTTP/SSE over SSH port forwarding with private `0600` bearer auth, process-supervised cancellation settlement, graceful drain, crash recovery, and remote Electron reconnection. See [0014](docs/decisions/0014-remote-wallace-execution.md) and [Remote Wallace execution](docs/remote.md). |
 | Broader runtime, recipes, persistent agent memory, and desktop integration | **Proposed** |

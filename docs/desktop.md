@@ -1,6 +1,6 @@
 # Live Grundyoke desktop
 
-The desktop is an Electron window for asking Wallace questions over a local Grundyoke state. Decision [0007](decisions/0007-electron-desktop.md) records the design.
+The desktop is an Electron window for asking Wallace questions over a local Grundyoke state or a remote `grundyoke serve` instance over SSH port forwarding. Decisions [0007](decisions/0007-electron-desktop.md) and [0014](decisions/0014-remote-wallace-execution.md) record the design. For the Mac-to-workstation setup, see [Remote Wallace execution](remote.md).
 
 ## Running it
 
@@ -22,6 +22,7 @@ Electron keeps its profile and caches in `desktop-profile/` inside the selected 
 Overrides:
 
 - `--state PATH` and `--model NAME` change the state directory and model.
+- `--remote URL` and `--token-file PATH` connect to a remote `grundyoke serve` loopback listener (over SSH port forwarding) without building Rust locally. See [Remote Wallace execution](remote.md).
 - `OPENAI_BASE_URL` and `OPENAI_API_KEY` select another compatible endpoint.
 - `--allow-full-import` lets the window authorize explicit full-import requests.
 - Options after `--` go to Electron. For example, `-- --user-data-dir=/path/to/profile` selects a different desktop profile.
@@ -46,7 +47,8 @@ Each question is its own Grundyoke run and model context. Include an earlier dat
 | --- | --- | --- |
 | Launcher | `run-grundyoke.py` | Builds Grundyoke and the renderer, then starts Electron with `GRUNDYOKE_DESKTOP_BINARY`, `GRUNDYOKE_DESKTOP_STATE`, `GRUNDYOKE_DESKTOP_MODEL`, and `GRUNDYOKE_DESKTOP_FULL_IMPORT`. |
 | Main process | `ui/desktop/electron/main.cjs` | Creates the sandboxed window and serves the bundle at `grundyoke://app/`. Denies navigation, pop-ups, and permissions. Handles the IPC calls. |
-| Runs | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace`, reads `Grundyoke run N` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
+| Runs (local) | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace`, reads `Grundyoke run N` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
+| Runs (remote) | `ui/desktop/electron/remote.cjs` | Connects to `grundyoke serve` over loopback HTTP/SSE with a `0600` bearer token kept in the main process. Closing the window detaches subscriptions without cancelling; only explicit **Cancel** sends `POST /runs/{id}/cancel`. |
 | Preload | `ui/desktop/electron/preload.cjs` | Bridges run status, question submission, cancellation, run receipts, saved views, and external links. |
 | Renderer | `ui/desktop/src/` | `WallacePane.svelte` holds the conversation, working indicator, composer, and Activity panel. `WallaceMarkdown.svelte` and `markdown.js` render replies. They are adapted from Vux's `WallacePaneView`, `WallaceMarkdown`, and `wallace-markdown.ts`. `app.css` holds Vux's palette. |
 
