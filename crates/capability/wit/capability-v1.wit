@@ -1,0 +1,128 @@
+package grundy:capability@1.0.0;
+
+interface host {
+    record input-handle {
+        value: u32,
+    }
+
+    record output-handle {
+        value: u32,
+    }
+
+    enum error-code {
+        permission-denied,
+        invalid-handle,
+        invalid-argument,
+        limit-exceeded,
+        io,
+    }
+
+    record host-error {
+        code: error-code,
+        message: string,
+    }
+
+    enum log-level {
+        debug,
+        info,
+        warn,
+        error,
+    }
+
+    record log-field {
+        key: string,
+        value: string,
+    }
+
+    read: func(
+        input: input-handle,
+        offset: u64,
+        maximum-bytes: u32
+    ) -> result<list<u8>, host-error>;
+
+    create-output: func(contract: string) -> result<output-handle, host-error>;
+
+    write: func(
+        output: output-handle,
+        bytes: list<u8>
+    ) -> result<_, host-error>;
+
+    finish: func(
+        output: output-handle,
+        emitted-records: u64
+    ) -> result<_, host-error>;
+
+    emit-progress: func(
+        completed: u64,
+        total: option<u64>,
+        unit: string
+    ) -> result<_, host-error>;
+
+    log: func(
+        level: log-level,
+        message: string,
+        fields: list<log-field>
+    ) -> result<_, host-error>;
+
+    monotonic-milliseconds: func() -> result<u64, host-error>;
+}
+
+interface guest {
+    use host.{input-handle};
+
+    record component-context {
+        deployment-id: string,
+        runner-id: string,
+        binding-id: string,
+        replica: u32,
+    }
+
+    record config-entry {
+        key: string,
+        value: string,
+    }
+
+    record input {
+        handle: input-handle,
+        contract: string,
+        size-bytes: u64,
+    }
+
+    record invocation {
+        job-id: string,
+        execution-id: string,
+        trace-id: string,
+        inputs: list<input>,
+    }
+
+    record outcome {
+        emitted-records: u64,
+    }
+
+    record failure {
+        code: string,
+        message: string,
+        retryable: bool,
+    }
+
+    resource component {
+        process: func(
+            job: invocation
+        ) -> result<outcome, failure>;
+
+        health: func() -> bool;
+
+        shutdown: func()
+            -> result<_, failure>;
+    }
+
+    start: func(
+        context: component-context,
+        configuration: list<config-entry>
+    ) -> result<own<component>, failure>;
+}
+
+world component {
+    import host;
+    export guest;
+}

@@ -11,6 +11,7 @@ const { pathToFileURL } = require('node:url');
 const { fileForRequest } = require('./assets.cjs');
 const { graphicsMode } = require('./graphics.cjs');
 const { GrundyokeRuns, configFromEnvironment } = require('./grundyoke.cjs');
+const { RemoteGrundyokeRuns } = require('./remote.cjs');
 
 const bundleRoot = path.join(__dirname, '..', 'dist');
 const appUrl = 'grundyoke://app/';
@@ -28,9 +29,13 @@ protocol.registerSchemesAsPrivileged([
   { scheme: 'grundyoke', privileges: { standard: true, secure: true, supportFetchAPI: true } }
 ]);
 
-const runs = new GrundyokeRuns(configFromEnvironment(process.env), (event) => {
+const config = configFromEnvironment(process.env);
+const publishProgress = (event) => {
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('grundyoke:progress', event);
-});
+};
+const runs = config.mode === 'remote'
+  ? new RemoteGrundyokeRuns(config, publishProgress)
+  : new GrundyokeRuns(config, publishProgress);
 
 /** Whether a URL is part of the bundled app. Node gives every non-special
  * scheme, grundyoke: and file: included, the origin "null", so compare the
@@ -77,6 +82,7 @@ async function createWindow() {
   });
   win.on('closed', () => {
     if (mainWindow === win) mainWindow = null;
+    if (runs.mode === 'remote') void runs.shutdown();
   });
   await win.loadURL(appUrl);
   // A hidden Wayland window may never paint to trigger ready-to-show.
@@ -103,6 +109,10 @@ app.whenReady().then(() => {
   ipcMain.handle('grundyoke:cancel', (event) => {
     fromWindow(event);
     return runs.cancel();
+  });
+  ipcMain.handle('grundyoke:list-runs', (event, before) => {
+    fromWindow(event);
+    return runs.listRuns(before);
   });
   ipcMain.handle('grundyoke:open-run', (event, runId) => {
     fromWindow(event);
@@ -138,10 +148,17 @@ app.whenReady().then(() => {
   app.exit(1);
 });
 
-// Closing the window cancels an active run first, so CPM records it as
-// cancelled instead of leaving it running until the next Grundyoke process.
+// In local mode, closing the window cancels an active child process first so
+// CPM records it as cancelled. In remote mode, run lifetime belongs to the
+// server: closing the window releases subscriptions without cancelling.
 app.on('before-quit', (event) => {
-  if (quitting || !runs.active) return;
+  if (quitting) return;
+  if (runs.mode === 'remote') {
+    quitting = true;
+    void runs.shutdown();
+    return;
+  }
+  if (!runs.active) return;
   event.preventDefault();
   quitting = true;
   runs.shutdown().finally(() => app.quit());

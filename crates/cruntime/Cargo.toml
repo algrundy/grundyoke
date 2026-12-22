@@ -6,6 +6,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+capability = { path = "../capability", features = ["host"] }
 anyhow.workspace = true
 base64.workspace = true
 blake3.workspace = true
@@ -24,7 +25,5 @@ sact = { path = "../sact" }
 regex = "1"
 tempfile = "3"
 tokio.workspace = true
-vact-host-bindings.workspace = true
-valle-core.workspace = true
 wasmtime = { version = "47", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }

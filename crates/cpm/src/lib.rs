@@ -52,9 +52,9 @@ mod runs;
 mod services;
 mod views;
 
-pub use components::{read_artifact, releases};
+pub use components::{ArtifactLookup, lookup_artifact, read_artifact, releases};
 pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
-pub use local::{Actor, Coordinator, Run, cancel, inspect};
+pub use local::{Actor, Coordinator, Run, cancel, inspect, recover, try_inspect};
 pub use results::{dataset_catalog, result_page};
 pub use runs::{run_inspect, run_list};
 

@@ -7,12 +7,21 @@ publish.workspace = true
 
 [dependencies]
 anyhow.workspace = true
+axum.workspace = true
 clap.workspace = true
 cmcp = { path = "../cmcp" }
 cpm = { path = "../cpm" }
+futures-util.workspace = true
+rand.workspace = true
 rmcp.workspace = true
 sact = { path = "../sact" }
 serde.workspace = true
 serde_json.workspace = true
+subtle.workspace = true
 tokio.workspace = true
 wallace = { path = "../wallace" }
+
+[dev-dependencies]
+reqwest.workspace = true
+rusqlite.workspace = true
+tempfile = "3"

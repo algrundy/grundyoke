@@ -1,6 +1,8 @@
 //! External Sact invocation, adapted from Valle's Vworker native HTTP client.
 //! CPM supplies the approved binding and pinned input. The service exchanges
 //! typed object references over HTTP, and Grundyoke verifies every output it retains.
+//!
+//! The wire types are `capability::service` (protocol version 1).
 
 use std::{path::PathBuf, time::Duration};
 
@@ -14,20 +16,18 @@ use object_store::{
 };
 use reqwest::{Client, Response, Url};
 use serde::{Deserialize, Serialize};
-use valle_core::{
-    components::{ComponentId, ComponentVersion},
-    context::ExecutionContext,
-    jobs::TypedObjectRef,
-    objects::ObjectRef,
-    services::{
-        NATIVE_SERVICE_INVOCATION_PATH, NATIVE_SERVICE_PROTOCOL_VERSION, NativeServiceFailure,
-        NativeServiceInvocation, NativeServiceResult, VALLE_DEPLOYMENT_HEADER,
-        VALLE_PRINCIPAL_HEADER, VALLE_SPACE_HEADER,
-    },
-    transport::PublishedOutput,
-};
 
-use crate::vact::{ContractId, InputArtifact, label, read_capped, verify_bytes};
+use capability::service::{
+    DEPLOYMENT_HEADER, DataScope, ExecutionContext, NATIVE_SERVICE_INVOCATION_PATH,
+    NATIVE_SERVICE_PROTOCOL_VERSION, NativeServiceFailure, NativeServiceInvocation,
+    NativeServiceResult, PRINCIPAL_HEADER, SPACE_HEADER, TypedObjectRef,
+};
+pub use capability::service::PublishedOutput;
+
+use crate::vact::{
+    ComponentId, ComponentVersion, ContractId, InputArtifact, ObjectRef, label, read_capped,
+    verify_bytes,
+};
 
 const MAX_REPLY_BYTES: usize = 1024 * 1024;
 const MAX_ARTIFACT_BYTES: u64 = 64 * 1024 * 1024;
@@ -167,9 +167,9 @@ async fn exchange(
         Ok(client
             .request(method, base.join(path)?)
             .bearer_auth(token)
-            .header(VALLE_DEPLOYMENT_HEADER, &binding.deployment_id)
-            .header(VALLE_PRINCIPAL_HEADER, "valle:vworker")
-            .header(VALLE_SPACE_HEADER, "valle:public"))
+            .header(DEPLOYMENT_HEADER, &binding.deployment_id)
+            .header(PRINCIPAL_HEADER, "valle:vworker")
+            .header(SPACE_HEADER, "valle:public"))
     };
 
     #[derive(Deserialize)]
@@ -238,13 +238,17 @@ async fn exchange(
         schema_version: NATIVE_SERVICE_PROTOCOL_VERSION,
         job_id: job_key.to_owned(),
         idempotency_key: job_key.to_owned(),
-        execution: ExecutionContext::public(job_key, trace_id),
+        execution: ExecutionContext {
+            execution_id: job_key.to_owned(),
+            trace_id,
+            scope: DataScope::Public,
+            deadline_unix_ms: None,
+        },
         binding_id: binding.binding_id.clone(),
         inputs: vec![TypedObjectRef {
             contract: input.contract,
             object: source,
         }],
-        transform: None,
     };
     invocation.validate()?;
     let response = request(reqwest::Method::POST, NATIVE_SERVICE_INVOCATION_PATH)?

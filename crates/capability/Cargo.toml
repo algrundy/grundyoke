@@ -1,0 +1,18 @@
+[package]
+name = "capability"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Grundyoke's capability contract: the component WIT, the signed release format, and the Sact native service protocol"
+
+[features]
+# Wasmtime host bindings generated from the WIT. Grundyoke's runtime enables
+# this; capability repositories enable it only to test components natively.
+host = ["dep:wasmtime"]
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+wasmtime = { version = "47", optional = true }

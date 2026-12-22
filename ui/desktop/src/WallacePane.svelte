@@ -24,12 +24,16 @@
   let runEntry = $state('');
   let opening = $state(false);
   let openError = $state('');
+  let serverRuns = $state([]);
+  let loadingRuns = $state(false);
+  let runsError = $state('');
   let selected = $state(null);
   let viewsOpen = $state(false);
   let requestedView = $state(null);
   let reducedMotion = $state(false);
   let transcript;
 
+  const isRemote = $derived(status?.mode === 'remote');
   const windowRuns = $derived(messages.filter((message) => message.role === 'assistant' && message.runId));
 
   // Read on every run start as well as on change: browsers dispatch the
@@ -56,15 +60,32 @@
     if (messages.length || working) transcript?.scrollTo({ top: transcript.scrollHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
   });
 
+  async function loadRuns() {
+    if (!bridge?.listRuns || !status?.ready) return;
+    loadingRuns = true;
+    runsError = '';
+    try {
+      const page = await bridge.listRuns();
+      serverRuns = Array.isArray(page?.runs) ? page.runs : [];
+    } catch (cause) {
+      runsError = message(cause);
+    } finally {
+      loadingRuns = false;
+    }
+  }
+
   async function refresh() {
     error = '';
     try {
       if (!bridge) return;
       status = await bridge.status();
-      // A reloaded window picks up a question that is still running.
+      // A reloaded or reopened window picks up a run that is still active.
       if (status.active && !working) {
         working = { ...status.active };
         messages = [...messages, { id: crypto.randomUUID(), role: 'user', text: status.active.question, at: status.active.startedAt }];
+      }
+      if (status.ready) {
+        await loadRuns();
       }
     } catch (cause) { error = message(cause); }
     finally { loading = false; }
@@ -78,14 +99,6 @@
     if (event.type === 'started') {
       reducedMotion = motion?.matches ?? false;
       working = { question: event.question, startedAt: event.startedAt, runId: null, activity: null, cancelling: false };
-    } else if (!working) {
-      return;
-    } else if (event.type === 'run') {
-      working.runId = event.runId;
-    } else if (event.type === 'activity') {
-      working.activity = event.attempt;
-    } else if (event.type === 'cancelling') {
-      working.cancelling = true;
     } else if (event.type === 'finished') {
       working = null;
       messages = [...messages, {
@@ -100,6 +113,16 @@
         receipt: event.receipt
       }];
       if (event.receipt) selected = event.receipt;
+      void loadRuns();
+    } else if (!working) {
+      return;
+    } else if (event.type === 'run') {
+      working.runId = event.runId;
+      void loadRuns();
+    } else if (event.type === 'activity') {
+      working.activity = event.attempt;
+    } else if (event.type === 'cancelling') {
+      working.cancelling = true;
     }
   }
 
@@ -167,7 +190,7 @@
     <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {status?.model ?? '…'}</span></p></div></div>
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
-      <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? 'Local runtime ready' : 'Grundyoke not available'}</span>
+      <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
       <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>
@@ -236,25 +259,42 @@
       </div>
       <div class="composer-area">
         {#if error}<div class="error" role="alert">{error}</div>{/if}
-        {#if !loading && !status?.ready}<div class="connection-notice">{bridge ? 'Grundyoke is not available. Start the desktop with ./run-grundyoke.py.' : 'Open this page through ./run-grundyoke.py to connect to Grundyoke.'}<button onclick={() => void refresh()}>Check again</button></div>{/if}
+        {#if !loading && !status?.ready}<div class="connection-notice">{status?.error || (bridge ? 'Grundyoke is not available. Start the desktop with ./run-grundyoke.py.' : 'Open this page through ./run-grundyoke.py to connect to Grundyoke.')}<button onclick={() => void refresh()}>Check again</button></div>{/if}
         <form class="composer" onsubmit={(event) => { event.preventDefault(); void send(); }}>
           <label class="sr-only" for="wallace-message">Message Wallace</label>
           <textarea id="wallace-message" bind:value={draft} maxlength="12000" placeholder="Ask Wallace…" rows="3" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }}></textarea>
           <div class="composer-bottom"><span>Each question is a new run<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={Boolean(working) || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
         </form>
-        <p class="composer-note">Answers and receipts are read from Grundyoke’s run record.</p>
+        <p class="composer-note">{isRemote ? 'Remote runs continue on the server if you close this window; use Cancel to stop a run.' : 'Answers and receipts are read from Grundyoke’s run record.'}</p>
       </div>
     </section>
     <aside class="context-panel" aria-label="Runs and activity">
       <section>
-        <h2>Open a run</h2>
+        <div class="section-head">
+          <h2>{isRemote ? 'Server runs' : 'Open a run'}</h2>
+          {#if bridge?.listRuns}
+            <button class="quiet tiny" disabled={loadingRuns || !status?.ready} onclick={() => void loadRuns()}>{loadingRuns ? '…' : 'Refresh'}</button>
+          {/if}
+        </div>
         <form class="run-picker" onsubmit={(event) => { event.preventDefault(); void openRun(); }}>
           <label class="sr-only" for="run-id">Run ID</label>
           <input id="run-id" bind:value={runEntry} inputmode="numeric" placeholder="Run ID" />
           <button class="quiet" disabled={opening || !runEntry.trim() || !status?.ready}>{opening ? 'Opening' : 'Open'}</button>
         </form>
         {#if openError}<p class="open-error" role="alert">{openError}</p>{/if}
-        {#if windowRuns.length}
+        {#if runsError}<p class="open-error" role="alert">{runsError}</p>{/if}
+        {#if serverRuns.length}
+          <ul class="run-list" aria-label="Recorded runs">
+            {#each serverRuns as run (run.run_id)}
+              <li>
+                <button onclick={() => void openRun(run.run_id)} class:current={selected?.runId === run.run_id} title={run.objective}>
+                  <span class="run-item-label"><strong>Run {run.run_id}</strong><small>{run.objective}</small></span>
+                  <span class="chip {run.status}">{run.status}</span>
+                </button>
+              </li>
+            {/each}
+          </ul>
+        {:else if windowRuns.length}
           <ul class="run-list">{#each windowRuns as run (run.id)}<li><button onclick={() => showReceipt(run.runId)} class:current={selected?.runId === run.runId}>Run {run.runId}<span class="chip {run.status}">{run.status}</span></button></li>{/each}</ul>
         {/if}
       </section>
@@ -275,6 +315,9 @@
               <li class={attempt.status}>
                 <div><code>{attempt.capability}</code><span class="chip {attempt.status}">{attempt.status}</span><small>#{attempt.id}</small></div>
                 {#if attempt.arguments && attempt.arguments !== '{}'}<small class="arguments">{attempt.arguments}</small>{/if}
+                {#each attempt.evidence ?? [] as item}
+                  <small class="attempt-evidence" title={item.digest || item.detail || item.value}><strong>{item.label}:</strong> <code>{item.value}</code></small>
+                {/each}
                 {#if attempt.error}<small class="attempt-error">{attempt.error}</small>{/if}
               </li>
             {:else}
@@ -366,13 +409,18 @@
   .composer-note{font-size:9px;line-height:1.5;color:#7e8da4;text-align:center;margin:9px 0 0}
   .context-panel{border-left:1px solid #263244;background:#0e1520;padding:8px 19px;overflow:auto;min-height:0}
   .context-panel section{padding:19px 0;border-bottom:1px solid #233044}
-  .context-panel h2{font:600 10px system-ui;text-transform:uppercase;letter-spacing:.1em;color:#a7b5c8;margin:0 0 13px}
+  .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:13px}
+  .context-panel h2{font:600 10px system-ui;text-transform:uppercase;letter-spacing:.1em;color:#a7b5c8;margin:0}
+  .quiet.tiny{padding:3px 7px;font-size:9px}
   .run-picker{display:flex;gap:7px}
   .run-picker input{flex:1;min-width:0;border:1px solid #36465c;border-radius:6px;background:#111925;color:#e7eaf4;padding:7px 9px;font-size:11px}
   .open-error{font-size:10px;color:#e8b4a5;margin:8px 0 0}
-  .run-list{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:5px}
-  .run-list button{display:flex;justify-content:space-between;align-items:center;width:100%;border:1px solid #2b3548;background:#141b28;border-radius:6px;padding:6px 8px;font-size:10px;color:#b5c2d4;cursor:pointer}
+  .run-list{list-style:none;padding:0;margin:12px 0 0;display:grid;gap:5px;max-height:220px;overflow:auto}
+  .run-list button{display:flex;justify-content:space-between;align-items:center;gap:8px;width:100%;border:1px solid #2b3548;background:#141b28;border-radius:6px;padding:6px 8px;font-size:10px;color:#b5c2d4;cursor:pointer;text-align:left}
   .run-list button.current{border-color:#79618f;background:#201c2d}
+  .run-item-label{display:grid;gap:2px;min-width:0;flex:1}
+  .run-item-label strong{font-weight:600;color:#d6e0ee}
+  .run-item-label small{font-size:9px;color:#7f93ab;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .chip{font-size:9px;border-radius:4px;padding:1px 5px;border:1px solid #36465c;color:#a6b8cf}
   .chip.completed{border-color:#3e6552;color:#a7d2bd}
   .chip.failed,.chip.denied{border-color:#8a5a52;color:#f0b4a5}
@@ -389,6 +437,9 @@
   .attempts code{font:10px ui-monospace,monospace;color:#dbe4f2}
   .attempts small{font-size:9px;color:#6f829c}
   .attempts .arguments{font:9px/1.45 ui-monospace,monospace;color:#7f93ab;overflow-wrap:anywhere}
+  .attempts .attempt-evidence{font-size:9px;line-height:1.5;color:#a9c7b5;overflow-wrap:anywhere}
+  .attempts .attempt-evidence strong{color:#8eb59f;font-weight:600}
+  .attempts .attempt-evidence code{font:9px ui-monospace,monospace;color:#cfe3d6}
   .attempts .attempt-error{font-size:10px;line-height:1.5;color:#f0b4a5;overflow-wrap:anywhere}
   .attempts .empty{font-size:10px;color:#7288a3}
   .evidence{font-size:10px;line-height:1.6;color:#a9c7b5;margin:8px 0 0;overflow-wrap:anywhere}

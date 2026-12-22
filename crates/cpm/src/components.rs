@@ -60,7 +60,7 @@ impl Coordinator {
         Ok(json!({"digest": label, "bytes": bytes}))
     }
 
-    /// Verifies a signed `vactl` release and approves it on the operator's
+    /// Verifies a signed `grundyctl` release and approves it on the operator's
     /// authority. Registration is data: no rebuild of Grundyoke is involved.
     pub fn register_release(
         &self,
@@ -173,12 +173,15 @@ impl Coordinator {
         let mut statement = db.prepare(
             "SELECT r.tool, r.release,
                 (SELECT group_concat(v.version, ', ') FROM component_releases v
-                 WHERE v.tool=r.tool AND v.status='approved')
+                 WHERE v.tool=r.tool AND v.status='approved' AND v.abi=?1)
              FROM component_releases r
-             WHERE r.id IN (SELECT max(id) FROM component_releases WHERE status='approved' GROUP BY tool)
+             WHERE r.id IN (SELECT max(id) FROM component_releases
+                            WHERE status='approved' AND abi=?1 GROUP BY tool)
              ORDER BY r.tool",
         )?;
-        let rows = statement.query_map([], |row| {
+        // Releases built for a retired ABI (such as `valle:vact@1.0.0`) stay
+        // recorded but are no longer offered as tools.
+        let rows = statement.query_map([capability_abi()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -303,12 +306,12 @@ impl Coordinator {
         let requested_version = args.as_ref().ok().and_then(|args| args.version.clone());
         // Prefer an approved release; an unapproved match is still selected so
         // the policy records why it was refused.
-        let (release_id, version, status, effect, release) = tx
+        let (release_id, version, status, effect, release, abi) = tx
             .query_row(
-                "SELECT id, version, status, effect, release FROM component_releases
+                "SELECT id, version, status, effect, release, abi FROM component_releases
                  WHERE tool=?1 AND (?2 IS NULL OR version=?2)
-                 ORDER BY status='approved' DESC, id DESC LIMIT 1",
-                params![tool, requested_version],
+                 ORDER BY abi=?3 DESC, status='approved' DESC, id DESC LIMIT 1",
+                params![tool, requested_version, capability_abi()],
                 |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
@@ -316,6 +319,7 @@ impl Coordinator {
                         row.get::<_, String>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
                     ))
                 },
             )
@@ -339,6 +343,12 @@ impl Coordinator {
         let attempt_id = tx.last_insert_rowid();
 
         let pinned = (|| -> Result<_> {
+            ensure!(
+                abi == capability_abi(),
+                "{tool}@{version} was built for the retired ABI {abi}; rebuild it against \
+                 capability-sdk ({}) and register it with grundyctl under a new version",
+                capability_abi()
+            );
             let release: ComponentRelease = serde_json::from_str(&release)?;
             let args = args?;
             let digest = vact::parse_label(&args.input)
@@ -537,6 +547,11 @@ impl Coordinator {
     }
 }
 
+/// The component ABI this host links against.
+fn capability_abi() -> &'static str {
+    cruntime::vact::ABI
+}
+
 fn epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -605,10 +620,60 @@ pub fn releases(state: &Path) -> Result<Value> {
     Ok(json!({"releases": releases}))
 }
 
+/// Outcome of looking up a recorded artifact by digest.
+pub enum ArtifactLookup {
+    /// Verified artifact bytes matching the recorded digest and length.
+    Found(Vec<u8>),
+    /// The recorded length exceeds the caller's limit.
+    TooLarge { bytes: u64 },
+    /// Valid digest syntax, but CPM holds no recorded artifact with this digest.
+    NotFound,
+    /// Malformed digest syntax (expected `<algorithm>:<hex>`).
+    InvalidDigest(String),
+}
+
+/// Looks up and verifies a recorded artifact by digest without taking the
+/// writer lock. Checks the recorded length against the limit before opening
+/// or buffering the artifact.
+pub fn lookup_artifact(state: &Path, digest: &str, max_bytes: u64) -> Result<ArtifactLookup> {
+    let parsed = match vact::parse_label(digest) {
+        Ok(parsed) => parsed,
+        Err(error) => return Ok(ArtifactLookup::InvalidDigest(format!("{error:#}"))),
+    };
+    let db = read_only(state)?;
+    let label = vact::label(&parsed);
+    let Some(bytes) = db
+        .query_row(
+            "SELECT bytes FROM artifacts WHERE digest=?1",
+            [&label],
+            |row| row.get::<_, u64>(0),
+        )
+        .optional()?
+    else {
+        return Ok(ArtifactLookup::NotFound);
+    };
+    if bytes > max_bytes {
+        return Ok(ArtifactLookup::TooLarge { bytes });
+    }
+    let content = vact::read_capped(&artifact_path(state, &parsed), bytes)?;
+    vact::verify_bytes(&content, &parsed, bytes)?;
+    Ok(ArtifactLookup::Found(content))
+}
+
 /// Reads a recorded artifact and verifies it against its digest, without
 /// taking the writer lock.
 pub fn read_artifact(state: &Path, digest: &str) -> Result<Vec<u8>> {
-    read_recorded(state, &read_only(state)?, digest)
+    match lookup_artifact(state, digest, u64::MAX)? {
+        ArtifactLookup::Found(bytes) => Ok(bytes),
+        ArtifactLookup::TooLarge { bytes } => {
+            bail!("artifact is too large to read ({bytes} bytes)")
+        }
+        ArtifactLookup::NotFound => {
+            let parsed = vact::parse_label(digest)?;
+            bail!("Grundyoke holds no artifact {}", vact::label(&parsed));
+        }
+        ArtifactLookup::InvalidDigest(message) => bail!("{message}"),
+    }
 }
 
 /// Reads a recorded artifact through an open connection and verifies it.

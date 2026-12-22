@@ -1,0 +1,19 @@
+[package]
+name = "grundyctl"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Package, sign, and publish capability components for Grundyoke"
+
+[dependencies]
+anyhow.workspace = true
+base64.workspace = true
+capability = { path = "../capability" }
+clap.workspace = true
+ed25519-dalek = "2"
+getrandom = "0.3"
+serde_json.workspace = true
+wasmparser = "0.244"
+
+[dev-dependencies]
+tempfile = "3"

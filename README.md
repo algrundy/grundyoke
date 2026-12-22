@@ -14,7 +14,7 @@ Wallace and operators can query a published revision or a saved result with `dat
 
 Run the historical workflow with `./run-fec.py`. It uses the existing local Ollama endpoint by default and prints commands to reopen the audit.
 
-An operator can also register signed [Vact component releases](docs/components/vact.md). Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
+An operator can also register signed [capability components](docs/components/capabilities.md), built in capability repositories such as Vact and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
 Operators can register independently running [Sact services](docs/components/native-services.md) through the same tool and receipt workflow.
 
@@ -31,6 +31,7 @@ Use `grundyoke` as the MCP executable and `./run-grundyoke.py` to start the desk
 | [INVARIANTS.md](INVARIANTS.md) | Foundational, binding requirements. |
 | [AGENTS.md](AGENTS.md) | Protocol for development agents. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Proposed architecture: crates, dependency boundaries, state ownership (draft). |
+| [Workflow overview](docs/workflow-overview.md) | Run Wallace from the Mac, inspect receipts, and manage the Smackstation runtime. |
 | [docs/decisions/](docs/decisions/) | Architectural decision records. |
 | [work/](work/) | Active, backlog, and completed work items. |
 
@@ -50,7 +51,7 @@ tests/        Cross-crate and user-facing workflow tests
 
 ## Development
 
-Use a current stable Rust toolchain. This slice was verified with Rust 1.100. Two dependencies come from pinned Vact and Valle revisions on GitLab. To build from local checkouts, see [Building](docs/components/vact.md#building).
+Use a current stable Rust toolchain. This slice was verified with Rust 1.100. Grundyoke has no git dependencies. `cargo build --locked -p grundyoke -p grundyctl` builds the application and the capability publishing tool.
 
 ```
 export DUCKDB_DOWNLOAD_LIB=1

@@ -1,0 +1,428 @@
+// Main-process HTTP/SSE transport for a remote `grundyoke serve` instance.
+//
+// In remote mode, run lifetime belongs to the server, not to this Electron
+// window. Closing the window releases SSE subscriptions without cancelling the
+// active run. Only an explicit Cancel request sends `POST /runs/{id}/cancel`.
+// Bearer credentials stay exclusively in the main process and are never
+// exposed to the renderer.
+
+const fs = require('node:fs');
+const http = require('node:http');
+const https = require('node:https');
+const { activeAttempt, receipt, validQuestion, validRunId } = require('./grundyoke.cjs');
+
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const REQUEST_TIMEOUT_MS = 30000;
+
+function isLoopbackHost(hostname) {
+  const host = hostname.replace(/^\[|\]$/g, '').toLowerCase();
+  return host === 'localhost' || host === '127.0.0.1' || host === '::1';
+}
+
+function validateRemoteUrl(raw) {
+  let url;
+  try {
+    url = new URL(raw);
+  } catch {
+    throw new Error('Remote Grundyoke URL is invalid');
+  }
+  if (url.username || url.password) {
+    throw new Error('Remote Grundyoke URL must not embed credentials');
+  }
+  if (url.protocol === 'https:') {
+    // Allowed.
+  } else if (url.protocol === 'http:' && isLoopbackHost(url.hostname)) {
+    // Loopback HTTP over SSH port forwarding.
+  } else {
+    throw new Error('Remote Grundyoke URL must be https:// or loopback http:// (over SSH port forwarding)');
+  }
+  return url.toString().replace(/\/+$/, '');
+}
+
+function loadBearerToken(config) {
+  if (config.remoteTokenFile) {
+    const stat = fs.statSync(config.remoteTokenFile);
+    if (!stat.isFile()) {
+      throw new Error(`Remote auth token path is not a file: ${config.remoteTokenFile}`);
+    }
+    if (process.platform !== 'win32' && (stat.mode & 0o077) !== 0) {
+      throw new Error(`Remote auth token file ${config.remoteTokenFile} must have 0600 permissions`);
+    }
+    const token = fs.readFileSync(config.remoteTokenFile, 'utf8').replace(/\r?\n$/, '');
+    if (!token) throw new Error(`Remote auth token file ${config.remoteTokenFile} is empty`);
+    return token;
+  }
+  if (config.remoteToken) {
+    return config.remoteToken;
+  }
+  throw new Error('Remote mode requires GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE or GRUNDYOKE_DESKTOP_REMOTE_TOKEN');
+}
+
+function parseTimestampMs(value) {
+  if (typeof value === 'number' && Number.isFinite(value)) return value;
+  if (typeof value !== 'string' || !value.trim()) return Date.now();
+  const normalized = value.includes('T') ? value : `${value.replace(' ', 'T')}Z`;
+  const parsed = Date.parse(normalized);
+  return Number.isNaN(parsed) ? Date.now() : parsed;
+}
+
+class RemoteGrundyokeRuns {
+  /**
+   * @param config From configFromEnvironment (with remoteUrl + remoteTokenFile/remoteToken).
+   * @param publish Receives progress events for the window.
+   */
+  constructor(config, publish, { reconnectMs = 1000, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+    this.mode = 'remote';
+    this.config = config;
+    this.publish = publish;
+    this.reconnectMs = reconnectMs;
+    this.timeoutMs = timeoutMs;
+    this.active = null;
+    this.closed = false;
+    this.serverModel = config.model || '';
+    this.configError = '';
+    this.baseUrl = '';
+    this.token = '';
+    try {
+      this.baseUrl = validateRemoteUrl(config.remoteUrl);
+      this.token = loadBearerToken(config);
+    } catch (error) {
+      this.configError = error.message;
+    }
+  }
+
+  requestJson(method, routePath, body = undefined) {
+    if (this.configError) return Promise.reject(new Error(this.configError));
+    const url = new URL(`${this.baseUrl}${routePath}`);
+    const transport = url.protocol === 'https:' ? https : http;
+    const payload = body === undefined ? null : Buffer.from(JSON.stringify(body), 'utf8');
+    const headers = {
+      Authorization: `Bearer ${this.token}`,
+      Accept: 'application/json'
+    };
+    if (payload !== null) {
+      headers['Content-Type'] = 'application/json';
+      headers['Content-Length'] = String(payload.length);
+    }
+    return new Promise((resolve, reject) => {
+      const req = transport.request(url, { method, headers, timeout: this.timeoutMs }, (res) => {
+        const chunks = [];
+        let total = 0;
+        res.on('data', (chunk) => {
+          total += chunk.length;
+          if (total > MAX_RESPONSE_BYTES) {
+            req.destroy(new Error('Grundyoke server response exceeded size limit'));
+            return;
+          }
+          chunks.push(chunk);
+        });
+        res.on('end', () => {
+          const text = Buffer.concat(chunks).toString('utf8');
+          let parsed = null;
+          try {
+            parsed = text ? JSON.parse(text) : null;
+          } catch {
+            parsed = null;
+          }
+          if (res.statusCode >= 200 && res.statusCode < 300) {
+            if (parsed === null) {
+              reject(new Error('Grundyoke server returned an unreadable record'));
+            } else {
+              resolve({ status: res.statusCode, body: parsed });
+            }
+            return;
+          }
+          const detail = parsed?.error || text.trim() || `HTTP ${res.statusCode}`;
+          const error = new Error(detail);
+          error.statusCode = res.statusCode;
+          error.code = parsed?.code || '';
+          error.body = parsed;
+          reject(error);
+        });
+      });
+      req.on('timeout', () => req.destroy(new Error('Timed out waiting for Grundyoke server')));
+      req.on('error', (error) => reject(new Error(`Could not reach Grundyoke server: ${error.message}`)));
+      if (payload !== null) req.write(payload);
+      req.end();
+    });
+  }
+
+  activeSummary() {
+    return this.active && {
+      question: this.active.question,
+      startedAt: this.active.startedAt,
+      runId: this.active.runId,
+      activity: this.active.activity,
+      cancelling: this.active.cancelling
+    };
+  }
+
+  async status() {
+    if (this.configError) {
+      return {
+        ready: false,
+        mode: 'remote',
+        model: this.config.model || '…',
+        state: this.config.remoteUrl || '',
+        active: null,
+        error: this.configError
+      };
+    }
+    try {
+      const { body: health } = await this.requestJson('GET', '/health');
+      if (health.model) this.serverModel = health.model;
+      if (health.active_run_id && (!this.active || this.active.runId !== health.active_run_id)) {
+        await this.attach(health.active_run_id, health.active_state === 'cancelling');
+      } else if (!health.active_run_id && this.active && !this.active.request) {
+        this.active = null;
+      }
+      return {
+        ready: true,
+        mode: 'remote',
+        model: this.config.model || this.serverModel || '…',
+        state: this.baseUrl,
+        active: this.activeSummary(),
+        busy: Boolean(health.busy),
+        draining: Boolean(health.draining),
+        error: ''
+      };
+    } catch (error) {
+      return {
+        ready: false,
+        mode: 'remote',
+        model: this.config.model || this.serverModel || '…',
+        state: this.baseUrl,
+        active: this.activeSummary(),
+        error: error.message
+      };
+    }
+  }
+
+  async attach(runId, cancelling = false) {
+    const id = validRunId(runId);
+    const { body: report } = await this.requestJson('GET', `/runs/${id}`);
+    if (this.closed) return null;
+    if (this.active && this.active.runId === id) return this.active;
+    this.detachCurrent();
+    const active = {
+      runId: id,
+      question: report?.run?.objective || `Run ${id}`,
+      startedAt: parseTimestampMs(report?.run?.started_at),
+      activity: activeAttempt(report),
+      cancelling: Boolean(cancelling),
+      request: null,
+      reconnectTimer: null
+    };
+    this.active = active;
+    // Defer subscribing until after the IPC status() promise resolves so the
+    // renderer sets `working` before any immediate SSE frame arrives.
+    setImmediate(() => this.subscribe(active));
+    return active;
+  }
+
+  async ask(question) {
+    const text = validQuestion(question);
+    if (this.active) throw new Error('Wallace is already working on a question');
+    const payload = { objective: text };
+    if (this.config.model) payload.model = this.config.model;
+    const { body } = await this.requestJson('POST', '/runs', payload);
+    const runId = body.run_id;
+    const snapshot = body.snapshot;
+    const active = {
+      runId,
+      question: text,
+      startedAt: parseTimestampMs(snapshot?.run?.started_at),
+      activity: activeAttempt(snapshot),
+      cancelling: false,
+      request: null,
+      reconnectTimer: null
+    };
+    this.active = active;
+    this.publish({ type: 'started', question: text, startedAt: active.startedAt });
+    this.publish({ type: 'run', runId });
+    if (active.activity) {
+      this.publish({ type: 'activity', runId, attempt: active.activity });
+    }
+    this.subscribe(active);
+    return { startedAt: active.startedAt, runId };
+  }
+
+  subscribe(active) {
+    if (this.closed || this.active !== active) return;
+    if (active.reconnectTimer) {
+      clearTimeout(active.reconnectTimer);
+      active.reconnectTimer = null;
+    }
+    const url = new URL(`${this.baseUrl}/runs/${active.runId}/events`);
+    const transport = url.protocol === 'https:' ? https : http;
+    const req = transport.request(
+      url,
+      {
+        method: 'GET',
+        headers: {
+          Authorization: `Bearer ${this.token}`,
+          Accept: 'text/event-stream',
+          'Cache-Control': 'no-cache'
+        }
+      },
+      (res) => {
+        if (res.statusCode !== 200) {
+          res.resume();
+          this.scheduleReconnect(active);
+          return;
+        }
+        res.setEncoding('utf8');
+        let buffer = '';
+        res.on('data', (chunk) => {
+          if (this.closed || this.active !== active) return;
+          buffer += chunk.replace(/\r\n/g, '\n');
+          let boundary;
+          while ((boundary = buffer.indexOf('\n\n')) !== -1) {
+            const raw = buffer.slice(0, boundary);
+            buffer = buffer.slice(boundary + 2);
+            this.handleSseFrame(active, raw);
+            if (this.active !== active) return;
+          }
+        });
+        res.on('end', () => {
+          if (active.request === req) active.request = null;
+          if (!this.closed && this.active === active) {
+            this.scheduleReconnect(active);
+          }
+        });
+        res.on('error', () => {
+          if (active.request === req) active.request = null;
+          if (!this.closed && this.active === active) {
+            this.scheduleReconnect(active);
+          }
+        });
+      }
+    );
+    req.on('error', () => {
+      if (active.request === req) active.request = null;
+      if (!this.closed && this.active === active) {
+        this.scheduleReconnect(active);
+      }
+    });
+    active.request = req;
+    req.end();
+  }
+
+  scheduleReconnect(active) {
+    if (this.closed || this.active !== active || active.reconnectTimer) return;
+    active.reconnectTimer = setTimeout(() => {
+      active.reconnectTimer = null;
+      this.subscribe(active);
+    }, this.reconnectMs);
+  }
+
+  handleSseFrame(active, raw) {
+    let eventName = 'message';
+    const dataLines = [];
+    for (const line of raw.split('\n')) {
+      if (!line || line.startsWith(':')) continue;
+      if (line.startsWith('event:')) {
+        eventName = line.slice(6).trim();
+      } else if (line.startsWith('data:')) {
+        dataLines.push(line.slice(5).trimStart());
+      }
+    }
+    if (!dataLines.length) return;
+    let payload;
+    try {
+      payload = JSON.parse(dataLines.join('\n'));
+    } catch {
+      return;
+    }
+
+    if (eventName === 'terminal') {
+      this.finishActive(active, payload.report);
+      return;
+    }
+
+    const cancelling = Boolean(payload.cancelling) || eventName === 'cancelling';
+    if (cancelling && !active.cancelling) {
+      active.cancelling = true;
+      this.publish({ type: 'cancelling', runId: active.runId });
+    }
+    const attempt = payload.active_attempt ?? activeAttempt(payload.report);
+    if (JSON.stringify(attempt) !== JSON.stringify(active.activity)) {
+      active.activity = attempt;
+      this.publish({ type: 'activity', runId: active.runId, attempt });
+    }
+  }
+
+  finishActive(active, report) {
+    if (this.active !== active) return;
+    this.detachCurrent();
+    const recorded = receipt(report);
+    this.publish({
+      type: 'finished',
+      question: active.question,
+      startedAt: active.startedAt,
+      finishedAt: parseTimestampMs(recorded.finishedAt),
+      status: recorded.status,
+      runId: recorded.runId,
+      answer: recorded.answer,
+      error: recorded.error,
+      receipt: recorded
+    });
+  }
+
+  async cancel() {
+    const active = this.active;
+    if (!active || !active.runId) return false;
+    await this.requestJson('POST', `/runs/${active.runId}/cancel`);
+    if (this.active === active && !active.cancelling) {
+      active.cancelling = true;
+      this.publish({ type: 'cancelling', runId: active.runId });
+    }
+    return true;
+  }
+
+  async listRuns(before) {
+    const query = before == null ? '?limit=20' : `?limit=20&before=${validRunId(before, 'run')}`;
+    const { body } = await this.requestJson('GET', `/runs${query}`);
+    return body;
+  }
+
+  async open(runId) {
+    const id = validRunId(runId);
+    const { body } = await this.requestJson('GET', `/runs/${id}`);
+    return receipt(body);
+  }
+
+  async listViews(before) {
+    const query = before == null ? '' : `?before=${validRunId(before, 'view')}`;
+    const { body } = await this.requestJson('GET', `/views${query}`);
+    return body;
+  }
+
+  async openView(viewId) {
+    const id = validRunId(viewId, 'view');
+    const { body } = await this.requestJson('GET', `/views/${id}`);
+    return body;
+  }
+
+  detachCurrent() {
+    const active = this.active;
+    if (!active) return;
+    if (active.reconnectTimer) clearTimeout(active.reconnectTimer);
+    if (active.request) active.request.destroy();
+    active.reconnectTimer = null;
+    active.request = null;
+    this.active = null;
+  }
+
+  /**
+   * Releases client-side subscriptions without cancelling the server-side run.
+   * Run lifetime belongs to `grundyoke serve`.
+   */
+  shutdown() {
+    this.closed = true;
+    this.detachCurrent();
+    return Promise.resolve();
+  }
+}
+
+module.exports = { RemoteGrundyokeRuns, validateRemoteUrl, loadBearerToken, parseTimestampMs };
