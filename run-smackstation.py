@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+"""Open Grundyoke on the Mac using the Wallace runtime on Smackstation."""
+
+import argparse
+import http.client
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import subprocess
+import sys
+import tempfile
+
+HOST = "smackman@192.168.0.73"
+REMOTE_PORT = 4810
+SSH = [
+    "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
+    "-o", "ConnectTimeout=8", "-o", "ForwardAgent=no",
+]
+TOKEN_LINE = re.compile(rb"^Grundyoke bearer: ([!-~]{32,1024})\r?$", re.MULTILINE)
+PREPARE_SERVER = fr"""
+set -eu
+state="$HOME/.local/state/grundyoke/remote-verify"
+listening() {{
+    curl --noproxy '*' -s --max-time 1 -o /dev/null http://127.0.0.1:{REMOTE_PORT}/health
+}}
+
+if ! listening; then
+    cd "$HOME/grundycraft/grundyoke"
+    if [ ! -x ./target/debug/grundyoke ]; then
+        printf '%s\n' 'Build once on Smackstation from ~/grundycraft/grundyoke:' \
+            'DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke' >&2
+        exit 1
+    fi
+    if ! tmux has-session -t =grundyoke-remote 2>/dev/null; then
+        tmux new-session -d -s grundyoke-remote -c "$PWD" '
+            export LD_LIBRARY_PATH="$PWD/target/debug/deps"
+            export OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama
+            exec ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" \
+                serve --bind 127.0.0.1:{REMOTE_PORT} --model qwen3.5:9b
+        ' || tmux has-session -t =grundyoke-remote
+    fi
+
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if listening; then break; fi
+        sleep 1
+    done
+fi
+
+if ! listening; then
+    printf '%s\n' 'Grundyoke did not start on Smackstation. Check the grundyoke-remote tmux session.' >&2
+    exit 1
+fi
+test -r "$state/serve.token" || {{
+    printf '%s\n' "No readable bearer token at $state/serve.token" >&2
+    exit 1
+}}
+printf '\nGrundyoke bearer: '
+cat "$state/serve.token"
+printf '\n'
+"""
+
+
+def fetch_token():
+    result = subprocess.run(
+        [*SSH, "-nT", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", HOST, PREPARE_SERVER],
+        stdout=subprocess.PIPE, check=True, timeout=40,
+    )
+    matches = TOKEN_LINE.findall(result.stdout)
+    if len(matches) != 1:
+        raise RuntimeError("Smackstation did not return a valid bearer token")
+    return matches[0]
+
+
+def check_runtime(port, token):
+    connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
+    try:
+        connection.request("GET", "/health", headers={"Authorization": b"Bearer " + token})
+        response = connection.getresponse()
+        if response.status != 200:
+            raise RuntimeError(
+                f"Grundyoke on Smackstation returned HTTP {response.status}. "
+                "Check that port 4810 belongs to the remote-verify workspace."
+            )
+        try:
+            health = json.loads(response.read(16 * 1024))
+        except ValueError as error:
+            raise RuntimeError("The SSH tunnel did not reach a Grundyoke runtime") from error
+        if not isinstance(health, dict) or health.get("status") not in {"ok", "draining"}:
+            raise RuntimeError("The SSH tunnel did not reach a Grundyoke runtime")
+    finally:
+        connection.close()
+
+
+def main():
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    checkout = Path(__file__).resolve().parent
+    if not (checkout / "run-grundyoke.py").is_file():
+        checkout = Path.home() / "grundycraft" / "grundyoke"
+    launcher = checkout / "run-grundyoke.py"
+    if not launcher.is_file():
+        raise RuntimeError(f"Could not find the desktop launcher at {launcher}")
+
+    print("Connecting to Smackstation", flush=True)
+    token = fetch_token()
+    # An ephemeral local port lets the launcher coexist with a manual tunnel.
+    with socket.socket() as port_picker:
+        port_picker.bind(("127.0.0.1", 0))
+        local_port = port_picker.getsockname()[1]
+
+    # Keep the control socket path short enough for macOS OpenSSH.
+    with tempfile.TemporaryDirectory(prefix="gy-", dir="/tmp") as directory:
+        control = Path(directory) / "ssh.sock"
+        token_file = Path(directory) / "serve.token"
+        fd = os.open(token_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "wb") as output:
+            output.write(token + b"\n")
+
+        try:
+            subprocess.run(
+                [*SSH, "-fNT", "-M", "-S", str(control), "-o", "ControlPersist=no",
+                 "-o", "ExitOnForwardFailure=yes", "-L",
+                 f"127.0.0.1:{local_port}:127.0.0.1:{REMOTE_PORT}", HOST],
+                check=True, timeout=15,
+            )
+            check_runtime(local_port, token)
+            return subprocess.call(
+                [sys.executable, str(launcher), "--remote", f"http://127.0.0.1:{local_port}",
+                 "--token-file", str(token_file)],
+                cwd=checkout,
+            )
+        finally:
+            if control.exists():
+                subprocess.run(
+                    [*SSH, "-S", str(control), "-O", "exit", HOST],
+                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+                )
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        sys.exit(130)
+    except subprocess.CalledProcessError as error:
+        sys.exit(f"Smackstation SSH command exited with status {error.returncode}.")
+    except subprocess.TimeoutExpired:
+        sys.exit("The Smackstation SSH command timed out.")
+    except (OSError, http.client.HTTPException, RuntimeError) as error:
+        sys.exit(f"Could not open Grundyoke on Smackstation. {error}")
