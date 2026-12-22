@@ -1,12 +1,11 @@
 //! Verification of signed Vact releases read from a local object directory.
 //!
-//! The wire format is the `ComponentRelease` that `vactl` produces, modelled
-//! in `wire.rs`. The keyring and digest checks were ported from Valle's
+//! The wire format is `capability::release`, written by `grundyctl publish`. The keyring and digest checks were ported from Valle's
 //! `vworker/src/adapters/cache/{keyring,aux}.rs`; the WIT and ABI checks match
 //! `vworker/src/adapters/wasmtime.rs`. Nothing here touches durable state:
 //! CPM decides whether a verified release is approved and records it.
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Read;
 use std::path::{Component as PathComponent, Path};
@@ -17,25 +16,14 @@ use ed25519_dalek::{Signature, Verifier, VerifyingKey};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
-use super::wire::{
+use capability::release::{
     COMPONENT_DESCRIPTOR_PAYLOAD_KIND, COMPONENT_DESCRIPTOR_SCHEMA_VERSION, ComponentRelease,
-    ContentDigest, DigestAlgorithm, HostCapability, ObjectRef, SignedObjectRef,
+    ContentDigest, DigestAlgorithm, ObjectRef, SignedObjectRef,
     descriptor_signature_payload,
 };
 
 /// Largest single release object (descriptor, WIT, or component) accepted.
 pub const MAX_RELEASE_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
-
-/// Host capabilities Grundyoke's local Vact host implements. A release that
-/// requires anything else (database clients, approved HTTP) is refused at
-/// registration rather than failing at invocation.
-pub const SUPPORTED_CAPABILITIES: [HostCapability; 5] = [
-    HostCapability::ReadInputObject,
-    HostCapability::WriteOutputObject,
-    HostCapability::EmitProgress,
-    HostCapability::StructuredLog,
-    HostCapability::MonotonicClock,
-];
 
 /// Trusted Ed25519 descriptor-signing keys, in Vworker's keyring JSON format:
 /// `{"key-id": "<base64 32-byte public key>"}`.
@@ -121,11 +109,9 @@ pub fn verify_release(
 
     // The signature covers the descriptor object reference. The embedded
     // descriptor is only trusted once it equals that exact signed object.
-    // Compare whole JSON documents rather than parsed descriptors: Grundyoke
-    // parses only the fields it uses, and an unparsed field must not be able
-    // to differ unnoticed. (Map key order does not matter; values must match
-    // exactly, so a release whose two copies differ only in, say, hex case
-    // is refused. `vactl` writes both copies from one value.)
+    // Compare whole JSON documents, so the check does not depend on how the
+    // types normalize values. (Map key order does not matter; values must
+    // match exactly. `grundyctl` writes both copies from one value.)
     let descriptor_bytes = read_object(objects, &release.descriptor_ref.object, "descriptor")?;
     let signed: Value =
         serde_json::from_slice(&descriptor_bytes).context("parse signed descriptor object")?;
@@ -138,31 +124,24 @@ pub fn verify_release(
     );
     let descriptor = &release.descriptor;
     ensure!(
-        descriptor.abi.as_str() == vact_host_bindings::ABI,
+        descriptor.abi.as_str() == capability::ABI,
         "unsupported component ABI {}; Grundyoke hosts {}",
         descriptor.abi.as_str(),
-        vact_host_bindings::ABI
+        capability::ABI
     );
     let wit_bytes = read_object(objects, &descriptor.wit_contract, "WIT contract")?;
     ensure!(
-        wit_bytes == vact_host_bindings::WIT.as_bytes(),
+        wit_bytes == capability::WIT.as_bytes(),
         "published WIT contract does not match the {} host bindings",
-        vact_host_bindings::ABI
+        capability::ABI
     );
     let component_bytes = read_object(objects, &descriptor.artifact, "component")?;
     ensure!(
         !descriptor.accepts.is_empty(),
         "component accepts no input contract"
     );
-    let supported = BTreeSet::from(SUPPORTED_CAPABILITIES);
-    let unsupported: Vec<_> = descriptor
-        .required_capabilities
-        .difference(&supported)
-        .collect();
-    ensure!(
-        unsupported.is_empty(),
-        "component requires host capabilities Grundyoke does not provide: {unsupported:?}"
-    );
+    // Every `HostCapability` is implemented by this host. A capability the
+    // format does not define (a database client, say) fails to parse above.
     Ok(VerifiedRelease {
         release,
         signing_public_key,
@@ -227,7 +206,7 @@ pub fn hex_digest(algorithm: DigestAlgorithm, bytes: &[u8]) -> String {
 }
 
 pub fn blake3(bytes: &[u8]) -> ContentDigest {
-    ContentDigest::blake3(blake3::hash(bytes).to_hex().to_string()).expect("BLAKE3 hex is valid")
+    ContentDigest::of_blake3(bytes)
 }
 
 /// Grundyoke's text form of a digest. The algorithm always travels with the

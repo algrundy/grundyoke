@@ -1,14 +1,13 @@
 //! # Vact component host
 //!
-//! Runs released Vact components (`valle:vact@1.0.0`) for CPM. CPM has
+//! Runs released capability components (`grundy:capability@1.0.0`) for CPM. CPM has
 //! already authorized the call and pinned the exact release and input; this
 //! module only loads, verifies, and executes them.
 //!
 //! ## Reused implementations
 //!
-//! - WIT and generated Wasmtime bindings: Vact's `vact-host-bindings`.
-//! - Release, descriptor, digest, limit, and output types: Grundyoke's own
-//!   copy of the `vactl` wire format in `wire.rs` (decision 0011).
+//! - WIT and generated Wasmtime bindings: `capability` (feature `host`).
+//! - Release, descriptor, digest, and limit types: `capability::release`.
 //! - Host functions, signature and digest checks, and the compiled cache:
 //!   ported from Valle's `vworker` (see each submodule).
 //!
@@ -35,7 +34,6 @@
 mod cache;
 mod host;
 mod release;
-mod wire;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -45,9 +43,9 @@ use std::time::Duration;
 use anyhow::{Context, ensure};
 use serde::Serialize;
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
-use vact_host_bindings::ComponentPre;
-use vact_host_bindings::exports::valle::vact::guest as abi_guest;
-use vact_host_bindings::valle::vact::host as abi_host;
+use capability::host::ComponentPre;
+use capability::host::exports::grundy::capability::guest as abi_guest;
+use capability::host::grundy::capability::host as abi_host;
 use wasmtime::component::{HasSelf, Linker};
 use wasmtime::{Engine, Store, StoreLimitsBuilder};
 
@@ -55,10 +53,27 @@ pub use release::{
     Keyring, MAX_RELEASE_OBJECT_BYTES, VerifiedRelease, blake3, label, parse_label, read_capped,
     verify_bytes, verify_release,
 };
-pub use wire::{
-    ComponentDescriptor, ComponentFailure, ComponentId, ComponentOutput, ComponentRelease,
-    ComponentVersion, ContentDigest, ContractId, InvocationLimits, ObjectRef, validate_token,
+pub use capability::ABI;
+pub use capability::release::{
+    ComponentDescriptor, ComponentId, ComponentRelease, ComponentVersion, ContentDigest,
+    ContractId, HostCapability, InvocationLimits, ObjectRef, validate_token,
 };
+
+/// One finalized guest output.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentOutput {
+    pub contract: ContractId,
+    pub bytes: bytes::Bytes,
+    pub emitted_records: u64,
+}
+
+/// A guest or host failure reported for one invocation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ComponentFailure {
+    pub code: String,
+    pub message: String,
+    pub retryable: bool,
+}
 
 use cache::CompiledCache;
 use host::{HostState, failure};
@@ -197,9 +212,9 @@ impl VactHost {
         wasm.parallel_compilation(false);
         let engine = Engine::new(&wasm)?;
         let mut linker = Linker::new(&engine);
-        vact_host_bindings::Component::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)
+        capability::host::Component::add_to_linker::<_, HasSelf<_>>(&mut linker, |state| state)
             .map_err(anyhow::Error::from)
-            .context("link the valle:vact host interface")?;
+            .context("link the grundy:capability host interface")?;
         Ok(Self {
             engine,
             linker,
@@ -351,7 +366,7 @@ impl VactHost {
                 .instantiate_async(&mut store)
                 .await
                 .map_err(|error| failure("component_instantiation_failed", error.to_string()))?;
-            let guest = bindings.valle_vact_guest();
+            let guest = bindings.grundy_capability_guest();
             let resource = guest
                 .call_start(&mut store, &context, &[])
                 .await
@@ -432,7 +447,7 @@ impl VactHost {
             .and_then(|bytes| verify_bytes(&bytes, wit.digest(), wit.size_bytes()).map(|()| bytes))
             .and_then(|bytes| {
                 ensure!(
-                    bytes == vact_host_bindings::WIT.as_bytes(),
+                    bytes == capability::WIT.as_bytes(),
                     "stored WIT contract does not match the host bindings"
                 );
                 read_capped(component_path, artifact.size_bytes())
@@ -480,10 +495,10 @@ fn prepare(
     let instance = linker
         .instantiate_pre(&component)
         .map_err(anyhow::Error::from)
-        .context("link the component against the valle:vact host")?;
+        .context("link the component against the grundy:capability host")?;
     ComponentPre::new(instance)
         .map_err(anyhow::Error::from)
-        .context("component does not export valle:vact/guest")
+        .context("component does not export grundy:capability/guest")
 }
 
 fn guest_failure(guest: abi_guest::Failure) -> ComponentFailure {

@@ -1,4 +1,4 @@
-//! Per-invocation host state for the `valle:vact/host` interface.
+//! Per-invocation host state for the `grundy:capability/host` interface.
 //!
 //! Ported from Valle's `vworker/src/adapters/wasmtime.rs` (`HostState` and its
 //! `abi_host::Host` implementation). Differences: one `HostState` lives for
@@ -9,8 +9,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::time::Instant;
 
 use bytes::Bytes;
-use vact_host_bindings::valle::vact::host as abi_host;
-use super::wire::{ComponentFailure, ComponentOutput, ContractId, HostCapability};
+use capability::host::grundy::capability::host as abi_host;
+use super::{ComponentFailure, ComponentOutput, ContractId, HostCapability};
 use wasmtime::StoreLimits;
 
 const MAXIMUM_LOG_MESSAGE_BYTES: usize = 8 * 1024;

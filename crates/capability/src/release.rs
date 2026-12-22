@@ -1,29 +1,26 @@
-//! Grundyoke's copy of the signed Vact release wire format.
+//! The signed capability release format.
 //!
-//! `vactl publish` produces these documents. Grundyoke used to take the types
-//! from Valle core; it now owns them ([decision 0011]). Only what Grundyoke
-//! reads is modelled, and each type must still parse what `vactl` writes:
+//! `grundyctl publish` writes these documents and `grundyoke register`
+//! verifies them. Grundyoke is the only owner of the format
+//! ([decision 0012]); capability repositories never handle it directly.
 //!
-//! - Field names and serde shapes match Valle core at
-//!   `c2d905e94f10cb2eab58ca4b04bf90e20ad7ac00` (`objects.rs`,
-//!   `components.rs`, `jobs.rs`, `releases.rs`, `runtime.rs`).
-//! - [`descriptor_signature_payload`] must produce the exact bytes `vactl`
-//!   signs. A change to [`ObjectRef`]'s serialized field order or names breaks
-//!   every signature. The unit test pins those bytes.
-//! - Descriptor fields Grundyoke does not use (most of the builder catalog)
-//!   are ignored when parsing. They are still covered by the signature and by
-//!   the whole-document equality check in `release.rs`.
+//! - [`descriptor_signature_payload`] defines the exact bytes a release key
+//!   signs. Changing [`ObjectRef`]'s serialized field order or names, or the
+//!   payload's, invalidates every published signature. A unit test pins them.
+//! - Every document type refuses unknown fields, so nothing a publisher wrote
+//!   is silently dropped.
+//! - The format descends from Valle core's component release (schema 3). It
+//!   uses its own payload kind, so a Valle-era release is refused by name.
 //!
-//! [decision 0011]: ../../../../docs/decisions/0011-own-vact-release-format.md
+//! [decision 0012]: ../../../docs/decisions/0012-capability-contract-in-grundyoke.md
 
 use std::collections::BTreeSet;
 
 use anyhow::{Result, ensure};
-use bytes::Bytes;
 use serde::{Deserialize, Serialize};
 
-pub const COMPONENT_DESCRIPTOR_PAYLOAD_KIND: &str = "component_descriptor";
-pub const COMPONENT_DESCRIPTOR_SCHEMA_VERSION: u32 = 3;
+pub const COMPONENT_DESCRIPTOR_PAYLOAD_KIND: &str = "capability_descriptor";
+pub const COMPONENT_DESCRIPTOR_SCHEMA_VERSION: u32 = 1;
 pub const WIT_CONTRACT_MEDIA_TYPE: &str = "application/wit";
 const DIGEST_HEX_LENGTH: usize = 64;
 
@@ -57,6 +54,7 @@ pub struct ContentDigest {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ContentDigestWire {
     algorithm: DigestAlgorithm,
     hex: String,
@@ -87,6 +85,14 @@ impl ContentDigest {
         Ok(Self { algorithm, hex })
     }
 
+    /// The BLAKE3 digest of `bytes`, the algorithm `grundyctl` publishes with.
+    pub fn of_blake3(bytes: &[u8]) -> Self {
+        Self {
+            algorithm: DigestAlgorithm::Blake3,
+            hex: blake3::hash(bytes).to_hex().to_string(),
+        }
+    }
+
     pub fn algorithm(&self) -> DigestAlgorithm {
         self.algorithm
     }
@@ -110,6 +116,7 @@ pub struct ObjectRef {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct ObjectRefWire {
     store_id: String,
     bucket: String,
@@ -194,7 +201,8 @@ impl ObjectRef {
 
 /// An object reference signed by a release key. The signature covers
 /// [`descriptor_signature_payload`], not the reference's JSON.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct SignedObjectRef {
     pub payload_kind: String,
     pub schema_version: u32,
@@ -216,7 +224,7 @@ impl SignedObjectRef {
     }
 }
 
-/// The bytes `vactl` signs: compact JSON of the payload kind, schema version,
+/// The bytes a release key signs: compact JSON of the payload kind, schema version,
 /// descriptor object reference, and signing key ID, in that order. The
 /// signature field itself is excluded.
 pub fn descriptor_signature_payload(reference: &SignedObjectRef) -> Result<Vec<u8>> {
@@ -272,12 +280,22 @@ validated_id!(
     "contract id"
 );
 
-/// A component ABI such as `valle:vact@1.0.0`.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(try_from = "String")]
+/// A component ABI such as `grundy:capability@1.0.0`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "String", into = "String")]
 pub struct AbiVersion(String);
 
+impl From<AbiVersion> for String {
+    fn from(value: AbiVersion) -> Self {
+        value.0
+    }
+}
+
 impl AbiVersion {
+    pub fn declared(value: impl Into<String>) -> Result<Self> {
+        Self::try_from(value.into()).map_err(anyhow::Error::msg)
+    }
+
     pub fn as_str(&self) -> &str {
         &self.0
     }
@@ -298,26 +316,38 @@ impl TryFrom<String> for AbiVersion {
     }
 }
 
-/// Host capabilities a descriptor can require. Every value `vactl` can write
-/// is listed so that a release needing one Grundyoke lacks is refused by name
-/// (see `release::SUPPORTED_CAPABILITIES`) rather than failing to parse.
+/// Host functions a component may call. Each maps to functions in the
+/// `host` interface of `wit/capability-v1.wit`; the host refuses a call whose
+/// capability the descriptor did not declare.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum HostCapability {
+    /// `read`
     ReadInputObject,
+    /// `create-output`, `write`, `finish`
     WriteOutputObject,
-    WriteIntermediateObject,
-    ReadClickhouse,
-    ReadPostgres,
-    HttpApprovedSource,
+    /// `emit-progress`
     EmitProgress,
+    /// `log`
     StructuredLog,
+    /// `monotonic-milliseconds`
     MonotonicClock,
+}
+
+impl HostCapability {
+    pub const ALL: [HostCapability; 5] = [
+        HostCapability::ReadInputObject,
+        HostCapability::WriteOutputObject,
+        HostCapability::EmitProgress,
+        HostCapability::StructuredLog,
+        HostCapability::MonotonicClock,
+    ];
 }
 
 /// Per-invocation ceilings. The host's limits are authoritative; a
 /// descriptor's defaults can only tighten them.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct InvocationLimits {
     pub maximum_memory_bytes: u64,
     pub maximum_fuel: u64,
@@ -355,16 +385,17 @@ impl InvocationLimits {
     }
 }
 
-/// The part of a descriptor's builder catalog that Grundyoke shows in tool
-/// descriptions. Ports, configuration, tags, and builder kind are ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// How a capability is presented to Wallace and humans in tool discovery.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ComponentCatalog {
     pub display_name: String,
     pub description: String,
 }
 
-/// A signed component descriptor, reduced to the fields Grundyoke uses.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// A signed component descriptor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ComponentDescriptor {
     pub component_id: ComponentId,
     pub version: ComponentVersion,
@@ -414,10 +445,11 @@ impl ComponentDescriptor {
     }
 }
 
-/// A signed release as `vactl publish` prints it. The embedded descriptor is
-/// trusted only after `release::verify_release` has matched it to the signed
-/// descriptor object.
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+/// A signed release as `grundyctl publish` prints it. The embedded descriptor
+/// is trusted only after the host has matched it to the signed descriptor
+/// object.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct ComponentRelease {
     pub component_id: String,
     pub version: String,
@@ -457,22 +489,6 @@ impl ComponentRelease {
     }
 }
 
-/// One finalized guest output.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComponentOutput {
-    pub contract: ContractId,
-    pub bytes: Bytes,
-    pub emitted_records: u64,
-}
-
-/// A guest or host failure reported for one invocation.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ComponentFailure {
-    pub code: String,
-    pub message: String,
-    pub retryable: bool,
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -495,13 +511,12 @@ mod tests {
         }
     }
 
-    /// The exact bytes Valle core's `descriptor_signature_payload` produced
-    /// for this reference at the pinned revision. If this test fails, every
-    /// existing `vactl` signature stops verifying.
+    /// The exact signed bytes. If this test fails, every published release
+    /// signature stops verifying.
     #[test]
-    fn signature_payload_bytes_match_vactl() -> Result<()> {
+    fn signature_payload_bytes_are_stable() -> Result<()> {
         let expected = concat!(
-            r#"{"payload_kind":"component_descriptor","schema_version":3,"#,
+            r#"{"payload_kind":"capability_descriptor","schema_version":1,"#,
             r#""object":{"store_id":"primary","bucket":"virgil-components","#,
             r#""object_key":"descriptors/example/1.0.0/descriptor.json","#,
             r#""digest":{"algorithm":"blake3","hex":"abababababababababababababababababababababababababababababababab"},"#,
@@ -528,6 +543,15 @@ mod tests {
             r#"{"store_id":"p","bucket":"b","object_key":"../x","digest":{"algorithm":"sha256","hex":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"},"size_bytes":1,"media_type":"x/y"}"#,
         );
         assert!(parsed.is_err(), "deserialization runs the same checks");
+    }
+
+    #[test]
+    fn documents_refuse_unknown_fields() {
+        let catalog = r#"{"display_name":"CSV","description":"Converts.","tags":[]}"#;
+        assert!(serde_json::from_str::<ComponentCatalog>(catalog).is_err());
+        let digest = r#"{"algorithm":"blake3","hex":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa","x":1}"#;
+        assert!(serde_json::from_str::<ContentDigest>(digest).is_err());
+        assert!(serde_json::from_str::<HostCapability>(r#""read_postgres""#).is_err());
     }
 
     #[test]

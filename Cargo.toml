@@ -11,6 +11,9 @@ members = [
     "crates/cmcp",
     "crates/wallace",
     "crates/preference",
+    "crates/capability",
+    "crates/capability-sdk",
+    "crates/grundyctl",
     "components/fec-indiv",
 ]
 
@@ -35,8 +38,3 @@ serde_json = "1"
 sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "signal", "sync", "time"] }
 
-# Vact owns the canonical `valle:vact@1.0.0` WIT and its generated Wasmtime
-# host bindings, pinned by revision to its canonical repository. See
-# docs/components/vact.md for building against a local checkout. Grundyoke
-# owns its copy of the release wire format (docs/decisions/0011).
-vact-host-bindings = { git = "ssh://git@gitlab.com/algrundy/vact.git", rev = "f32f4bdf5c4daf3779254cd8dc8b733fdb3d7b0f" }

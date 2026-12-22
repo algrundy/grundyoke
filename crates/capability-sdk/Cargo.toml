@@ -1,0 +1,9 @@
+[package]
+name = "capability-sdk"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+description = "Guest-side SDK for Grundyoke capability components (grundy:capability@1.0.0)"
+
+[dependencies]
+wit-bindgen = "0.51"

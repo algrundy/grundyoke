@@ -173,12 +173,15 @@ impl Coordinator {
         let mut statement = db.prepare(
             "SELECT r.tool, r.release,
                 (SELECT group_concat(v.version, ', ') FROM component_releases v
-                 WHERE v.tool=r.tool AND v.status='approved')
+                 WHERE v.tool=r.tool AND v.status='approved' AND v.abi=?1)
              FROM component_releases r
-             WHERE r.id IN (SELECT max(id) FROM component_releases WHERE status='approved' GROUP BY tool)
+             WHERE r.id IN (SELECT max(id) FROM component_releases
+                            WHERE status='approved' AND abi=?1 GROUP BY tool)
              ORDER BY r.tool",
         )?;
-        let rows = statement.query_map([], |row| {
+        // Releases built for a retired ABI (such as `valle:vact@1.0.0`) stay
+        // recorded but are no longer offered as tools.
+        let rows = statement.query_map([capability_abi()], |row| {
             Ok((
                 row.get::<_, String>(0)?,
                 row.get::<_, String>(1)?,
@@ -303,12 +306,12 @@ impl Coordinator {
         let requested_version = args.as_ref().ok().and_then(|args| args.version.clone());
         // Prefer an approved release; an unapproved match is still selected so
         // the policy records why it was refused.
-        let (release_id, version, status, effect, release) = tx
+        let (release_id, version, status, effect, release, abi) = tx
             .query_row(
-                "SELECT id, version, status, effect, release FROM component_releases
+                "SELECT id, version, status, effect, release, abi FROM component_releases
                  WHERE tool=?1 AND (?2 IS NULL OR version=?2)
-                 ORDER BY status='approved' DESC, id DESC LIMIT 1",
-                params![tool, requested_version],
+                 ORDER BY abi=?3 DESC, status='approved' DESC, id DESC LIMIT 1",
+                params![tool, requested_version, capability_abi()],
                 |row| {
                     Ok((
                         row.get::<_, i64>(0)?,
@@ -316,6 +319,7 @@ impl Coordinator {
                         row.get::<_, String>(2)?,
                         row.get::<_, String>(3)?,
                         row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
                     ))
                 },
             )
@@ -339,6 +343,12 @@ impl Coordinator {
         let attempt_id = tx.last_insert_rowid();
 
         let pinned = (|| -> Result<_> {
+            ensure!(
+                abi == capability_abi(),
+                "{tool}@{version} was built for the retired ABI {abi}; rebuild it against \
+                 capability-sdk ({}) and register it with grundyctl under a new version",
+                capability_abi()
+            );
             let release: ComponentRelease = serde_json::from_str(&release)?;
             let args = args?;
             let digest = vact::parse_label(&args.input)
@@ -535,6 +545,11 @@ impl Coordinator {
         .await
         .context("CPM worker ended unexpectedly")?
     }
+}
+
+/// The component ABI this host links against.
+fn capability_abi() -> &'static str {
+    cruntime::vact::ABI
 }
 
 fn epoch_ms() -> i64 {
