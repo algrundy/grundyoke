@@ -6,20 +6,27 @@ The decision record is [0003](../decisions/0003-vact-component-hosting.md). Veri
 
 ## Building
 
-Grundyoke depends on Vact's `vact-host-bindings` and Valle's `core` crate, pinned by revision to their GitLab repositories over SSH. With GitLab access, `cargo build --locked -p grundyoke` fetches them.
+Grundyoke depends on Vact's `vact-host-bindings`, pinned by revision to its GitLab repository over SSH. With GitLab access, `cargo build --locked -p grundyoke` fetches it. Grundyoke does not depend on Valle. The signed release format is Grundyoke's own copy, in `crates/cruntime/src/vact/wire.rs` ([decision 0011](../decisions/0011-own-vact-release-format.md)).
 
-To build from local checkouts instead, for example offline, point Git at them for the duration of the command. Nothing is written to Git or Cargo configuration:
+To build from a local checkout instead, for example offline, point Git at it for the duration of the command. Nothing is written to Git or Cargo configuration:
 
 ```sh
-export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=2 \
+export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=1 \
   GIT_CONFIG_KEY_0=url.$HOME/flatfoot-intelligence/vact.insteadOf \
-  GIT_CONFIG_VALUE_0=ssh://git@gitlab.com/algrundy/vact.git \
-  GIT_CONFIG_KEY_1=url.$HOME/flatfoot-intelligence/valle.insteadOf \
-  GIT_CONFIG_VALUE_1=ssh://git@gitlab.com/algrundy/valle.git
+  GIT_CONFIG_VALUE_0=ssh://git@gitlab.com/algrundy/vact.git
 cargo build --locked -p grundyoke
 ```
 
-The checkouts must contain the pinned revisions (`Cargo.toml` names them). Adjust the paths to wherever the repositories are checked out.
+The checkout must contain the pinned revision (`Cargo.toml` names it). Adjust the path to wherever the repository is checked out.
+
+### Release format compatibility
+
+`vactl` writes releases with Vact's own copy of the format, so Grundyoke's copy must match it. Two places are byte-sensitive. Both are pinned by tests with reference bytes produced by `vactl`'s format code:
+
+- The signed payload: compact JSON of `payload_kind`, `schema_version`, the descriptor `ObjectRef` (fields in declaration order), and `signing_key_id`. Test: `wire::tests::signature_payload_bytes_match_vactl`.
+- The descriptor schema version Grundyoke accepts: `COMPONENT_DESCRIPTOR_SCHEMA_VERSION` (3).
+
+Grundyoke parses only the descriptor fields it uses. Registration still refuses a release whose embedded descriptor differs in any way from the signed descriptor object, because the two are compared as whole JSON documents.
 
 ## Operator workflow
 
@@ -115,4 +122,4 @@ State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifact
 
 ## Removal
 
-Delete `crates/cruntime/src/vact/`, `crates/cpm/src/components.rs`, the component tables in `crates/cpm/src/schema.sql`, `policies/local-components.star` and its `crules` entry points, the component branch in `cmcp`, the `register`, `releases`, and `artifact` commands, and the two git dependencies. The FEC slice does not use any of them.
+Delete `crates/cruntime/src/vact/`, `crates/cpm/src/components.rs`, the component tables in `crates/cpm/src/schema.sql`, `policies/local-components.star` and its `crules` entry points, the component branch in `cmcp`, the `register`, `releases`, and `artifact` commands, and the `vact-host-bindings` git dependency. The FEC slice does not use any of them.

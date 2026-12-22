@@ -25,6 +25,5 @@ regex = "1"
 tempfile = "3"
 tokio.workspace = true
 vact-host-bindings.workspace = true
-valle-core.workspace = true
 wasmtime = { version = "47", default-features = false, features = ["anyhow", "component-model", "cranelift", "runtime", "std"] }
 zip = { version = "4", default-features = false, features = ["deflate"] }

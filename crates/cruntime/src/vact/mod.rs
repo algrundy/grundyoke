@@ -7,7 +7,8 @@
 //! ## Reused implementations
 //!
 //! - WIT and generated Wasmtime bindings: Vact's `vact-host-bindings`.
-//! - Release, descriptor, digest, limit, and output types: Valle core.
+//! - Release, descriptor, digest, limit, and output types: Grundyoke's own
+//!   copy of the `vactl` wire format in `wire.rs` (decision 0011).
 //! - Host functions, signature and digest checks, and the compiled cache:
 //!   ported from Valle's `vworker` (see each submodule).
 //!
@@ -34,6 +35,7 @@
 mod cache;
 mod host;
 mod release;
+mod wire;
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
@@ -53,11 +55,10 @@ pub use release::{
     Keyring, MAX_RELEASE_OBJECT_BYTES, VerifiedRelease, blake3, label, parse_label, read_capped,
     verify_bytes, verify_release,
 };
-pub use valle_core::components::{ComponentDescriptor, ContractId};
-pub use valle_core::jobs::InvocationLimits;
-pub use valle_core::objects::ContentDigest;
-pub use valle_core::releases::ComponentRelease;
-pub use valle_core::runtime::{ComponentFailure, ComponentOutput};
+pub use wire::{
+    ComponentDescriptor, ComponentFailure, ComponentId, ComponentOutput, ComponentRelease,
+    ComponentVersion, ContentDigest, ContractId, InvocationLimits, ObjectRef, validate_token,
+};
 
 use cache::CompiledCache;
 use host::{HostState, failure};

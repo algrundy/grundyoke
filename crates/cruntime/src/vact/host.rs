@@ -10,8 +10,7 @@ use std::time::Instant;
 
 use bytes::Bytes;
 use vact_host_bindings::valle::vact::host as abi_host;
-use valle_core::components::{ContractId, HostCapability};
-use valle_core::runtime::{ComponentFailure, ComponentOutput};
+use super::wire::{ComponentFailure, ComponentOutput, ContractId, HostCapability};
 use wasmtime::StoreLimits;
 
 const MAXIMUM_LOG_MESSAGE_BYTES: usize = 8 * 1024;

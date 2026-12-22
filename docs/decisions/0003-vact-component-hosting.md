@@ -3,6 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-07
 - Decided by: pending
+- Partly superseded by [0011](0011-own-vact-release-format.md) (2026-12-22). Grundyoke no longer depends on Valle `core`. It owns a copy of the release format and Sact protocol types it uses, and compares descriptors as whole JSON documents. The `vact-host-bindings` dependency and the rest stand.
 
 ## Context
 

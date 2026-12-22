@@ -50,7 +50,7 @@ tests/        Cross-crate and user-facing workflow tests
 
 ## Development
 
-Use a current stable Rust toolchain. This slice was verified with Rust 1.100. Two dependencies come from pinned Vact and Valle revisions on GitLab. To build from local checkouts, see [Building](docs/components/vact.md#building).
+Use a current stable Rust toolchain. This slice was verified with Rust 1.100. One dependency, Vact's `vact-host-bindings`, comes from a pinned revision on GitLab. To build from a local checkout, see [Building](docs/components/vact.md#building).
 
 ```
 export DUCKDB_DOWNLOAD_LIB=1

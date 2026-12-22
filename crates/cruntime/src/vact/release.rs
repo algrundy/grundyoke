@@ -1,7 +1,7 @@
 //! Verification of signed Vact releases read from a local object directory.
 //!
-//! The wire format is Valle core's `ComponentRelease`, produced by `vactl`.
-//! The keyring and digest checks are ported from Valle's
+//! The wire format is the `ComponentRelease` that `vactl` produces, modelled
+//! in `wire.rs`. The keyring and digest checks were ported from Valle's
 //! `vworker/src/adapters/cache/{keyring,aux}.rs`; the WIT and ABI checks match
 //! `vworker/src/adapters/wasmtime.rs`. Nothing here touches durable state:
 //! CPM decides whether a verified release is approved and records it.
@@ -14,11 +14,12 @@ use std::path::{Component as PathComponent, Path};
 use anyhow::{Context, Result, ensure};
 use base64::{Engine as _, engine::general_purpose::STANDARD};
 use ed25519_dalek::{Signature, Verifier, VerifyingKey};
+use serde_json::Value;
 use sha2::{Digest as _, Sha256};
-use valle_core::components::{ComponentDescriptor, HostCapability};
-use valle_core::objects::{ContentDigest, DigestAlgorithm, ObjectRef, SignedObjectRef};
-use valle_core::releases::{
+
+use super::wire::{
     COMPONENT_DESCRIPTOR_PAYLOAD_KIND, COMPONENT_DESCRIPTOR_SCHEMA_VERSION, ComponentRelease,
+    ContentDigest, DigestAlgorithm, HostCapability, ObjectRef, SignedObjectRef,
     descriptor_signature_payload,
 };
 
@@ -120,11 +121,19 @@ pub fn verify_release(
 
     // The signature covers the descriptor object reference. The embedded
     // descriptor is only trusted once it equals that exact signed object.
+    // Compare whole JSON documents rather than parsed descriptors: Grundyoke
+    // parses only the fields it uses, and an unparsed field must not be able
+    // to differ unnoticed. (Map key order does not matter; values must match
+    // exactly, so a release whose two copies differ only in, say, hex case
+    // is refused. `vactl` writes both copies from one value.)
     let descriptor_bytes = read_object(objects, &release.descriptor_ref.object, "descriptor")?;
-    let signed: ComponentDescriptor =
+    let signed: Value =
         serde_json::from_slice(&descriptor_bytes).context("parse signed descriptor object")?;
+    let embedded = serde_json::from_str::<Value>(release_json)?
+        .get_mut("descriptor")
+        .map(Value::take);
     ensure!(
-        signed == release.descriptor,
+        embedded.as_ref() == Some(&signed),
         "release descriptor differs from the signed descriptor object"
     );
     let descriptor = &release.descriptor;

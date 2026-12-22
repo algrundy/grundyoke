@@ -36,8 +36,7 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "signal", "sync", "time"] }
 
 # Vact owns the canonical `valle:vact@1.0.0` WIT and its generated Wasmtime
-# host bindings; Valle core owns the signed release wire format. Both are
-# pinned by revision to their canonical repositories. See
-# docs/components/vact.md for building against local checkouts.
+# host bindings, pinned by revision to its canonical repository. See
+# docs/components/vact.md for building against a local checkout. Grundyoke
+# owns its copy of the release wire format (docs/decisions/0011).
 vact-host-bindings = { git = "ssh://git@gitlab.com/algrundy/vact.git", rev = "f32f4bdf5c4daf3779254cd8dc8b733fdb3d7b0f" }
-valle-core = { package = "core", git = "ssh://git@gitlab.com/algrundy/valle.git", rev = "c2d905e94f10cb2eab58ca4b04bf90e20ad7ac00" }

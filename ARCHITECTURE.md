@@ -52,7 +52,7 @@ Each crate's `lib.rs` or `main.rs` holds the authoritative short description of 
 
 ## 4. Dependency boundaries
 
-These are **architectural permissions**, not a list of current Cargo dependencies. Add a dependency edge only when an implementation needs it, and only if this table permits it. External contract crates are not internal edges: `cruntime` depends on Vact's `vact-host-bindings` and Valle's `core` for the Vact ABI and release format ([decision 0003](docs/decisions/0003-vact-component-hosting.md)), and `cpm` uses them only through `cruntime::vact`.
+These are **architectural permissions**, not a list of current Cargo dependencies. Add a dependency edge only when an implementation needs it, and only if this table permits it. External contract crates are not internal edges: `cruntime` depends on Vact's `vact-host-bindings` for the Vact ABI ([decision 0003](docs/decisions/0003-vact-component-hosting.md)), and `cpm` uses it only through `cruntime::vact`. Grundyoke owns its copy of the signed release format and the Sact service protocol types (`cruntime/src/vact/wire.rs`, `cruntime/src/service.rs`; [decision 0011](docs/decisions/0011-own-vact-release-format.md)). It does not depend on Valle.
 
 | Crate | Permitted internal dependencies |
 |---|---|
