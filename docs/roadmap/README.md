@@ -8,21 +8,21 @@ Last updated 2026-12-23.
 
 | Item | What is needed |
 |---|---|
+| [Desktop viewer](../plans/completed/0016-thread-viewer.md#verification) | Verified on Smackstation 4810. Review the Fifth review amendment and branch `thread-viewer`. |
 | [0018](../decisions/0018-thread-centric-analytics.md) slice 1 ([plan 0015](../plans/active/0015-threads.md)) | Review the implementation; accept 0018 or change it. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |
 
 ## Next, in proposed order
 
-1. **0018 slice 5, first part: the desktop thread viewer** ([plan 0016](../plans/active/0016-thread-viewer.md)). Moved ahead by the lead on 2026-12-23: threads on the left, views grouped by thread, thread summaries saved as views, runs on the right. Profile controls stay for later. Needs a 0018 amendment for summaries as views first.
-2. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
-3. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
-4. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
-5. **0018 slice 5, rest: profile controls, labels and renaming in the desktop.**
-6. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
-7. **0016: remove the external Sact service path.**
-8. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
-9. **0013 capability registry** (design only so far).
+1. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
+2. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
+3. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
+4. **0018 slice 5, rest: profile controls, labels and renaming in the desktop.**
+5. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
+6. **0016: remove the external Sact service path.**
+7. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
+8. **0013 capability registry** (design only so far).
 
 ## Backlog
 

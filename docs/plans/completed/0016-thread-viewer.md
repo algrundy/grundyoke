@@ -1,9 +1,9 @@
 # 0016 — Thread viewer in the desktop (decision 0018, slice 5)
 
 - **Owner:** Codex (development agent). **Reviewer:** the human lead.
-- **Status:** Not started. The lead directed this slice on 2026-12-23, ahead of slices 2–4.
-- **Decision record:** [0018](../../decisions/0018-thread-centric-analytics.md), "Surfaces" (Desktop row) and "Build order", item 5. One part of this plan, thread summaries as views, is not yet in 0018. See [Step 1](#step-1--amend-0018-before-writing-code).
-- **Builds on:** [0015](0015-threads.md) (slice 1: threads and prompt-run records, merged to `main` at `4a738ec`), and the views of [0010](0010-wallace-investigation-views.md).
+- **Status:** Implemented and verified on 2026-12-23. The lead directed this slice on 2026-12-23, ahead of slices 2–4.
+- **Decision record:** [0018](../../decisions/0018-thread-centric-analytics.md), "Surfaces" (Desktop row) and "Build order", item 5. One part of this plan, thread summaries as views, was added in the Fifth review of 0018. See [Step 1](#step-1--amend-0018-before-writing-code).
+- **Builds on:** [0015](../active/0015-threads.md) (slice 1: threads and prompt-run records, merged to `main` at `4a738ec`), and the views of [0010](../active/0010-wallace-investigation-views.md).
 
 ## Objective
 
@@ -41,7 +41,7 @@ Aim for intuitive over clever.
 
 1. [INVARIANTS.md](../../../INVARIANTS.md), and [invariant-checks.md](../../invariant-checks.md) rows 02, 09, 12, 14, 15, 16, 25.
 2. [0018](../../decisions/0018-thread-centric-analytics.md) in full, and the [decision index](../../decisions/README.md), including **Rejected and removed**.
-3. [0015-threads.md](0015-threads.md) (what slice 1 built) and the threads runbook, [runbooks/components/threads.md](../../runbooks/components/threads.md).
+3. [0015-threads.md](../active/0015-threads.md) (what slice 1 built) and the threads runbook, [runbooks/components/threads.md](../../runbooks/components/threads.md).
 4. [runbooks/desktop.md](../../runbooks/desktop.md) and [runbooks/remote.md](../../runbooks/remote.md).
 
 ## The happy path (what the lead will do to test it)
@@ -171,8 +171,28 @@ Smackstation (`smackman@192.168.0.73`) has no GitLab credentials. Code goes over
 
 ## Progress
 
-- 2026-12-23: plan written for handoff. Nothing built.
+- 2026-12-23 — Amended Proposed 0018 before implementation under the lead's direction. This slice extends decisions 0007, 0009 and 0014. The desktop reads CPM counts and full run receipts. It follows the ID cursors before ordering threads by activity. The server appends the actual UTC capture time to the confirmed title.
+- Rehearsed the table rebuild against an in-memory copy of remote-verify. The writer transaction renames the old self-referencing table, recreates the schema and triggers, copies explicit columns, drops the old table and checks foreign keys. No parallel store. The first regression fixture omitted a dataset trigger column. Replaced it with the full schema and reran the suite.
+- Deployed branch `thread-viewer` via Smackstation's `incoming` ref at `b9eea92`. No local edits to stash there. Checked idle before the backup and again before TERM. Backup on Smackstation at `/home/smackman/.local/state/grundyoke/remote-verify.backup-pre-thread-viewer-20261223`. Compared the SQLite file and token before restart. Reused the token, state, model, environment, tmux session and 4810 binding from Step 4. Left 4811 and 4812 alone. No GitLab push or merge.
 
 ## Verification
 
-Not started.
+### Checks on 2026-12-23
+
+- Mac checkout — `cargo check --workspace --tests`, `cargo clippy --workspace --tests`, `npm run build` and `npm test` in ui/desktop (19 passed), `python3 scripts/check-crate-edges.py` and `python3 scripts/check-doc-links.py` passed. The fake CLI and HTTP tests exercise selection, continuation, filtering and save requests. The renderer helper test covers paging, grouping and failure restoration (02, 16).
+- Smackstation checkout — Step 4 build and `cargo test --workspace` passed (87 tests). `migration_preserves_result_chain_and_triggers` checks lineage and immutability (12). `summary_snapshot_has_lineage_and_excludes_itself` checks recorded failure, source, filtering and immutable rows after a second save (09, 15, 16). `snapshot_arguments_are_closed` checks strict input. `threads_hold_prompt_runs_and_change_only_between_runs` checks HTTP 409 for a concurrent save. See the [invariant map](../../invariant-checks.md).
+- CLI on isolated Smackstation state `/tmp/tmp.hewjPHSVoD` — thread 1, run 1 recorded the empty tool chart failure. Run 2 saved a model chart with a custom title as view 2, result 1. The filtered observer returned it.
+
+### Live Electron through run-smackstation.py, remote-verify on 4810
+
+| Thread | Runs | Evidence |
+|---|---|---|
+| 1 | 17, 18, 21, 22 | Run 17 called dataset_catalog (attempt 119). Save was disabled while active. Run 18 joined it. Switched back from thread 2, restored both receipts, filtered down to run 17 by tool and cleared the filter. Run 21 continued thread 1. Human run 22 saved attempts by tool as view 121, result 3, at 20:43:15 UTC. Opened receipt 22 with its one view_save attempt. |
+| 2 | 19, 20 | New thread started with run 19. Human run 20 saved runs by status as view 120, result 2, at 20:42:20 UTC. |
+| Unthreaded | 16 older runs | Opened the group and the pre-migration connection graph, view 69 from run 11 over result 1. |
+
+Quit and relaunched Electron. Thread 1 appeared first with four runs, ahead of thread 2 with two. Reopened thread 1 and saw all four receipts. Model filtering showed three Wallace runs and completed status included the human run. Views expanded thread 1 first with thread 2 and Unthreaded collapsed, each with one view. Reopening 121 showed dataset_catalog × 1 while the current summary also included view_save. The composer disclosed the missing context and the chart showed its capture time (14). Counts and category names come from CPM analytics (25). Live `GET /views?thread=1` returned only 121. Health was idle, integrity_check returned ok and foreign_key_check returned no rows.
+
+### Not verified
+
+No real local-mode Electron run on the Mac, manual narrow-window check, live failed or interrupted Wallace run, live competing POST or backup restore. Busy refusal and failure handling have automated coverage. Rolling context, profile controls, renaming and isolation remain out of scope.

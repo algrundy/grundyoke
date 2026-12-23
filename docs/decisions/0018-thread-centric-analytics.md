@@ -23,7 +23,7 @@
   - **Fifth review (2026-12-23, lead-directed).** Implement the desktop viewer ahead of slices 2–4, with threads left, conversation center and runs and analytics right. Group views by the thread of their saving attempt's run, including Unthreaded. Keep profile controls for later.
     - A human can save one summary chart through `thread save-view` or `POST /threads/{id}/views`. Hold the run slot (409 while busy) and writer lock. Record a human run and one deterministic `view_save` attempt including failures. Use CPM's thread analytics immediately before the save run so the chart excludes itself.
     - Store the counts as immutable Parquet with a `query_results` source thread and snapshot time. Title the bar view “as of” that UTC time. Rebuild the SQLite table transactionally with exactly one revision, result or thread source, retaining IDs, foreign keys and append-only triggers. Stop for review if the rebuild cannot preserve them.
-    - Reject live recomputation on open because it would change the evidence behind a receipt (09, 12, 15, 16). See [plan 0016](../plans/active/0016-thread-viewer.md) for checks.
+    - Reject live recomputation on open because it would change the evidence behind a receipt (09, 12, 15, 16). See [plan 0016](../plans/completed/0016-thread-viewer.md) for checks.
 - The design below was written by a development agent to that direction.
 - Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0014-remote-wallace-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Proposed), and [0020](0020-transient-data-configurable-tools.md) (configuration rather than constants).
 

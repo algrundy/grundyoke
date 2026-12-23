@@ -1,6 +1,6 @@
 # Threads and prompt runs
 
-Decision [0018](../../decisions/0018-thread-centric-analytics.md), slices 1 and 5 ([viewer](../../plans/active/0016-thread-viewer.md)). Work item [0015](../../plans/active/0015-threads.md).
+Decision [0018](../../decisions/0018-thread-centric-analytics.md), slices 1 and 5 ([viewer](../../plans/completed/0016-thread-viewer.md)). Work item [0015](../../plans/active/0015-threads.md).
 
 A **prompt run** is one prompt given to Wallace and the run that answers it. A **thread** is a circuit of prompt runs: an investigation that orders its runs over time. Each Wallace run belongs to a thread. A thread can be labeled, and its profile, which today holds the model, can change between runs. Every run records the model it actually ran on.
 
