@@ -1,6 +1,6 @@
 # 0004 — External components and services
 
-- Status: Accepted
+- Status: Accepted. The Sact bullet is superseded by [0016](0016-retire-external-sact-services.md) (accepted 2026-12-23): the external service path is removed.
 - Date: 2026-12-07
 - Decided by: project lead
 - Supersedes the single-repository restriction in [0001](0001-repository-structure-and-crate-boundaries.md).

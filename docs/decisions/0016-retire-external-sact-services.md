@@ -1,9 +1,9 @@
 # 0016 — Retire the external Sact service path
 
-- Status: **Proposed**. The direction (drop the external Sact services dependency, keep the internal `sact` crate) was set by the human lead on 2026-12-22. The details below were written by a development agent and await review.
+- Status: **Accepted** by the human lead on 2026-12-23, after the removal was verified. The direction (drop the external Sact services dependency, keep the internal `sact` crate) was set by the lead on 2026-12-22. The details were written by a development agent. See the lead's note on future services under [Acceptance](#acceptance).
 - Date: 2026-12-22
-- Decided by: pending. The removal slice below was directed by the human lead through [plan 0019](../plans/active/0019-gemini-handoff.md), task 5, on 2026-12-23. The decision status stays Proposed until the lead accepts it.
-- Supersedes, if accepted, the Sact bullet of [0004](0004-external-components-and-services.md) and decision 8 of [0012](0012-capability-contract-in-grundyoke.md).
+- Decided by: human lead. The removal slice below was directed through [plan 0019](../plans/active/0019-gemini-handoff.md), task 5, on 2026-12-23.
+- Supersedes the Sact bullet of [0004](0004-external-components-and-services.md) and decision 8 of [0012](0012-capability-contract-in-grundyoke.md).
 
 ## Context
 
@@ -75,3 +75,10 @@ The checklist above was carried out on branch `isolation`. Evidence: [plan 0019,
 - **Behavior now:** a retired tool name is refused as "unknown Grundyoke capability", the same answer any unknown name gets.
 - **Side effect:** `cargo check -p cpm` now builds on its own. Before, `cruntime::service` needed reqwest's `json` feature, which only workspace unification supplied.
 - **No listed check was retired.** The two removed tests are not in the [check map](../invariant-checks.md).
+
+## Acceptance
+
+The lead accepted this record on 2026-12-23 and added a note on future services:
+
+- **The record overstates how hard a service would be.** A capability that needs a long-running process could be a local daemon, with a signed component as its utility: the routine that holds the capability's logic. The daemon owns only the process, and the component stays the unit Grundyoke verifies, approves and records.
+- **The requirement stands.** Grundyoke does not depend on the external Sact repository, its protocol, or its registration path, and a future service still arrives through its own record (decision 5). That record should start from the daemon-plus-component shape above rather than from the retired protocol.

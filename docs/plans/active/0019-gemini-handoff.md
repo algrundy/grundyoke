@@ -54,7 +54,12 @@ The preamble no longer names a source. Smackstation (`smackman@192.168.0.73`) ra
 | Non-FEC question (thread 3, run 25) | "What did Wallace do in run 23?" It reported attempts 132 and 133 in order, both completed, nothing failed, and result 5, from `run_inspect`. Two slips: it said "approximately 2 seconds" for 21:57:48–21:57:56, and "publish" for saving a result. |
 | Cross-thread question (thread 4, run 24) | Asked about run 18 from another thread. `run_inspect` refused it ("scoped to the active thread", 0018), and Wallace reported the refusal. It then guessed the run had been "evicted or removed", which the receipts don't say. This is model variance on a question the thread rules refuse, not a preamble change. |
 
-The SEC path was not exercised: Smackstation has no `SEC_USER_AGENT`, and setting one needs the operator's contact identity.
+**SEC path** (run later the same day, once the lead had set `SEC_USER_AGENT` in Smackstation's shell; script `scratch/sec-preamble-demo.sh`, logs `logs/sec-preamble-demo.log` and `-2.log`, same state). Both runs record preamble `e9a5b045…9acd`, the task 5 text, which carries the same source-free rule.
+
+| Run | Result |
+|---|---|
+| 26 (thread 5) | Asked for C.H. Robinson's FY2023 `Revenues`. Attempts 150–154 and later fetched and retained the Company Concept response (`blake3:0e679cf3…a6f8`) and correctly returned `matched: 0`: the retained file holds `Revenues` facts only for fiscal years 2009–2018, after which the issuer tagged revenue under another concept. The question named the wrong concept. Wallace reported no match honestly, but then guessed at reasons, one of them false (that the FY2023 10-K might not be available yet). It also repeated the same call about ten times and sent the CIK as the string `"1.043277e+06"` 25 times; each such call was refused by the argument schema and recorded as a failed attempt (16). |
+| 27 (thread 6) | Same question with concept `RevenueFromContractWithCustomerExcludingAssessedTax`. One call, attempt 189, `matched: 3`, retained source `blake3:5fd6b926…953f`. The answer gives `$17,596,443,000` and the three 10-K accessions `0001043277-24-000011`, `-25-000012` and `-26-000009`, all matching the receipt's exact value `17596443000`. It did not cite the retained source digest, which the tool's description asks for. |
 
 ### Limits (step 3, before any change)
 
@@ -107,26 +112,26 @@ Regression test: `a_retired_service_call_stays_readable_and_is_not_served` write
 |---|---|
 | 07 Deterministic work outside the model | Unchanged. The FEC table procedure moved to `fec_propose_table`'s description, and checks still decide. |
 | 08 Data out of model context | `query_rows_and_timeouts_default_bound_and_refuse` pins response rows, the save preview and timeouts. |
-| 09 Observable work | Every refused argument is a recorded failed attempt (bounds test). Preamble digests recorded per run (runs 23–25, 9). |
+| 09 Observable work | Every refused argument is a recorded failed attempt (bounds test). Preamble digests recorded per run (runs 23–27, 9). |
 | 10 Humans first-class | Unchanged. The same tools over MCP and CLI. `register` remains the operator's registration path. |
 | 12 History preserved | Old preamble `337eee8c…` unchanged on runs 17–22. `a_retired_service_call_stays_readable_and_is_not_served`. Runs 3 and 4 identical through `run_inspect` and `inspect`. |
 | 13 Authority with the human | Full-import consent, policies and the guard are unchanged. 0023 keeps ceilings out of Wallace's reach. |
 | 14 Evidence vs inference | Run 23 described names as reported, not identified people. Run 24 shows a model guess after a refusal (recorded above). |
-| 15 Traceable findings | Run 23's figures match attempt 133. Run 9's output digest matches attempt 8's receipt. |
+| 15 Traceable findings | Run 23's figures match attempt 133. Run 27's figure and accessions match attempt 189. Run 9's output digest matches attempt 8's receipt. |
 | 16 Visible failure | Over-limit and invalid values are recorded as failed attempts, never clamped. Failed service attempt 3 stays readable. |
-| 17 User-facing path | Wallace runs 23, 25 and 9, the MCP `tools/list` and `tools/call` checks, and CLI `inspect`. |
+| 17 User-facing path | Wallace runs 23, 25, 26, 27 and 9, the MCP `tools/list` and `tools/call` checks, and CLI `inspect`. |
 | 21 Vertical slices | The removal was verified from CLI and MCP through receipts. 0023's follow-up names its own end-to-end checks. |
-| 24 Decisions first | Contract and configuration changes stopped at Proposed 0023. The removal was directed under Proposed 0016, and the record says so. |
+| 24 Decisions first | Contract and configuration changes stopped at Proposed 0023. The removal was directed while 0016 was Proposed, and the record says so. The lead accepted 0016 afterwards. |
 | 25 Configurable tools | The preamble names no source. Remaining fixed values each state a reason (inventory and 0023). |
 
 **Decision gates for the lead.**
 
 - [0023](../../decisions/0023-hard-coding-review.md): retire `fec_import`, ceilings as host configuration, and where FEC dataset specs live.
-- Accepting [0016](../../decisions/0016-retire-external-sact-services.md), whose removal is now built and verified.
+- ~~Accepting [0016](../../decisions/0016-retire-external-sact-services.md)~~: accepted by the lead on 2026-12-23, with a note that a future service could be a local daemon with a component as its routine.
 
 **Not verified.**
 
-- The SEC path after the description change: Smackstation has no `SEC_USER_AGENT`.
+- The SEC path with a model that keeps argument types straight. qwen3.5:9b sent the CIK as a string in run 26, and the schema refused it each time.
 - A real Sact service. The receipt came from a stand-in that speaks the protocol, against `moto` rather than MinIO.
 - The desktop against a state with service receipts.
 - The live server on port 4810, which is not deployed (no live-state changes).
