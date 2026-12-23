@@ -49,3 +49,4 @@ What becomes easier, what becomes harder, what follow-up is required.
 | [0012](0012-capability-contract-in-grundyoke.md) | Grundyoke owns the capability contract; capability repositories hold capabilities only | Proposed (direction set by the human lead) |
 | [0013](0013-capability-registry.md) | Capability sources: a registry for connecting independent capability repositories | Proposed (design only; open questions for the human lead) |
 | [0014](0014-remote-wallace-execution.md) | Remote Wallace execution (`grundyoke serve` and remote Electron transport) | Proposed |
+| [0015](0015-temperament.md) | Temperament: Wallace's behavioral parameters, held outside the model | Proposed |
