@@ -1,9 +1,11 @@
 <script>
-  import { OUTCOME_LABELS, recordedTime } from './format.js';
+  import RunAnalytics from './RunAnalytics.svelte';
+  import { elapsed, OUTCOME_LABELS, recordedDuration, recordedTime } from './format.js';
 
   let { bridge, working, runs, model, onReceipt, onView, onCancel } = $props();
   let liveReceipt = $state(null);
   let readError = $state('');
+  let filter = $state(null);
 
   // Observe the committed run through the same read-only call as Activity.
   // Wait for each read before polling again, and discard reads on detach.
@@ -48,12 +50,21 @@
   const activeReceipt = $derived(liveReceipt?.runId === working?.runId ? liveReceipt : null);
   const receipts = $derived(orderedReceipts(runs, activeReceipt));
   const attemptCount = $derived(receipts.reduce((total, run) => total + run.attempts.length, 0));
+  const visibleRuns = $derived(receipts.filter((run) => {
+    if (filter?.kind === 'status') return run.status === filter.value;
+    if (filter?.kind === 'tool') return run.attempts.some((attempt) => attempt.capability === filter.value);
+    return true;
+  }));
+
+  function selectFilter(kind, value) {
+    filter = filter?.kind === kind && filter.value === value ? null : { kind, value };
+  }
 </script>
 
-<section class="timeline" aria-label="Run timeline">
+<section class="timeline" aria-label="Run analytics">
   <header>
-    <h2>Run timeline</h2>
-    <p>Runs started or opened in this window, oldest first.</p>
+    <h2>Run analytics</h2>
+    <p>Runs started or opened in this window.</p>
   </header>
 
   <dl class="summary">
@@ -74,13 +85,22 @@
   {#if readError}<p class="read-error" role="status">Live receipt unavailable. Showing the last recorded results. {readError}</p>{/if}
 
   {#if receipts.length}
-    <ol class="runs">
-      {#each receipts as run (run.runId)}
+    <RunAnalytics {receipts} {filter} onFilter={selectFilter} />
+    <div class="timeline-heading">
+      <div><h3>Timeline</h3><p>Showing {visibleRuns.length} of {receipts.length} runs, oldest first.</p></div>
+      {#if filter}
+        <button onclick={() => { filter = null; }}>Clear {filter.kind === 'tool' ? filter.value : (OUTCOME_LABELS[filter.value] ?? filter.value)} filter</button>
+      {/if}
+    </div>
+    {#if visibleRuns.length}
+      <ol class="runs">
+      {#each visibleRuns as run (run.runId)}
+        {@const duration = recordedDuration(run.startedAt, run.finishedAt)}
         <li>
           <article>
             <div class="run-heading">
               <div><strong>Run {run.runId}</strong> <span class:good={run.status === 'completed'} class:problem={['failed', 'interrupted', 'cancelled'].includes(run.status)}>{OUTCOME_LABELS[run.status] ?? run.status}</span></div>
-              <time>{recordedTime(run.startedAt)}</time>
+              <time>{recordedTime(run.startedAt)}{#if duration !== null} · {elapsed(duration)} elapsed{/if}</time>
             </div>
             <h3>{run.objective}</h3>
             {#if run.attempts.length}
@@ -106,7 +126,8 @@
           </article>
         </li>
       {/each}
-    </ol>
+      </ol>
+    {/if}
   {:else if !working}
     <p>Open a recorded run from the sidebar or ask Wallace a question in Conversation.</p>
   {/if}
@@ -123,6 +144,10 @@
   dd{margin:5px 0 0;font-size:15px;font-weight:600;overflow-wrap:anywhere;color:#ddc8f5}
   .live,.run-heading,.actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
   .live,.run-heading{justify-content:space-between}
+  .timeline-heading{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;margin:22px 0 9px}
+  .timeline-heading h3{margin:0}
+  .timeline-heading p{margin:4px 0 0}
+  .timeline-heading button{max-width:100%;font-size:12px;overflow-wrap:anywhere}
   .live{color:#d5c2ec;font-size:12px;padding:10px 12px;background:#211c30;border:1px solid #4b3b65;border-radius:7px;margin-bottom:12px}
   .runs,.tools{list-style:none;margin:0;padding:0}
   .runs{display:grid;gap:12px;border-left:1px solid #4a3b62;margin-left:5px;padding-left:14px}

@@ -29,6 +29,8 @@ Ask Wallace for the recorded names of the recipients in saved result 1 without n
 
 For a labeled graph, keep the committee ID as the node identity, add the name as its label, and verify the eight original pairs and counts are preserved. Record the source result and Committee Master revision so the labels can be reopened. `table_join` pages rows from recorded revision links. `dataset_query` saves results from one source and cannot yet bind a saved result and a reference revision together. The first lookup can be tested independently of any proposal for how to persist the enriched graph.
 
+Use 8, 20, and 40 rows of the same ranked query to check how well the graph reads with increasing density. At each size, see whether an operator can find a named node, read only its connections, and confirm a count from the table. Vary the number of unique nodes and shared endpoints within the existing 40-row save limit before considering a larger limit.
+
 ## Verification
 
 - Rust workspace tests and Clippy passed. The Electron production bundle and nine desktop tests passed.
@@ -37,3 +39,4 @@ For a labeled graph, keep the committee ID as the node identity, add the name as
 - The first version sent a nested column mapping. The model supplied that mapping as a string. The tool now accepts flat column arguments, which the model used in the successful run. The view still stores the mapping as structured receipt data.
 - Tests ran on an isolated copy of the local state.
 - On 2026-12-23, operator screenshots show the Mac desktop connected to Smackstation and reopening run 11, saved result 1, and view 69. The timeline records `dataset_catalog`, `dataset_query`, and `view_save`, with no acquisition attempt. The graph displays eight state-to-committee pairs from the first 100,000 rows of the published 2026 contribution revision and filters the displayed connections when the CA node is selected.
+- Run 14 is an example of partial work that the run analytics must make visible. The live Mac receipt showed 19 attempts and a final failed outcome because the model returned no final report. It still recorded Committee Master revision 2 with prefix coverage and link 1 with 100,000 matched contribution rows and zero unmatched. The run shows field validation errors, a denied full publication, a denied query outside the selected relation, and a successful query using `CMTE_NM`. It recorded no replacement view.

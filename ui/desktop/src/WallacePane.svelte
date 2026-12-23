@@ -199,7 +199,7 @@
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
       <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
-      <button class="quiet" aria-pressed={timelineOpen} onclick={toggleTimeline}>{timelineOpen ? 'Conversation' : 'Timeline'}</button>
+      <button class="quiet" aria-pressed={timelineOpen} onclick={toggleTimeline}>{timelineOpen ? 'Conversation' : 'Analytics'}</button>
       <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>

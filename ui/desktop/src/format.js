@@ -10,8 +10,19 @@ export function elapsed(milliseconds) {
 /** CPM timestamps are UTC without a zone: "2026-12-12 18:45:08". */
 export function recordedTime(text) {
   if (!text) return '';
-  const date = new Date(`${text.replace(' ', 'T')}Z`);
+  const date = new Date(recordedTimestamp(text));
   return Number.isNaN(date.getTime()) ? text : date.toLocaleString();
+}
+
+function recordedTimestamp(text) {
+  if (typeof text !== 'string' || !text) return NaN;
+  const normalized = text.replace(' ', 'T');
+  return Date.parse(/(?:Z|[+-]\d{2}:\d{2})$/i.test(normalized) ? normalized : `${normalized}Z`);
+}
+
+export function recordedDuration(startedAt, finishedAt) {
+  const duration = recordedTimestamp(finishedAt) - recordedTimestamp(startedAt);
+  return Number.isFinite(duration) && duration >= 0 ? duration : null;
 }
 
 export const OUTCOME_LABELS = {
