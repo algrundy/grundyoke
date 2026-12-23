@@ -49,7 +49,41 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
             "ALTER TABLE query_results ADD COLUMN source_link INTEGER REFERENCES table_links(id)",
         )?;
     }
+    // Inside prepare_state's transaction. Only the table itself references
+    // query_results. SQLite retargets that self-reference on rename.
+    if !has_snapshots(db)? {
+        db.execute_batch(
+            "ALTER TABLE query_results RENAME TO old_results;
+            DROP TRIGGER query_results_immutable;
+            DROP TRIGGER query_results_kept;",
+        )?;
+        db.execute_batch(include_str!("schema.sql"))?;
+        db.execute_batch("INSERT INTO query_results(id,attempt_id,digest,rows,bytes,columns,dialect,sql,
+                 sql_sha256,source_revision,source_result,source_link,coverage_note,label,created_at)
+             SELECT id,attempt_id,digest,rows,bytes,columns,dialect,sql,
+                 sql_sha256,source_revision,source_result,source_link,coverage_note,label,created_at
+             FROM old_results;
+             DROP TABLE old_results;")?;
+        ensure!(
+            !db.prepare("PRAGMA foreign_key_check")?.exists([])?,
+            "foreign key failure rebuilding query_results"
+        );
+    }
     Ok(())
+}
+
+fn has_snapshots(db: &Connection) -> Result<bool> {
+    Ok(db
+        .prepare("SELECT 1 FROM pragma_table_info('query_results') WHERE name='source_thread'")?
+        .exists([])?)
+}
+
+fn snapshot_fields(db: &Connection) -> Result<&'static str> {
+    Ok(if has_snapshots(db)? {
+        ", 'source_thread',source_thread,'snapshot_at',snapshot_at"
+    } else {
+        ""
+    })
 }
 
 /// Whether `query_results` records links. A read-only observer may open a
@@ -73,14 +107,14 @@ fn source_link(db: &Connection) -> Result<&'static str> {
 
 /// The revision a saved result's rows were ultimately read from, following
 /// `source_result` back through results saved from results.
-pub(crate) fn root_revision(db: &Connection, result: i64) -> Result<i64> {
+pub(crate) fn root_revision(db: &Connection, result: i64) -> Result<Option<i64>> {
     db.query_row(
         "WITH RECURSIVE chain(revision, parent) AS (
              SELECT source_revision, source_result FROM query_results WHERE id = ?1
              UNION ALL
              SELECT q.source_revision, q.source_result FROM query_results q
              JOIN chain c ON q.id = c.parent)
-         SELECT revision FROM chain WHERE revision IS NOT NULL",
+         SELECT revision FROM chain WHERE parent IS NULL",
         [result],
         |row| row.get(0),
     )
@@ -97,9 +131,9 @@ impl SavedResult {
                          'label', label, 'attempt_id', attempt_id, 'coverage_note', coverage_note,
                          'query', json_object('dialect', dialect, 'sql_sha256', sql_sha256),
                          'source', json_object('revision', source_revision, 'result', source_result,
-                             'link', {}))
+                             'link', {}{}))
                      FROM query_results WHERE id=?1",
-                    source_link(db)?
+                    source_link(db)?, snapshot_fields(db)?
                 ),
                 [id],
                 |row| row.get(0),
@@ -191,13 +225,14 @@ fn list(db: &Connection, offset: u32) -> Result<Value> {
         &format!(
             "SELECT json_group_array(json_object('result_id', id, 'label', label, 'rows', rows,
                  'bytes', bytes, 'dialect', dialect, 'source_revision', source_revision,
-                 'source_result', source_result, 'source_link', {},
+                 'source_result', source_result, 'source_link', {}{},
                  'coverage_note', coverage_note,
                  'columns', (SELECT json_group_array(json_extract(c.value, '$.name'))
                              FROM json_each(columns) c),
                  'created_at', created_at))
              FROM (SELECT * FROM query_results ORDER BY id DESC LIMIT 20 OFFSET ?1)",
-            source_link(db)?
+            source_link(db)?,
+            snapshot_fields(db)?
         ),
         [offset],
         |row| row.get(0),
@@ -230,7 +265,10 @@ fn detail(state: &Path, db: &Connection, id: i64) -> Result<Value> {
     let mut receipt = result.receipt;
     receipt["query"]["sql"] = json!(sql);
     let root = root_revision(db, id)?;
-    let links = crate::datasets::links_from(db, root)?;
+    let links = match root {
+        Some(id) => json!(crate::datasets::links_from(db, id)?),
+        None => json!([]),
+    };
     let mut detail = json!({
         "coverage_note": result.coverage_note,
         "query": {
@@ -243,7 +281,9 @@ fn detail(state: &Path, db: &Connection, id: i64) -> Result<Value> {
         "links": links,
         "saved_result": receipt,
     });
-    if detail["links"].as_array().is_some_and(Vec::is_empty) {
+    if let Some(root) = root
+        && detail["links"].as_array().is_some_and(Vec::is_empty)
+    {
         detail["links_note"] = json!(crate::datasets::missing_link(db, root)?);
     }
     Ok(detail)
@@ -357,4 +397,41 @@ impl SavedQuery {
             format!("no saved query named {name}; dataset_catalog lists saved queries")
         })
     }
+}
+
+#[test]
+fn migration_preserves_result_chain_and_triggers() -> Result<()> {
+    let mut db = Connection::open_in_memory()?;
+    db.execute_batch("PRAGMA foreign_keys=ON;")?;
+    let tx = db.transaction()?;
+    let schema = include_str!("schema.sql");
+    let start = schema.find("    source_thread INTEGER").unwrap();
+    let end = start + schema[start..].find(") STRICT;").unwrap();
+    tx.execute_batch(&format!(
+        "{}CHECK ((source_revision IS NULL) <> (source_result IS NULL)){}",
+        &schema[..start],
+        &schema[end..]
+    ))?;
+    tx.execute_batch("INSERT INTO runs(actor,objective,full_granted) VALUES('human','test',0);
+        INSERT INTO attempts(run_id,capability,version,arguments,effect) VALUES(1,'dataset_query','1','{}','read'),(1,'dataset_query','1','{}','read');
+        INSERT INTO policies VALUES('p','policy');
+        INSERT INTO table_definitions(name,digest,definition) VALUES('test','d','{}');
+        INSERT INTO dataset_revisions(id,definition_id,table_name,scope,source_sha256,source_url,member,normalizer,limit_key,coverage,policy_sha256,decision,attempt_id)
+        VALUES(7,1,'test','all','s','url','m','n',0,'all','p','ok',1);
+        INSERT INTO artifacts(digest,bytes,origin) VALUES('d',0,'test');
+        INSERT INTO query_results(id,attempt_id,digest,rows,bytes,columns,dialect,sql,sql_sha256,source_revision,source_result,coverage_note)
+        VALUES(4,1,'d',0,0,'[]','sql','q','s',7,NULL,'all'),(9,2,'d',0,0,'[]','sql','q','s',NULL,4,'all');")?;
+    migrate(&tx)?;
+    migrate(&tx)?;
+    assert_eq!(root_revision(&tx, 9)?, Some(7));
+    assert!(
+        tx.execute("UPDATE query_results SET label='changed'", [])
+            .is_err()
+    );
+    assert!(
+        tx.execute("DELETE FROM query_results WHERE id=9", [])
+            .is_err()
+    );
+    tx.commit()?;
+    Ok(())
 }

@@ -183,6 +183,14 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ThreadCommand {
+    /// Save an immutable bar chart of the thread's current counts.
+    SaveView {
+        thread: i64,
+        #[arg(long,value_parser=["status","model","tool"])]
+        chart: String,
+        #[arg(long)]
+        title: Option<String>,
+    },
     /// Create a thread with its first profile. Takes the writer lock briefly.
     New {
         /// The model of the thread's first profile.
@@ -595,6 +603,15 @@ fn spawn_parent_death_watchdog() -> Result<()> {
 /// Human thread operations and read-only thread views (decision 0018).
 fn thread(state: &Path, command: &ThreadCommand) -> Result<Value> {
     match command {
+        ThreadCommand::SaveView {
+            thread,
+            chart,
+            title,
+        } => cpm::thread_save_view(
+            state,
+            *thread,
+            &serde_json::from_value(serde_json::json!({"chart":chart,"title":title}))?,
+        ),
         ThreadCommand::New {
             model,
             title,

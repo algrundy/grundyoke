@@ -313,7 +313,10 @@ CREATE TABLE IF NOT EXISTS query_results (
     coverage_note TEXT NOT NULL,
     label TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
-    CHECK ((source_revision IS NULL) <> (source_result IS NULL))
+    source_thread INTEGER REFERENCES threads(id),
+    snapshot_at TEXT,
+    CHECK ((source_revision IS NOT NULL) + (source_result IS NOT NULL) + (source_thread IS NOT NULL) = 1),
+    CHECK ((source_thread IS NULL) = (snapshot_at IS NULL))
 ) STRICT;
 
 -- A named statement, saved from a dataset_query attempt that ran it. Saving

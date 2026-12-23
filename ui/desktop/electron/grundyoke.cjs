@@ -198,11 +198,12 @@ function receipt(report) {
   const recorded = run.status === 'completed' ? parseResult(run.result) : null;
   return {
     runId: run.id,
+    actor: run.actor,
     threadId: Number.isSafeInteger(run.thread_id) ? run.thread_id : null,
     model: typeof run.model === 'string' ? run.model : '',
     status: run.status,
     objective: run.objective,
-    answer: recorded && typeof recorded.answer === 'string' ? recorded.answer : '',
+    answer: recorded && typeof recorded.answer === 'string' ? recorded.answer : run.actor === 'human' && run.status === 'completed' ? run.result : '',
     error: run.status === 'completed' ? '' : run.result ||
       (run.status === 'interrupted' ? 'The Grundyoke process stopped without recording an outcome; the next Grundyoke process marked this run interrupted.' : ''),
     startedAt: run.started_at,
@@ -441,9 +442,32 @@ class GrundyokeRuns {
     return this.readJson(args);
   }
 
-  async listViews(before) {
+  selectThread(thread) {
+    if (this.active) throw new Error('A run is active');
+    this.thread = thread == null ? null : validRunId(thread, 'thread');
+    return this.thread;
+  }
+
+  listThreads(before) {
+    const args = [...this.stateArgs(), 'thread', 'list'];
+    if (before != null) args.push('--before', String(validRunId(before, 'thread')));
+    return this.readJson(args);
+  }
+
+  openThread(thread, offset = 0) {
+    return this.readJson([...this.stateArgs(), 'thread', 'show', String(validRunId(thread, 'thread')), '--run-offset', String(offset)]);
+  }
+
+  saveThreadView(thread, chart, title) {
+    const args = [...this.stateArgs(), 'thread', 'save-view', String(validRunId(thread, 'thread')), '--chart', chart];
+    if (title != null) args.push('--title=' + title);
+    return this.readJson(args);
+  }
+
+  async listViews(before, thread) {
     if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     const args = before == null ? {} : { before: validRunId(before, 'view') };
+    if (thread != null) args.thread = validRunId(thread, 'thread');
     return this.readJson([...this.stateArgs(), 'observe', 'view_catalog', JSON.stringify(args)]);
   }
 

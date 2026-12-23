@@ -416,7 +416,9 @@ pub(crate) fn list(db: &Connection, args: &ThreadListArgs) -> Result<Value> {
         .transpose()
         .map_err(anyhow::Error::msg)?;
     if !migrated(db)? {
+        let count: i64 = db.query_row("SELECT count(*) FROM runs", [], |r| r.get(0))?;
         return Ok(json!({
+            "unthreaded":{"runs":count}, "unthreaded_runs":count,
             "as_of": crate::runs::now(db)?,
             "threads": [],
             "next_before": null,
@@ -461,6 +463,9 @@ pub(crate) fn list(db: &Connection, args: &ThreadListArgs) -> Result<Value> {
             },
         )?;
         merge(&mut entry, summary);
+        entry["last_activity"]=json!(db.query_row(
+            "SELECT max(at) FROM (SELECT datetime(created_at) at FROM thread_events WHERE thread_id=?1
+             UNION ALL SELECT coalesce(finished_at,started_at) FROM runs WHERE thread_id=?1)",[id],|r|r.get::<_,String>(0))?);
         threads.push(entry);
     }
     let unthreaded: i64 = db.query_row(
@@ -477,7 +482,7 @@ pub(crate) fn list(db: &Connection, args: &ThreadListArgs) -> Result<Value> {
         "filters": {"label": label, "before": args.before, "limit": limit},
         "threads": threads,
         "next_before": next_before,
-        "unthreaded_runs": unthreaded,
+        "unthreaded_runs": unthreaded, "unthreaded":{"runs":unthreaded},
     }))
 }
 
@@ -548,6 +553,8 @@ pub(crate) fn inspect(db: &Connection, args: &ThreadInspectArgs) -> Result<Value
         };
         runs.push(json!({
             "run_id": id,
+            "actor":db.query_row("SELECT actor FROM runs WHERE id=?1",[id],|r|r.get::<_,String>(0))?,
+            "tools":serde_json::from_str::<Value>(&db.query_row("SELECT json_group_array(DISTINCT capability) FROM attempts WHERE run_id=?1",[id],|r|r.get::<_,String>(0))?)?,
             "prompt": clip(&prompt, PROMPT_CHARS),
             "status": status,
             "model": model,
@@ -604,7 +611,7 @@ fn history(db: &Connection, thread: i64) -> Result<Value> {
 /// Counts over every prompt run of the thread. Each count can be followed to
 /// its records: `run_list` with this thread and a status lists the runs, and
 /// `run_inspect` lists a run's attempts by tool.
-fn analytics(db: &Connection, thread: i64) -> Result<Value> {
+pub(crate) fn analytics(db: &Connection, thread: i64) -> Result<Value> {
     let mut by_status = Map::new();
     let mut statement = db.prepare(
         "SELECT status, count(*) FROM runs WHERE thread_id = ?1 GROUP BY status ORDER BY status",

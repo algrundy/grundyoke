@@ -81,6 +81,15 @@ function createFakeServer() {
       return;
     }
 
+    if (url.pathname.startsWith('/threads') || url.pathname === '/views') {
+      let raw = '';
+      req.on('data', chunk => { raw += chunk; });
+      req.on('end', () => {
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ path: req.url, args: raw ? JSON.parse(raw) : null }));
+      });
+      return;
+    }
     if (req.method === 'POST' && url.pathname === '/runs') {
       let raw = '';
       req.on('data', (chunk) => { raw += chunk; });
@@ -404,6 +413,24 @@ test('remote questions from one window join the thread the first one started', a
     fake.broadcast('terminal', { run_id: 2, status: 'completed', cancelling: false, active_attempt: null, attempt_count: 0, report: second });
     await client.shutdown();
   } finally {
+    await fake.close();
+  }
+});
+
+test('remote thread selection, continuation and summary routes', async () => {
+  const fake = await createFakeServer();
+  const tokenFile = makeTokenFile(0o600);
+  const client = new RemoteGrundyokeRuns({ remoteUrl: fake.url, remoteTokenFile: tokenFile }, () => {});
+  try {
+    assert.equal((await client.listThreads()).path, '/threads');
+    assert.equal((await client.openThread(8)).path, '/threads/8?run_offset=0');
+    client.selectThread(8);
+    assert.equal((await client.listViews(9, 8)).path, '/views?before=9&thread=8');
+    assert.deepEqual(await client.saveThreadView(8, 'tool'), { path: '/threads/8/views', args: { chart: 'tool' } });
+    await client.ask('continue');
+    assert.equal(fake.state.bodies[0].thread, 8);
+  } finally {
+    await client.shutdown();
     await fake.close();
   }
 });

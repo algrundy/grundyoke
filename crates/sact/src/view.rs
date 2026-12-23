@@ -34,6 +34,7 @@ pub enum ViewKind {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViewCatalogArgs {
+    pub thread: Option<i64>,
     /// Open one saved view by ID.
     pub view: Option<i64>,
     /// List views with an ID below this one.

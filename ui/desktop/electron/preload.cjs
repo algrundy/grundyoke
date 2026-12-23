@@ -8,7 +8,11 @@ contextBridge.exposeInMainWorld('grundyoke', {
   cancel: () => ipcRenderer.invoke('grundyoke:cancel'),
   listRuns: (before) => ipcRenderer.invoke('grundyoke:list-runs', before),
   openRun: (runId) => ipcRenderer.invoke('grundyoke:open-run', runId),
-  listViews: (before) => ipcRenderer.invoke('grundyoke:list-views', before),
+  listThreads: (before) => ipcRenderer.invoke('grundyoke:list-threads', before),
+  openThread: (id, offset = 0) => ipcRenderer.invoke('grundyoke:open-thread', id, offset),
+  selectThread: (id) => ipcRenderer.invoke('grundyoke:select-thread', id),
+  saveThreadView: (id, chart, title) => ipcRenderer.invoke('grundyoke:save-thread-view', id, chart, title),
+  listViews: (before, thread) => ipcRenderer.invoke('grundyoke:list-views', before, thread),
   openView: (viewId) => ipcRenderer.invoke('grundyoke:open-view', viewId),
   openLink: (href) => ipcRenderer.invoke('grundyoke:open-link', href),
   onProgress: (callback) => {

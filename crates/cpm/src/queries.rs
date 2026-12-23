@@ -570,7 +570,8 @@ impl Resolved {
             .to_owned();
         let root = match (self.revision, self.result) {
             (Some(revision), _) => revision,
-            (None, Some(result)) => crate::results::root_revision(db, result)?,
+            (None, Some(result)) => crate::results::root_revision(db, result)?
+                .context("thread snapshots have no revision to link")?,
             (None, None) => bail!("a link joins a revision or a result"),
         };
         let what = match self.result {

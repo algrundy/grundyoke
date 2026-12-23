@@ -2,9 +2,10 @@
   import { onMount } from 'svelte';
   import ConnectionGraph from './ConnectionGraph.svelte';
 
-  let { bridge, initialView, onReceipt } = $props();
+  import { groupedViews } from './threads.js';
+  let { current, bridge, initialView, onReceipt } = $props();
   let views = $state([]);
-  let nextBefore = $state(null);
+
   let selected = $state(null);
   let listing = $state(false);
   let opening = $state(false);
@@ -17,13 +18,17 @@
     if (initialView) void open(initialView);
   });
 
-  async function list(before = null) {
+  async function list() {
     listing = true;
     listError = '';
     try {
-      const page = await bridge.listViews(before);
-      views = before ? [...views, ...page.views] : page.views;
-      nextBefore = page.next_before;
+      const all = [];
+      let page;
+      do {
+        page = await bridge.listViews(page?.next_before);
+        all.push(...page.views);
+      } while (page.next_before);
+      views = all;
     } catch (cause) {
       listError = cause.message;
     } finally {
@@ -72,13 +77,16 @@
     {#if !views.length && !listing && !listError}
       <p>Ask Wallace to create a chart or a connection graph.</p>
     {/if}
-    {#each views as view (view.view_id)}
+    {#each groupedViews(views, current) as [id, items] (id)}
+      <details open={id === current}>
+        <summary>{id ? 'Thread ' + id : 'Unthreaded'} ({items.length})</summary>
+    {#each items as view (view.view_id)}
       <button class="entry" class:active={view.view_id === selected?.view.view_id} onclick={() => open(view.view_id)}>
         <strong>{view.title}</strong>
         <span>{view.spec.kind === 'connections' ? 'Connections' : 'Bar chart'} · View {view.view_id}</span>
       </button>
     {/each}
-    {#if nextBefore}<button disabled={listing} onclick={() => list(nextBefore)}>Older views</button>{/if}
+    </details>{/each}
     {#if listing}<p role="status">Loading views…</p>{/if}
   </aside>
 
@@ -130,7 +138,8 @@
 </section>
 
 <style>
-  .views{display:grid;grid-template-columns:minmax(175px,23%) minmax(0,1fr);flex:1;min-height:0}
+  summary{font-size:12px;cursor:pointer;padding:12px 0;color:#d0b9ed}
+  .views{min-width:0;display:grid;grid-template-columns:minmax(175px,23%) minmax(0,1fr);flex:1;min-height:0}
   .rail{padding:18px 14px;border-right:1px solid #263244;background:#101723;overflow:auto}
   header{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:14px}
   h2{margin:0;color:#eef1f7;font:normal 23px Georgia,serif;overflow-wrap:anywhere}

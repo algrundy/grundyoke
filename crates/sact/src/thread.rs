@@ -158,3 +158,25 @@ mod tests {
         assert!(clean_title("a\nb").is_err());
     }
 }
+
+#[derive(Debug, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ThreadViewArgs {
+    pub chart: SummaryChart,
+    pub title: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SummaryChart {
+    Status,
+    Model,
+    Tool,
+}
+
+#[test]
+fn snapshot_arguments_are_closed() {
+    for bad in [r#"{"chart":"other"}"#, r#"{"chart":"model","thread":1}"#] {
+        assert!(serde_json::from_str::<ThreadViewArgs>(bad).is_err());
+    }
+}

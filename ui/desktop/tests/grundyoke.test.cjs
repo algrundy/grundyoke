@@ -149,3 +149,32 @@ test('the protocol serves only files inside the bundle', () => {
   assert.equal(fileForRequest(root, 'grundyoke://other/index.html'), null);
   assert.equal(fileForRequest(root, 'file:///etc/passwd'), null);
 });
+
+test('select and continue a saved thread and save its summary', async () => {
+  const { runs, finished } = harness();
+  const id = (await runs.listThreads()).threads[0].thread_id;
+  assert.equal((await runs.openThread(id)).thread_id, 8);
+  runs.selectThread(id);
+  runs.ask('answer');
+  assert.equal((await finished).receipt.threadId, 8);
+  assert.deepEqual(await runs.listViews(9, id), { before: 9, thread: 8 });
+  assert.deepEqual(await runs.saveThreadView(id, 'tool'), { chart: 'tool', thread_id: 8 });
+  assert.equal(runs.selectThread(null), null);
+});
+
+test('directory and timeline follow cursors, restore failures and group by owner', async () => {
+  const { directory, timeline, conversation, groupedViews } = await import('../src/threads.js');
+  const bridge = {
+    listThreads: async before => ({
+      threads: [{ thread_id: before ? 1 : 2, last_activity: before ? '2026-12-23' : '2026-12-22' }],
+      unthreaded: { runs: 16 }, next_before: before ? null : 2
+    }),
+    openThread: async (id, offset) => ({ runs: [offset], next_run_offset: offset ? null : 1 })
+  };
+  assert.equal((await directory(bridge)).threads[0].thread_id, 1);
+  assert.deepEqual((await timeline(bridge, 1)).runs, [0, 1]);
+  const messages = conversation([{ runId: 1, objective: 'prompt', status: 'failed', error: 'failure' }]);
+  assert.equal(messages[0].text, 'prompt');
+  assert.equal(messages[1].error, 'failure');
+  assert.deepEqual(groupedViews([{ thread_id: null }, { thread_id: 2 }], 2).map(([id]) => id), [2, null]);
+});

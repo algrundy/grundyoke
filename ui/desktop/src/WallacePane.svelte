@@ -30,13 +30,23 @@
   let runsError = $state('');
   let selected = $state(null);
   let viewsOpen = $state(false);
-  let timelineOpen = $state(false);
+  let drawer = $state('');
+  let threads = $state([]);
+  let count = $state(0);
+  let report = $state(null);
+  let unthreaded = $state(false);
+  let changing = $state(false);
+  let saving = $state(false);
+  let submitting = $state(false);
+  let generation = 0;
+  const busy = $derived(Boolean(working || changing || saving || submitting || loading));
   let requestedView = $state(null);
   let reducedMotion = $state(false);
   let transcript;
 
   const isRemote = $derived(status?.mode === 'remote');
-  const windowRuns = $derived(messages.filter((message) => message.role === 'assistant' && message.runId));
+  import ThreadsSidebar from './ThreadsSidebar.svelte';
+  import { directory, timeline, conversation } from './threads.js';
 
   // Read on every run start as well as on change: browsers dispatch the
   // change event only while the window is rendering frames.
@@ -62,17 +72,75 @@
     if (messages.length || working) transcript?.scrollTo({ top: transcript.scrollHeight, behavior: reducedMotion ? 'auto' : 'smooth' });
   });
 
-  async function loadRuns() {
-    if (!bridge?.listRuns || !status?.ready) return;
+  async function loadRuns(restore = false) {
+    if (!status?.ready) return;
+    const request = ++generation;
     loadingRuns = true;
     runsError = '';
     try {
-      const page = await bridge.listRuns();
-      serverRuns = Array.isArray(page?.runs) ? page.runs : [];
+      const id = status.thread;
+      const listing = await directory(bridge);
+      if (request !== generation) return;
+      threads = listing.threads;
+      count = listing.count;
+      const data = id ? await timeline(bridge, id) : null;
+      if (request !== generation) return;
+      report = data;
+      if (unthreaded) {
+        const older = [];
+        let page;
+        do {
+          page = await bridge.listRuns(page?.next_before);
+          older.push(...page.runs.filter(run => run.thread_id == null));
+        } while (page.next_before);
+        if (request === generation) serverRuns = older;
+      }
+      if (restore && data) {
+        const records = [];
+        for (const run of data.runs) {
+          if (run.run_id !== working?.runId) records.push(await bridge.openRun(run.run_id));
+          if (request !== generation) return;
+        }
+        messages = conversation(records);
+        if (working) messages.push({ id: crypto.randomUUID(), role: 'user', text: working.question, at: working.startedAt });
+      }
     } catch (cause) {
-      runsError = message(cause);
+      if (request === generation) runsError = message(cause);
     } finally {
-      loadingRuns = false;
+      if (request === generation) loadingRuns = false;
+    }
+  }
+
+  async function choose(id, older = false) {
+    if (busy) return;
+    changing = true;
+    try {
+      status.thread = await bridge.selectThread(id);
+      unthreaded = older;
+      drawer = older ? 'runs' : '';
+      messages = [];
+      serverRuns = [];
+      report = selected = null;
+      runEntry = draft = error = openError = '';
+      viewsOpen = false;
+      await loadRuns(true);
+    } catch (cause) { error = message(cause); }
+    finally { changing = false; }
+  }
+
+  async function save(chart, title) {
+    saving = true;
+    openError = '';
+    try {
+      const view = await bridge.saveThreadView(status.thread, chart, title);
+      showViews(view.view_id);
+      return true;
+    } catch (cause) {
+      openError = message(cause);
+      return false;
+    } finally {
+      await loadRuns(true);
+      saving = false;
     }
   }
 
@@ -87,7 +155,7 @@
         messages = [...messages, { id: crypto.randomUUID(), role: 'user', text: status.active.question, at: status.active.startedAt }];
       }
       if (status.ready) {
-        await loadRuns();
+        await loadRuns(true);
       }
     } catch (cause) { error = message(cause); }
     finally { loading = false; }
@@ -101,6 +169,7 @@
     if (event.type === 'thread') {
       // The window's prompts form one thread (decision 0018).
       if (status) status = { ...status, thread: event.threadId };
+      void loadRuns();
       return;
     }
     if (event.type === 'started') {
@@ -135,8 +204,10 @@
 
   async function send() {
     const text = draft.trim();
-    if (!text || working || !bridge || !status?.ready) return;
+    if (!text || busy || !bridge || !status?.ready) return;
     error = '';
+    submitting = true;
+    unthreaded = false;
     const sent = { id: crypto.randomUUID(), role: 'user', text, at: Date.now() };
     messages = [...messages, sent];
     draft = '';
@@ -146,7 +217,7 @@
       error = message(cause);
       messages = messages.filter((item) => item.id !== sent.id);
       draft = text;
-    }
+    } finally { submitting = false; }
   }
 
   async function cancel() {
@@ -162,10 +233,7 @@
       const receipt = await bridge.openRun(String(id).trim());
       selected = receipt;
       runEntry = String(receipt.runId);
-      messages = [...messages,
-        { id: crypto.randomUUID(), role: 'user', text: receipt.objective, at: receipt.startedAt, reopened: receipt.runId },
-        { id: crypto.randomUUID(), role: 'assistant', at: receipt.finishedAt, runId: receipt.runId, status: receipt.status,
-          text: receipt.answer, error: receipt.error, receipt, reopened: true }];
+      if (!working && (receipt.threadId === status.thread || !status.thread)) messages = conversation([receipt]);
     } catch (cause) { openError = message(cause); }
     finally { opening = false; }
   }
@@ -173,19 +241,18 @@
   async function showReceipt(runId) {
     openError = '';
     viewsOpen = false;
-    try { selected = await bridge.openRun(String(runId)); }
+    drawer = 'runs';
+    try {
+      selected = await bridge.openRun(String(runId));
+      document.querySelector('.activity')?.scrollIntoView({ block: 'start' });
+    }
     catch (cause) { openError = message(cause); }
   }
 
   function showViews(viewId = null) {
     requestedView = viewId;
     viewsOpen = true;
-    timelineOpen = false;
-  }
-
-  function toggleTimeline() {
-    viewsOpen = false;
-    timelineOpen = !timelineOpen;
+    drawer = '';
   }
 
   function messageTime(at) {
@@ -200,23 +267,26 @@
 
 <div class="wallace-pane">
   <header class="pane-header">
-    <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {status?.model ?? '…'}</span>{#if status?.thread}<span class="thread-chip" title="This window's prompts are prompt runs of one thread">Thread {status.thread}</span>{/if}</p></div></div>
+    <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {report?.profile.document.model ?? status?.model ?? '…'}</span>{#if status?.thread}<span class="thread-chip" title="This window's prompts are prompt runs of one thread">Thread {status.thread}</span>{/if}</p></div></div>
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
       <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
-      <button class="quiet" aria-pressed={timelineOpen} onclick={toggleTimeline}>{timelineOpen ? 'Conversation' : 'Analytics'}</button>
+      {#each ['threads','runs'] as side}
+        <button class="quiet toggle" aria-pressed={drawer === side} onclick={() => drawer = drawer === side ? '' : side}>{side}</button>
+      {/each}
       <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>
-  {#if viewsOpen}
-    <ViewsPane {bridge} initialView={requestedView} onReceipt={showReceipt} />
-  {/if}
-  <div class="wallace-body" class:concealed={viewsOpen}>
-    {#if timelineOpen}
-      <TimelinePane {bridge} {working} runs={windowRuns} model={status?.model}
-        onReceipt={showReceipt} onView={showViews} onCancel={cancel} />
+  <div class="wallace-body">
+    <aside class="directory" class:visible={drawer === 'threads'}>
+      <ThreadsSidebar {threads} current={status?.thread} {unthreaded} {count} busy={busy || !status?.ready} {choose} />
+    </aside>
+    {#if viewsOpen}
+      {#key requestedView}
+        <ViewsPane {bridge} current={status?.thread ?? null} initialView={requestedView} onReceipt={showReceipt} />
+      {/key}
     {/if}
-    <section class="conversation" class:concealed={timelineOpen} aria-label="Conversation with Wallace">
+    <section class="conversation" class:concealed={viewsOpen} aria-label="Conversation with Wallace">
       <div class="transcript" bind:this={transcript} role="log" aria-busy={Boolean(working)}>
         {#if !messages.length && !working}
           <div class="welcome-message">
@@ -230,7 +300,7 @@
         {#each messages as item (item.id)}
           <article class="message" class:user={item.role === 'user'} class:failed={item.role === 'assistant' && item.status !== 'completed'}>
             <div class="message-meta">
-              <strong>{item.role === 'user' ? 'You' : 'Wallace'}</strong>
+              <strong>{item.role === 'user' ? 'You' : item.receipt?.actor === 'human' ? 'Human action' : 'Wallace'}</strong>
               <time>{messageTime(item.at)}</time>
               {#if item.reopened && item.role === 'user'}<span class="reopened">Reopened run {item.reopened}</span>{/if}
             </div>
@@ -281,17 +351,25 @@
         <form class="composer" onsubmit={(event) => { event.preventDefault(); void send(); }}>
           <label class="sr-only" for="wallace-message">Message Wallace</label>
           <textarea id="wallace-message" bind:value={draft} maxlength="12000" placeholder="Ask Wallace…" rows="3" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }}></textarea>
-          <div class="composer-bottom"><span>{status?.thread ? `Each question is a prompt run of thread ${status.thread}` : 'The first question starts a thread'}<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={Boolean(working) || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
+          <div class="composer-bottom"><span>{status?.thread ? `Each question is a prompt run of thread ${status.thread}` : 'The first question starts a thread'}<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={busy || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
         </form>
+        <p class="composer-note">Wallace does not yet read earlier prompts in this thread. Include any IDs you need.</p>
         <p class="composer-note">{isRemote ? 'Remote runs continue on the server if you close this window; use Cancel to stop a run.' : 'Answers and receipts are read from Grundyoke’s run record.'}</p>
       </div>
     </section>
-    <aside class="context-panel" aria-label="Runs and activity">
+    <aside class="context-panel" class:visible={drawer === 'runs'} aria-label="Runs and activity">
+      {#if openError}<p class="open-error" role="alert">{openError}</p>{/if}
+      {#if runsError}<p class="open-error" role="alert">{runsError}</p>{/if}
+      {#if report}
+        {#key report.thread_id}
+          <TimelinePane {report} {busy} onReceipt={showReceipt} onView={showViews} {save} />
+        {/key}
+      {/if}
       <section>
         <div class="section-head">
-          <h2>{isRemote ? 'Server runs' : 'Open a run'}</h2>
+          <h2>{unthreaded ? 'Unthreaded' : 'Open a run'}</h2>
           {#if bridge?.listRuns}
-            <button class="quiet tiny" disabled={loadingRuns || !status?.ready} onclick={() => void loadRuns()}>{loadingRuns ? '…' : 'Refresh'}</button>
+            <button class="quiet tiny" disabled={loadingRuns || !status?.ready} onclick={() => void loadRuns(!busy)}>{loadingRuns ? '…' : 'Refresh'}</button>
           {/if}
         </div>
         <form class="run-picker" onsubmit={(event) => { event.preventDefault(); void openRun(); }}>
@@ -299,8 +377,6 @@
           <input id="run-id" bind:value={runEntry} inputmode="numeric" placeholder="Run ID" />
           <button class="quiet" disabled={opening || !runEntry.trim() || !status?.ready}>{opening ? 'Opening' : 'Open'}</button>
         </form>
-        {#if openError}<p class="open-error" role="alert">{openError}</p>{/if}
-        {#if runsError}<p class="open-error" role="alert">{runsError}</p>{/if}
         {#if serverRuns.length}
           <ul class="run-list" aria-label="Recorded runs">
             {#each serverRuns as run (run.run_id)}
@@ -312,8 +388,6 @@
               </li>
             {/each}
           </ul>
-        {:else if windowRuns.length}
-          <ul class="run-list">{#each windowRuns as run (run.id)}<li><button onclick={() => showReceipt(run.runId)} class:current={selected?.runId === run.runId}>Run {run.runId}<span class="chip {run.status}">{run.status}</span></button></li>{/each}</ul>
         {/if}
       </section>
       <section class="activity" aria-live="polite">
@@ -372,8 +446,8 @@
   .quiet{border:1px solid #36465c;border-radius:6px;background:#152032;color:#b4c3d7;padding:7px 9px;font-size:10px;cursor:pointer}
   button:disabled{opacity:.4;cursor:default}
   button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid #b397db;outline-offset:3px}
-  .wallace-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;flex:1;min-height:0}
-  .wallace-body.concealed,.conversation.concealed{display:none}
+  .wallace-body{display:grid;position:relative;grid-template-columns:clamp(190px,19%,260px) minmax(0,1fr) 288px;flex:1;min-height:0}
+  .conversation.concealed{display:none}
   .conversation{display:flex;flex-direction:column;min-height:0;min-width:0}
   .transcript{overflow:auto;flex:1;min-height:0;padding:24px clamp(20px,4vw,62px);scrollbar-gutter:stable}
   .welcome-message{max-width:600px;margin:clamp(20px,5vh,65px) auto 20px;text-align:center}
@@ -426,7 +500,7 @@
   .composer-bottom{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:0 11px 11px}
   .composer-bottom>span{font-size:9px;color:#8b9bb2}.keyboard-hint{color:#64758d}
   .send{border:1px solid #a17ac3;border-radius:6px;background:#745293;color:#fff;padding:8px 13px;cursor:pointer;font-size:11px;font-weight:600}
-  .composer-note{font-size:9px;line-height:1.5;color:#7e8da4;text-align:center;margin:9px 0 0}
+  .composer-note{font-size:10px;line-height:1.5;color:var(--text-soft);text-align:center;margin:9px 0 0}
   .context-panel{border-left:1px solid #263244;background:#0e1520;padding:8px 19px;overflow:auto;min-height:0}
   .context-panel section{padding:19px 0;border-bottom:1px solid #233044}
   .section-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:13px}
@@ -469,5 +543,14 @@
   .connection-notice{border-color:#3a4a62;background:#141e2d;color:#a6b8cf}
   .connection-notice button{background:transparent;border:0;color:#c9b0e9;text-decoration:underline;cursor:pointer;font-size:10px;margin-left:8px}
   .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-  @container(max-width:820px){.wallace-body{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,1fr) auto}.context-panel{border-left:0;border-top:1px solid #263244;max-height:40vh}.state-path{display:none}.transcript{padding:18px}.composer-area{padding:12px 18px}}
+  .directory{overflow:auto;background:#0e1520;border-right:1px solid #263244}
+  .toggle{display:none;text-transform:capitalize}
+  @container(max-width:1000px){
+    .wallace-body{grid-template-columns:minmax(0,1fr)}
+    .state-path,.connection,.directory,.context-panel{display:none}
+    .toggle{display:block}
+    .visible{display:block;position:absolute;inset:0 auto 0 0;width:280px;z-index:2;box-shadow:0 0 24px #05080d}
+    .context-panel.visible{left:auto;right:0}
+    .transcript{padding:18px}.composer-area{padding:12px 18px}
+  }
 </style>

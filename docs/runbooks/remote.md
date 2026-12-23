@@ -77,7 +77,7 @@ From the Mac Grundyoke checkout (no local Rust build is required in `--remote` m
 ```
 
 - **Close mid-run:** Closing the Mac window releases SSE subscriptions without cancelling the server-side run.
-- **Reopen:** Reopening connects to `GET /health` (auto-attaching live SSE if a run is still active) and populates **Server runs** from `GET /runs`. Click any run (or enter its ID) to view its answer and full tool receipts/evidence digests.
+- **Reopen:** Reopening connects to `GET /health` (auto-attaching live SSE if a run is still active) and lists threads from `GET /threads`. Click any run (or enter its ID) to view its answer and full tool receipts/evidence digests.
 - **Explicit cancel:** Clicking **Cancel** sends `POST /runs/{id}/cancel`. The server keeps the writer slot occupied until the child exits and CPM records a terminal status (`cancelled`, or `interrupted` if the worker had to be killed).
 
 ## 4. Second-client observation from a terminal
@@ -114,6 +114,7 @@ HTTP artifact reads over 64 MiB return `413 artifact_too_large`. To retrieve a l
 
 Failure modes:
 
+- **Summary views.** `GET /views?thread=N` returns views with their owning thread IDs. `POST /threads/{id}/views` with `{"chart":"tool"}` and optional `title` saves a snapshot (201). Charts are `status`, `model` or `tool`. The run slot refuses concurrent saves (409). Unknown threads return 404.
 - **Threads:** `POST /runs` takes an optional `thread`. Without one, the run starts a thread on the given or default model. `GET /threads`, `GET /threads/{id}`, `POST /threads`, and `POST /threads/{id}/events` list, inspect, create, and change threads. A thread change answers `409 busy` while a run is active, because it needs the writer lock. See [Threads and prompt runs](components/threads.md).
 - **Competing submission while busy:** `POST /runs` returns `409 Conflict` (`code: "busy"`) naming `active_run_id`, `active_state` (`starting`, `running`, `cancelling`, or `external_writer`), and `recovery_error` (non-null while settlement is retrying).
 - **Tunnel drops mid-run:** The server run continues unaffected. Electron automatically reconnects to `GET /runs/{id}/events` and receives a fresh committed `snapshot` (or `terminal` if finished).

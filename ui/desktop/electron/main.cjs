@@ -10,7 +10,7 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { fileForRequest } = require('./assets.cjs');
 const { graphicsMode } = require('./graphics.cjs');
-const { GrundyokeRuns, configFromEnvironment } = require('./grundyoke.cjs');
+const { GrundyokeRuns, validRunId, configFromEnvironment } = require('./grundyoke.cjs');
 const { RemoteGrundyokeRuns } = require('./remote.cjs');
 
 const bundleRoot = path.join(__dirname, '..', 'dist');
@@ -118,9 +118,29 @@ app.whenReady().then(() => {
     fromWindow(event);
     return runs.open(runId);
   });
-  ipcMain.handle('grundyoke:list-views', (event, before) => {
+  const threadId = id => validRunId(id, 'thread');
+  ipcMain.handle('grundyoke:list-threads', (event, before) => {
     fromWindow(event);
-    return runs.listViews(before);
+    return runs.listThreads(before == null ? null : threadId(before));
+  });
+  ipcMain.handle('grundyoke:open-thread', (event, id, offset) => {
+    fromWindow(event);
+    if (!Number.isSafeInteger(offset) || offset < 0) throw new Error('Invalid run offset');
+    return runs.openThread(threadId(id), offset);
+  });
+  ipcMain.handle('grundyoke:select-thread', (event, id) => {
+    fromWindow(event);
+    return runs.selectThread(id === null ? null : threadId(id));
+  });
+  ipcMain.handle('grundyoke:save-thread-view', (event, id, chart, title) => {
+    fromWindow(event);
+    if (!['status', 'model', 'tool'].includes(chart)) throw new Error('Invalid chart');
+    if (title != null && (typeof title !== 'string' || !title.trim() || title.length > 89)) throw new Error('Invalid title');
+    return runs.saveThreadView(threadId(id), chart, title);
+  });
+  ipcMain.handle('grundyoke:list-views', (event, before, thread) => {
+    fromWindow(event);
+    return runs.listViews(before, thread == null ? null : threadId(thread));
   });
   ipcMain.handle('grundyoke:open-view', (event, viewId) => {
     fromWindow(event);

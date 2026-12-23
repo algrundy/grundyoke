@@ -1,6 +1,6 @@
 # Threads and prompt runs
 
-Decision [0018](../../decisions/0018-thread-centric-analytics.md), slice 1. Work item [0015](../../plans/active/0015-threads.md).
+Decision [0018](../../decisions/0018-thread-centric-analytics.md), slices 1 and 5 ([viewer](../../plans/completed/0016-thread-viewer.md)). Work item [0015](../../plans/active/0015-threads.md).
 
 A **prompt run** is one prompt given to Wallace and the run that answers it. A **thread** is a circuit of prompt runs: an investigation that orders its runs over time. Each Wallace run belongs to a thread. A thread can be labeled, and its profile, which today holds the model, can change between runs. Every run records the model it actually ran on.
 
@@ -50,7 +50,15 @@ Each run record (`GET /runs/{id}`, `grundyoke inspect`, `run_inspect`) gains `th
 
 ### Desktop
 
-A window keeps its prompts in one thread. The first question starts a thread on the window's model; later questions join it and run on its profile. The header shows the thread, and each answer's receipt line shows the model that ran it. A new window starts a new thread. The thread list, thread analytics, and profile controls are slice 5.
+A window starts with no selection. Choose a thread to restore its conversation and continue on its profile, or choose New thread. The directory sorts all ID pages by last activity. The runs column filters by status, model or tool. See [desktop](../desktop.md).
+
+### Summary snapshots
+
+`grundyoke thread save-view 1 --chart status` accepts `status`, `model` or `tool` and an optional `--title`. CPM adds the UTC timestamp. `POST /threads/1/views` accepts the same chart and optional title in JSON. `GET /views?thread=1` filters by the saving run.
+
+`cpm::views::thread_save_view` holds the writer lock. It reads the same analytics as inspection before admitting the human run, checks the evidence policy and writes label and frequency pairs through `cruntime::analytical::write_counts`. It commits the artifact record, result, view receipt and successful run together. Empty charts, more than 40 categories or invalid titles fail visibly in the run. A crash leaves unfinished work for recovery. Later charts include earlier save runs. A snapshot can be queried but has no dataset revision for a link.
+
+Back up the state before the first writer. `results::migrate` rebuilds the result table inside startup's transaction, copies IDs and lineage, restores the triggers and checks foreign keys. Restore the backup to go back to an older writer. Removing the save routes and command leaves existing views readable.
 
 ## How it works
 
@@ -62,7 +70,7 @@ A window keeps its prompts in one thread. The first question starts a thread on 
 | Admission | `cpm::threads::admit` through `Coordinator::begin_prompt` | In one transaction: resolves the thread's current profile (or creates a thread on the given model), applies an override, stores the preamble by digest, and inserts the run. `grundyoke wallace` then runs Wallace on the recorded model. |
 | Human changes | `cpm::thread_new`, `cpm::thread_change` | Take the state's writer lock like `cpm::recover`. `serve` holds its run slot during the change, so a change and a run never race for the lock. |
 | Views | `cpm::thread_list`, `cpm::thread_inspect` | Read-only. They compute the analytics in SQL, so every surface reports the same numbers. |
-| CLI | `crates/grundyoke/src/main.rs` | `wallace --thread/--model`, `thread new / change / list / show`, `runs --thread`. The worker prints `Grundyoke run N`, then `Grundyoke thread T (new|continued), model M[ (override)]`. |
+| CLI | `crates/grundyoke/src/main.rs` | `wallace --thread/--model`, `thread new / change / list / show / save-view`, `runs --thread`. The worker prints `Grundyoke run N`, then `Grundyoke thread T (new|continued), model M[ (override)]`. |
 | HTTP | `crates/grundyoke/src/serve.rs` | The routes above. |
 | Desktop | `ui/desktop/electron/grundyoke.cjs`, `remote.cjs`, `src/WallacePane.svelte` | Keep the window's thread, pass it on later questions, and show it. |
 
