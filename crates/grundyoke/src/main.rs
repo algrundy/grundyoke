@@ -1,7 +1,7 @@
 //! # grundyoke — application entry point and composition root
 //!
 //! **Status: partial.** A local CLI for the FEC INDIV workflow and for
-//! operator-registered Vact components and Sact services. It also provides
+//! operator-registered Vact components. It also provides
 //! Wallace, MCP (including a read-only observer), artifact management, run
 //! listing, and run inspection.
 //!
@@ -171,11 +171,6 @@ enum Command {
         /// Trusted signing keys: {"key-id": "<base64 Ed25519 public key>"}.
         #[arg(long)]
         keyring: PathBuf,
-    },
-    /// Approve a configured, independently running Sact service binding.
-    RegisterService {
-        #[arg(long)]
-        config: PathBuf,
     },
     /// List registered component releases.
     Releases,
@@ -399,9 +394,6 @@ async fn main() -> Result<()> {
             objects,
             keyring,
         } => return print_json(&coordinator.register_release(release, objects, keyring)?),
-        Command::RegisterService { config } => {
-            return print_json(&coordinator.register_service(config)?);
-        }
         Command::Artifact {
             command: ArtifactCommand::Add { path },
         } => return print_json(&coordinator.add_artifact(path)?),

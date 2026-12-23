@@ -4,8 +4,9 @@
 //! documentation, the INDIV parser, the line normalizer, and proposal checks),
 //! analytical storage and pluggable sandboxed read-only query executors
 //! (`analytical`, with DuckDB as the one installed dialect), and
-//! released Vact components (`vact`) with Wasmtime. Native and service adapters are not
-//! implemented.
+//! released signed components (`vact`) with Wasmtime. Native adapters are
+//! not implemented. The external service adapter was removed under decision
+//! 0016.
 //!
 //! ## Purpose
 //!
@@ -40,5 +41,4 @@
 pub mod analytical;
 pub mod fec;
 pub mod sec;
-pub mod service;
 pub mod vact;

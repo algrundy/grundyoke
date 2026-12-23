@@ -21,7 +21,7 @@ Run the historical workflow with `./run-fec.py`. It uses the existing local Olla
 
 An operator can also register signed [capability components](docs/runbooks/components/capabilities.md), built in capability repositories such as Vact and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
-The external Sact service path (independently running native services) is being retired in favour of signed components only. See [decision 0016](docs/decisions/0016-retire-external-sact-services.md).
+The external Sact service path (independently running native services) was removed in favour of signed components only. See [decision 0016](docs/decisions/0016-retire-external-sact-services.md).
 
 ## Existing local state
 

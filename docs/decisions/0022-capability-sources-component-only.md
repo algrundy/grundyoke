@@ -23,7 +23,7 @@
 3. **Registration is not recorded as work.** `Coordinator::register_release` writes `component_releases` with `approved_by = 'operator'` but no run or attempt. A sync that registers many releases at once has to be inspectable (invariant 09) and must show partial failure (16).
 4. **Trusting a source's keys enables takeover.** `component_releases` is unique on `(component_id, version)`, and only a tool-name clash between *different* component IDs is refused. A source trusted with key B could publish `virgil.csv-to-json` 0.3.0. The tool would then run it by default, although every earlier version came from elsewhere. The lead chose to bind each component ID to its first source.
 5. **Staging fits the existing policy.** `policies/local-components.star` already refuses any release status other than `approved`, and `tools/list` offers only approved releases. A `staged` status keeps a release recorded but not callable, with no policy change.
-6. **A shared line with 0016's removal.** `register_release` calls `services::check_service_tool_available`, which 0016's removal deletes. Gemini is doing that removal under [plan 0019](../plans/active/0019-gemini-handoff.md).
+6. **A shared line with 0016's removal.** `register_release` calls `services::check_service_tool_available`, which 0016's removal deletes. That removal has landed under [plan 0019](../plans/active/0019-gemini-handoff.md#task-5-evidence), so the call is gone.
 
 ## Decision
 
@@ -125,7 +125,7 @@ It reuses `verify_release`, `check_component`, `put_bytes`, `component_tool_name
 - a staged release refused when called;
 - one approved component called through MCP by `tests/vact-csv-to-json/mcp_client.py`, and by Wallace.
 
-**Order with 0016.** Registration changes wait until Gemini's service removal has landed, or are rebased onto it. Both touch `register_release`.
+**Order with 0016.** Registration changes had to wait for the service removal, because both touch `register_release`. That removal has landed ([plan 0019](../plans/active/0019-gemini-handoff.md#task-5-evidence)), so only this record's review remains.
 
 **Deferred** (each needs review before it is built):
 

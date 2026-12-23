@@ -2,7 +2,7 @@
 //!
 //! **Status: partial.** Evaluates local Starlark policies for the built-in
 //! tools (FEC, SEC, and run records), dataset publication, read-only dataset
-//! queries, signed Vact components, and operator-registered Sact services.
+//! queries, and signed Vact components.
 //!
 //! ## Purpose
 //!
@@ -41,7 +41,6 @@ use starlark::syntax::{AstModule, Dialect};
 pub const LOCAL_FEC_POLICY: &str = include_str!("../../../policies/local-fec.star");
 /// Governs calls to operator-registered Vact component releases.
 pub const LOCAL_COMPONENT_POLICY: &str = include_str!("../../../policies/local-components.star");
-pub const LOCAL_SERVICE_POLICY: &str = include_str!("../../../policies/local-services.star");
 /// Governs appending dataset revisions.
 pub const LOCAL_DATASET_POLICY: &str = include_str!("../../../policies/local-datasets.star");
 /// Governs read-only queries of published revisions.
@@ -53,10 +52,6 @@ pub fn policy_digest() -> String {
 
 pub fn component_policy_digest() -> String {
     digest(LOCAL_COMPONENT_POLICY)
-}
-
-pub fn service_policy_digest() -> String {
-    digest(LOCAL_SERVICE_POLICY)
 }
 
 pub fn dataset_policy_digest() -> String {
@@ -100,14 +95,6 @@ pub fn decide_component(actor: &str, effect: &str, release_status: &str) -> Resu
         "local-components.star",
         LOCAL_COMPONENT_POLICY,
         &[Arg::Str(actor), Arg::Str(effect), Arg::Str(release_status)],
-    )
-}
-
-pub fn decide_service(actor: &str, effect: &str, status: &str) -> Result<Decision> {
-    evaluate(
-        "local-services.star",
-        LOCAL_SERVICE_POLICY,
-        &[Arg::Str(actor), Arg::Str(effect), Arg::Str(status)],
     )
 }
 

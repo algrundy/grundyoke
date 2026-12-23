@@ -5,9 +5,10 @@
 //! links (see `datasets.rs`), read-only queries of published revisions and
 //! saved results (see `queries.rs`), saved results and saved queries (see
 //! `results.rs`), bounded run views (see `runs.rs`), operator-registered Vact
-//! component calls (see `components.rs`), and Sact service calls (see
-//! `services.rs`). Projects, objectives, recipes, and retries are not
-//! implemented. Cancellation is recorded by `cancel`.
+//! component calls (see `components.rs`). External service calls were
+//! removed under decision 0016; their recorded bindings and calls stay
+//! readable through `inspect`. Projects, objectives, recipes, and retries are
+//! not implemented. Cancellation is recorded by `cancel`.
 //!
 //! ## Purpose
 //!
@@ -52,8 +53,9 @@ mod memory;
 pub use memory::{replay_target, thread_note};
 mod queries;
 mod results;
+#[cfg(test)]
+mod retired_services;
 mod runs;
-mod services;
 #[cfg(test)]
 mod thread_isolation;
 mod threads;

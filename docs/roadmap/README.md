@@ -21,8 +21,8 @@ Last updated 2026-12-23.
 
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) have local evidence. Run the handoff and model-comparison trials on an isolated state when Smackstation returns. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
-- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified on branch `claude-catalog-registry`. Capability sources (7) has its design review written as Proposed [0022](../decisions/0022-capability-sources-component-only.md). Its first slice waits for that review and for Gemini's 0016 removal of the shared registration code.
-- [4 then 5](../plans/active/0019-gemini-handoff.md), handed from Gemini to Claude on 2026-12-23 and worked on branch `isolation`: the 0020 hard-coding review (4) is inventoried. The preamble no longer names a source, and the remaining changes are Proposed in [0023](../decisions/0023-hard-coding-review.md). Service removal (5) follows under 0016.
+- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified and is on branch `isolation`. Capability sources (7) has its design review written as Proposed [0022](../decisions/0022-capability-sources-component-only.md). Its first slice waits only for that review, now that the 0016 removal has landed.
+- [4 then 5](../plans/active/0019-gemini-handoff.md), handed from Gemini to Claude on 2026-12-23 and worked on branch `isolation`: the 0020 hard-coding review (4) is inventoried. The preamble no longer names a source, and the remaining changes are Proposed in [0023](../decisions/0023-hard-coding-review.md). The external service path is removed (5) and [verified](../plans/active/0019-gemini-handoff.md#task-5-evidence).
 
 ## Backlog
 

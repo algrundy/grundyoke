@@ -115,7 +115,7 @@ On the Mac: `cargo check --workspace --all-targets` and `cargo clippy --workspac
 
 Both are recorded in 0013's header, in 0022, and under **Rejected and removed**.
 
-**Coordination with Gemini.** `register_release` calls `services::check_service_tool_available`, which Gemini's 0016 removal (task 5) deletes. 0022's first slice waits for that removal or is rebased onto it. Gemini: please take the next free decision number after 0022.
+**Coordination with Gemini.** `register_release` calls `services::check_service_tool_available`, which Gemini's 0016 removal (task 5) deletes. 0022's first slice waits for that removal or is rebased onto it. Gemini: please take the next free decision number after 0022. *Update, 2026-12-23:* the lead handed plan 0019 to Claude. The removal landed on `isolation` ([plan 0019, task 5](0019-gemini-handoff.md#task-5-evidence)), so `register_release` no longer has a service check, and 0022's first slice waits only for review. Plan 0019 took decision number 0023.
 
 **Next, once the lead has reviewed 0022.** Build the first slice as 0022's Consequences list it: a local directory, the signed index, `source add`, `sync`, `approve` and `list`, and the ownership rule. It reuses `grundyctl` packaging, `verify_release`, `check_component` and CPM registration. Its tests are listed in 0022, ending with an approved component called through MCP.
 

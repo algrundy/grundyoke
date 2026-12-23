@@ -2,7 +2,7 @@
 
 - Status: **Proposed**. The direction (drop the external Sact services dependency, keep the internal `sact` crate) was set by the human lead on 2026-12-22. The details below were written by a development agent and await review.
 - Date: 2026-12-22
-- Decided by: pending
+- Decided by: pending. The removal slice below was directed by the human lead through [plan 0019](../plans/active/0019-gemini-handoff.md), task 5, on 2026-12-23. The decision status stays Proposed until the lead accepts it.
 - Supersedes, if accepted, the Sact bullet of [0004](0004-external-components-and-services.md) and decision 8 of [0012](0012-capability-contract-in-grundyoke.md).
 
 ## Context
@@ -54,3 +54,24 @@ Keeping it means maintaining a Valle-shaped protocol and a second registration p
 
 **Harder**
 - Anything that genuinely needs a long-running process now needs its own decision first. That is intended.
+
+## Removal (directed 2026-12-23 through plan 0019)
+
+The checklist above was carried out on branch `isolation`. Evidence: [plan 0019, task 5](../plans/active/0019-gemini-handoff.md#task-5-evidence).
+
+- **Removed:**
+  - `capability::service` and its two Valle golden tests;
+  - `cruntime::service` and its `object_store` and `futures-util` dependencies;
+  - `cpm::services`, with its tool listing, its dispatch, and its collision check in component registration;
+  - the service policy hooks in `crules` and `policies/local-services.star`;
+  - `grundyoke register-service`;
+  - `sact::contract::Execution::Service` and `sact::INVOKE_SERVICE`;
+  - the service wording in Wallace's preamble.
+- **Kept for history (12):**
+  - The `service_bindings` and `service_calls` tables are still created in every state, so `inspect`'s joins resolve.
+  - `inspect` still shows each call's binding digest, input and idempotency key.
+  - `run_inspect` reads a retired tool's attempt with the generic registered-tool references.
+  - The retired policy's source stays in each state's `policies` table.
+- **Behavior now:** a retired tool name is refused as "unknown Grundyoke capability", the same answer any unknown name gets.
+- **Side effect:** `cargo check -p cpm` now builds on its own. Before, `cruntime::service` needed reqwest's `json` feature, which only workspace unification supplied.
+- **No listed check was retired.** The two removed tests are not in the [check map](../invariant-checks.md).

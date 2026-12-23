@@ -105,7 +105,6 @@ impl Coordinator {
         let descriptor_digest = vact::label(release.descriptor_ref.object.digest());
         let mut db = self.lock()?;
         let tx = db.transaction()?;
-        super::services::check_service_tool_available(&tx, &tool)?;
         if let Some((id, existing)) = tx
             .query_row(
                 "SELECT id, descriptor_digest FROM component_releases WHERE component_id=?1 AND version=?2",
@@ -167,7 +166,7 @@ impl Coordinator {
         Ok(json!({"already_registered": false, "release": summary}))
     }
 
-    /// Tools for approved component releases and external service bindings.
+    /// Tools for approved component releases.
     pub fn registered_tools(&self) -> Result<Vec<ComponentTool>> {
         let db = self.lock()?;
         let mut statement = db.prepare(
@@ -227,7 +226,6 @@ impl Coordinator {
                 effect: DERIVE_ARTIFACT,
             });
         }
-        tools.extend(super::services::service_tools(&db)?);
         Ok(tools)
     }
 

@@ -740,7 +740,6 @@ pub struct ImportReceipt {
 /// writes new content-addressed artifacts. It has no network or dataset
 /// effects.
 pub const DERIVE_ARTIFACT: &str = "derive_artifact";
-pub const INVOKE_SERVICE: &str = "invoke_service";
 
 /// Arguments for every operator-registered component tool.
 #[derive(Deserialize, JsonSchema)]
@@ -754,8 +753,7 @@ pub struct ComponentArgs {
     pub version: Option<String>,
 }
 
-/// A registered component as an agent-facing tool. Its contract is the same
-/// whether the component runs in-process or, later, behind a service.
+/// A registered component as an agent-facing tool.
 #[derive(Debug, Serialize)]
 pub struct ComponentTool {
     pub name: String,

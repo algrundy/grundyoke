@@ -70,3 +70,63 @@ The SEC path was not exercised: Smackstation has no `SEC_USER_AGENT`, and settin
 Both pass in `cargo test --workspace` on Smackstation (95 passed, 0 failed; `~/grundycraft/logs/claude-test-3.log`).
 
 Everything else in step 3 changes an MCP contract or adds a configuration contract, so it stops at [Proposed 0023](../../decisions/0023-hard-coding-review.md) for review.
+
+## Task 5 evidence
+
+The external service path was removed under [0016](../../decisions/0016-retire-external-sact-services.md#removal-directed-2026-12-23-through-plan-0019), following its checklist. Smackstation, branch `isolation`, disposable checkout `~/grundycraft/grundyoke-claude`.
+
+**An old receipt, captured before removal.** No state on Smackstation had ever recorded a service call, so one was made with the pre-removal binary (kept as `~/grundycraft/bin/grundyoke-pre-0016`). It ran on `~/.local/state/grundyoke/service-retire-demo`, a reflink copy of `capability-e2e`.
+
+- **Services used.** A stand-in service speaking protocol version 1 (`~/grundycraft/scratch/service-retire/echo_service.py`, which returns its input object), with a loopback S3 from `moto` in a scratch venv. MinIO images are no longer public on Docker Hub or quay.io.
+- **Steps.** `register-service` registered `sact_echo` 0.0.1 (binding `blake3:f0e3bf79…68f1ec`).
+  - Run 3, attempt 3: a failed call (the stand-in's first version crashed).
+  - Run 4, attempt 4: a completed call. Input and output `blake3:decd180d…e06c`, idempotency key `codiak-866f0b4b…6469`.
+- **Before views.** `tools/list` listed `sact_echo` with `execution: service`. `run_inspect` and `inspect` output was saved.
+- **Afterwards.** Both servers were stopped and the ports closed.
+- **Files.** Script `scratch/service-retire/capture.sh`. Logs `logs/service-retire-capture-2.log` and `logs/service-retire-verify.log`.
+
+**After removal, on the same state:**
+
+| Check | Result |
+|---|---|
+| Old receipt through `run_inspect` | Runs 3 and 4 identical to before except `as_of`. Run 4 reports attempt 4 (`sact_echo`, completed) with its output digest as a reference. |
+| Old receipt through `grundyoke inspect` | Byte-identical. `service_call` still shows binding digest, input and key, and the retired policy's source still resolves. |
+| Registration gone | `grundyoke register-service` is now an unrecognized subcommand. |
+| Discovery gone | MCP `tools/list` (run 6) has no `sact_echo`. The only registered tool is `virgil_csv-to-json` (`execution: component`). |
+| Retired name | `tools/call sact_echo` returns `isError`, "unknown Grundyoke capability sact_echo" (run 7). No attempt is recorded, which is how any unknown name behaves. |
+| Approved component over MCP | `virgil_csv-to-json` completed (run 6, attempt 5), with output `blake3:06cd4767…3f9c`, 2 records. The `tests/vact-csv-to-json/mcp_client.py` suite passed all four checks (`--calls 2 --sequential`). |
+| Wallace with the component | Run 9 (new thread 1, `qwen3.5:9b`) called `virgil_csv-to-json` (attempt 8) and reported attempt 8, release `virgil.csv-to-json@0.2.0`, and output `06cd4767…`. It recorded preamble `e9a5b045e6be3f38a1524134d50a340b5524ecb4d5168a51d39df740e9979acd`, the post-removal text, which no longer mentions services. |
+
+Regression test: `a_retired_service_call_stays_readable_and_is_not_served` writes rows in the removed code's shape (copied from run 4) and checks `inspect`, `run_inspect` and the tool list.
+
+## Verification summary
+
+**Host and commands.** Mac (`cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets`, both clean; `python3 scripts/check-crate-edges.py`: 12 crates, 0 violations; `python3 scripts/check-doc-links.py`: 0 broken). Smackstation (`cargo test --workspace` with `DUCKDB_DOWNLOAD_LIB=1` and `LD_LIBRARY_PATH=$PWD/target/debug/deps`: 94 passed, 0 failed, `logs/claude-test-5.log`; `python3 scripts/check-thread-memory.py`: exit 0, replay digest `effc9875…9248` as before). `cargo check -p cpm` now also builds on its own. The desktop is unaffected: no UI file and no CLI argument it uses changed. Its tests mention `fec_import` only as fixture text. `cd ui/desktop && npm test` on the Mac (Node 26.7.0): 22 passed.
+
+| Invariant | Checks for this work |
+|---|---|
+| 07 Deterministic work outside the model | Unchanged. The FEC table procedure moved to `fec_propose_table`'s description, and checks still decide. |
+| 08 Data out of model context | `query_rows_and_timeouts_default_bound_and_refuse` pins response rows, the save preview and timeouts. |
+| 09 Observable work | Every refused argument is a recorded failed attempt (bounds test). Preamble digests recorded per run (runs 23–25, 9). |
+| 10 Humans first-class | Unchanged. The same tools over MCP and CLI. `register` remains the operator's registration path. |
+| 12 History preserved | Old preamble `337eee8c…` unchanged on runs 17–22. `a_retired_service_call_stays_readable_and_is_not_served`. Runs 3 and 4 identical through `run_inspect` and `inspect`. |
+| 13 Authority with the human | Full-import consent, policies and the guard are unchanged. 0023 keeps ceilings out of Wallace's reach. |
+| 14 Evidence vs inference | Run 23 described names as reported, not identified people. Run 24 shows a model guess after a refusal (recorded above). |
+| 15 Traceable findings | Run 23's figures match attempt 133. Run 9's output digest matches attempt 8's receipt. |
+| 16 Visible failure | Over-limit and invalid values are recorded as failed attempts, never clamped. Failed service attempt 3 stays readable. |
+| 17 User-facing path | Wallace runs 23, 25 and 9, the MCP `tools/list` and `tools/call` checks, and CLI `inspect`. |
+| 21 Vertical slices | The removal was verified from CLI and MCP through receipts. 0023's follow-up names its own end-to-end checks. |
+| 24 Decisions first | Contract and configuration changes stopped at Proposed 0023. The removal was directed under Proposed 0016, and the record says so. |
+| 25 Configurable tools | The preamble names no source. Remaining fixed values each state a reason (inventory and 0023). |
+
+**Decision gates for the lead.**
+
+- [0023](../../decisions/0023-hard-coding-review.md): retire `fec_import`, ceilings as host configuration, and where FEC dataset specs live.
+- Accepting [0016](../../decisions/0016-retire-external-sact-services.md), whose removal is now built and verified.
+
+**Not verified.**
+
+- The SEC path after the description change: Smackstation has no `SEC_USER_AGENT`.
+- A real Sact service. The receipt came from a stand-in that speaks the protocol, against `moto` rather than MinIO.
+- The desktop against a state with service receipts.
+- The live server on port 4810, which is not deployed (no live-state changes).

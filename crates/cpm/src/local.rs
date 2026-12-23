@@ -60,7 +60,6 @@ pub struct Coordinator {
     max_download_bytes: u64,
     policy_sha256: String,
     pub(crate) component_policy_sha256: String,
-    pub(crate) service_policy_sha256: String,
     pub(crate) query_policy_sha256: String,
     /// Shared Vact host: one Wasmtime engine, the compiled cache, and the
     /// execution slots for every component call in this process.
@@ -83,7 +82,6 @@ pub(crate) struct PreparedState {
     state_lock: File,
     policy_sha256: String,
     component_policy_sha256: String,
-    service_policy_sha256: String,
     query_policy_sha256: String,
 }
 
@@ -120,11 +118,6 @@ pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
         "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
         params![component_policy_sha256, crules::LOCAL_COMPONENT_POLICY],
     )?;
-    let service_policy_sha256 = crules::service_policy_digest();
-    tx.execute(
-        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-        params![service_policy_sha256, crules::LOCAL_SERVICE_POLICY],
-    )?;
     tx.execute(
         "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
         params![
@@ -144,7 +137,6 @@ pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
         state_lock,
         policy_sha256,
         component_policy_sha256,
-        service_policy_sha256,
         query_policy_sha256,
     })
 }
@@ -175,7 +167,6 @@ impl Coordinator {
             max_download_bytes,
             policy_sha256: prepared.policy_sha256,
             component_policy_sha256: prepared.component_policy_sha256,
-            service_policy_sha256: prepared.service_policy_sha256,
             query_policy_sha256: prepared.query_policy_sha256,
             host,
             db_gate: tokio::sync::Semaphore::new(1),

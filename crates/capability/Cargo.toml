@@ -3,7 +3,7 @@ name = "capability"
 version.workspace = true
 edition.workspace = true
 publish.workspace = true
-description = "Grundyoke's capability contract: the component WIT, the signed release format, and the Sact native service protocol"
+description = "Grundyoke's capability contract: the component WIT and the signed release format"
 
 [features]
 # Wasmtime host bindings generated from the WIT. Grundyoke's runtime enables

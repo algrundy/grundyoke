@@ -1,4 +1,10 @@
-# External Sact services
+# External Sact services (historical)
+
+> **Historical.** This path was removed under [decision 0016](../../decisions/0016-retire-external-sact-services.md) on 2026-12-23 ([plan 0019, task 5](../../plans/active/0019-gemini-handoff.md#task-5-evidence)). `grundyoke register-service`, the service adapter (`cruntime::service`), the protocol types (`capability::service`), `cpm::services` and `policies/local-services.star` no longer exist, and `tools/list` serves no service tools.
+>
+> What remains is history. The `service_bindings` and `service_calls` tables are kept, and still created in new states. `grundyoke inspect` shows each recorded call's binding digest, input and idempotency key, and `run_inspect` shows its references. The retired policy's source stays in each state's `policies` table. Calling a retired tool name returns "unknown Grundyoke capability". A future service needs a new decision with its own justification and contract (see [services/README.md](../../../services/README.md)).
+>
+> The text below describes the path as it was.
 
 An operator can register an independently running Sact service as an MCP tool. A caller passes a pinned Grundyoke artifact digest and optionally a registered version. CPM authorizes the request and records the resulting attempt and receipt.
 
