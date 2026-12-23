@@ -53,3 +53,4 @@ What becomes easier, what becomes harder, what follow-up is required.
 | [0015](0015-temperament.md) | Temperament: Wallace's behavioral parameters, held outside the model | Proposed |
 | [0016](0016-retire-external-sact-services.md) | Retire the external Sact service path | Proposed (direction set by the human lead) |
 | [0017](0017-decisions-before-implementation.md) | Decisions before implementation: how humans and agents contribute | Proposed (direction set by the human lead) |
+| [0018](0018-thread-centric-analytics.md) | Investigation threads and their timelines | Proposed (direction set by the human lead) |

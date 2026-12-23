@@ -2,6 +2,11 @@
 
 Grundyoke is a component-oriented environment in which Wallace and human operators collaboratively pursue objectives, compose capabilities, retain knowledge, inspect evidence, and revise work.
 
+
+![grundygraph](./docs/assets/grundy-graph.png)
+![grundytimline](./docs/assets/grundy-timeline.png)
+![grundyprompt](./docs/assets/grundy-prompt.png)
+
 ## Status
 
 Run `./run-grundyoke.py` to open the live Grundyoke desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. See [Desktop setup](docs/desktop.md).

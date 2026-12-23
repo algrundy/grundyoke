@@ -5,6 +5,7 @@
   import { onMount } from 'svelte';
   import WallaceMarkdown from './WallaceMarkdown.svelte';
   import ViewsPane from './ViewsPane.svelte';
+  import TimelinePane from './TimelinePane.svelte';
   import { elapsed, recordedTime, OUTCOME_LABELS } from './format.js';
 
   const bridge = typeof window !== 'undefined' ? window.grundyoke : undefined;
@@ -29,6 +30,7 @@
   let runsError = $state('');
   let selected = $state(null);
   let viewsOpen = $state(false);
+  let timelineOpen = $state(false);
   let requestedView = $state(null);
   let reducedMotion = $state(false);
   let transcript;
@@ -173,6 +175,12 @@
   function showViews(viewId = null) {
     requestedView = viewId;
     viewsOpen = true;
+    timelineOpen = false;
+  }
+
+  function toggleTimeline() {
+    viewsOpen = false;
+    timelineOpen = !timelineOpen;
   }
 
   function messageTime(at) {
@@ -191,6 +199,7 @@
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
       <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
+      <button class="quiet" aria-pressed={timelineOpen} onclick={toggleTimeline}>{timelineOpen ? 'Conversation' : 'Timeline'}</button>
       <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>
@@ -198,7 +207,11 @@
     <ViewsPane {bridge} initialView={requestedView} onReceipt={showReceipt} />
   {/if}
   <div class="wallace-body" class:concealed={viewsOpen}>
-    <section class="conversation" aria-label="Conversation with Wallace">
+    {#if timelineOpen}
+      <TimelinePane {bridge} {working} runs={windowRuns} model={status?.model}
+        onReceipt={showReceipt} onView={showViews} onCancel={cancel} />
+    {/if}
+    <section class="conversation" class:concealed={timelineOpen} aria-label="Conversation with Wallace">
       <div class="transcript" bind:this={transcript} role="log" aria-busy={Boolean(working)}>
         {#if !messages.length && !working}
           <div class="welcome-message">
@@ -315,6 +328,7 @@
               <li class={attempt.status}>
                 <div><code>{attempt.capability}</code><span class="chip {attempt.status}">{attempt.status}</span><small>#{attempt.id}</small></div>
                 {#if attempt.arguments && attempt.arguments !== '{}'}<small class="arguments">{attempt.arguments}</small>{/if}
+                {#if attempt.decision}<small class="arguments">Policy · {attempt.decision}</small>{/if}
                 {#each attempt.evidence ?? [] as item}
                   <small class="attempt-evidence" title={item.digest || item.detail || item.value}><strong>{item.label}:</strong> <code>{item.value}</code></small>
                 {/each}
@@ -354,7 +368,7 @@
   button:disabled{opacity:.4;cursor:default}
   button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid #b397db;outline-offset:3px}
   .wallace-body{display:grid;grid-template-columns:minmax(0,1fr) 300px;flex:1;min-height:0}
-  .wallace-body.concealed{display:none}
+  .wallace-body.concealed,.conversation.concealed{display:none}
   .conversation{display:flex;flex-direction:column;min-height:0;min-width:0}
   .transcript{overflow:auto;flex:1;min-height:0;padding:24px clamp(20px,4vw,62px);scrollbar-gutter:stable}
   .welcome-message{max-width:600px;margin:clamp(20px,5vh,65px) auto 20px;text-align:center}
