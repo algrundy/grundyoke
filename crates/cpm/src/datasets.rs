@@ -334,10 +334,15 @@ pub(crate) fn catalog(db: &Connection, offset: u32) -> Result<Value> {
                  'cycle',scope,'coverage',coverage,'rows',rows)) FROM (
                      SELECT id,table_name,scope,coverage,rows FROM dataset_revisions WHERE status='published'
                      ORDER BY id DESC LIMIT 20 OFFSET ?1))),
-             'links',json((SELECT json_group_array(json_object('link_id',id,'left_revision',left_revision,
-                 'right_revision',right_revision,'matched',matched,'unmatched',unmatched,'empty',empty)) FROM (
-                     SELECT id,left_revision,right_revision,matched,unmatched,empty FROM table_links
-                     ORDER BY id DESC LIMIT 20 OFFSET ?1))))",
+             'links',json((SELECT json_group_array(json_object('link_id',id,
+                 'left',json_object('revision',left_revision,'field',left_field,
+                     'dataset',(SELECT table_name FROM dataset_revisions WHERE id=left_revision)),
+                 'right',json_object('revision',right_revision,'field',right_field,
+                     'dataset',(SELECT table_name FROM dataset_revisions WHERE id=right_revision)),
+                 'cycle',(SELECT scope FROM dataset_revisions WHERE id=left_revision),
+                 'matched',matched,'unmatched',unmatched,'empty',empty)) FROM (
+                     SELECT id,left_revision,left_field,right_revision,right_field,matched,unmatched,empty
+                     FROM table_links ORDER BY id DESC LIMIT 20 OFFSET ?1))))",
         [offset],
         |row| row.get(0),
     )?;
@@ -403,7 +408,139 @@ pub(crate) fn revision_detail(db: &Connection, id: i64) -> Result<Value> {
         "coverage_note": coverage_note(&receipt),
         "query": {"tool": "dataset_query", "relation": sact::QUERY_RELATION, "dialects": dialects},
         "columns": columns,
+        "links": links_from(db, id)?,
         "revision": receipt,
+    }))
+}
+
+/// The recorded links that can join a source whose rows were read from
+/// revision `root`: those whose left revision is `root`.
+pub(crate) fn links_from(db: &Connection, root: i64) -> Result<Value> {
+    let text: String = db.query_row(
+        "SELECT json_group_array(json_object('link_id',l.id,'field',l.left_field,
+             'resolves_to',json_object('revision',l.right_revision,'dataset',r.table_name,
+                 'field',l.right_field,'cycle',r.scope,'coverage',r.coverage,'rows',r.rows),
+             'matched',l.matched,'unmatched',l.unmatched,'empty',l.empty))
+         FROM table_links l JOIN dataset_revisions r ON r.id=l.right_revision
+         WHERE l.left_revision=?1",
+        [root],
+        |row| row.get(0),
+    )?;
+    Ok(serde_json::from_str(&text)?)
+}
+
+/// Says what is missing when no recorded link starts from revision `root`:
+/// what links from the same dataset resolve to in other cycles, and the
+/// reference revision that would be needed. Built from records only; it
+/// names no dataset of its own.
+pub(crate) fn missing_link(db: &Connection, root: i64) -> Result<String> {
+    let left = side(db, root)?;
+    let mut statement = db.prepare(
+        "SELECT l.id, l.left_field, r.table_name, l.right_revision, r.scope
+         FROM table_links l JOIN dataset_revisions lr ON lr.id=l.left_revision
+         JOIN dataset_revisions r ON r.id=l.right_revision
+         WHERE lr.table_name=?1 AND l.left_revision<>?2 ORDER BY l.id DESC LIMIT 20",
+    )?;
+    let related = statement
+        .query_map(params![left.definition.name, root], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, i64>(3)?,
+                row.get::<_, String>(4)?,
+            ))
+        })?
+        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let name = &left.definition.name;
+    let mut message = format!(
+        "no recorded link starts from revision {root} ({name}, cycle {})",
+        left.scope
+    );
+    if related.is_empty() {
+        message.push_str(&format!(
+            "; no link from any {name} revision is recorded either. Link a field of revision {root} to the key of a published reference revision of cycle {} with table_link",
+            left.scope
+        ));
+        return Ok(message);
+    }
+    let mut needed = Vec::new();
+    for (link, field, dataset, revision, cycle) in &related {
+        message.push_str(&format!(
+            ". Link {link} resolves {name}.{field} to {dataset} (revision {revision}, cycle {cycle})"
+        ));
+        if !needed.contains(dataset) {
+            needed.push(dataset.clone());
+        }
+    }
+    for dataset in needed {
+        let published: Option<i64> = db
+            .query_row(
+                "SELECT id FROM dataset_revisions WHERE table_name=?1 AND scope=?2
+                 AND status='published' ORDER BY id DESC LIMIT 1",
+                params![dataset, left.scope],
+                |row| row.get(0),
+            )
+            .optional()?;
+        message.push_str(&match published {
+            Some(revision) => format!(
+                ". Revision {revision} ({dataset}, cycle {}) is published but not linked from revision {root}: link them with table_link",
+                left.scope
+            ),
+            None => format!(
+                ". A {dataset} revision for cycle {}, linked from revision {root}, is needed; none is published",
+                left.scope
+            ),
+        });
+    }
+    Ok(message)
+}
+
+/// A link's record and the columns of the relation it forms over its left
+/// revision, for `dataset_catalog {link}`.
+pub(crate) fn link_detail(db: &Connection, id: i64) -> Result<Value> {
+    let record = recorded_link(db, id)?;
+    let left = side(
+        db,
+        record["left"]["revision"]
+            .as_i64()
+            .context("link has no left")?,
+    )?;
+    let right = side(
+        db,
+        record["right"]["revision"]
+            .as_i64()
+            .context("link has no right")?,
+    )?;
+    let mut columns = left
+        .columns()?
+        .into_iter()
+        .map(|(name, sql_type)| json!({"name": name, "sql_type": sql_type}))
+        .collect::<Vec<_>>();
+    columns.extend(right.columns()?.into_iter().map(|(name, sql_type)| {
+        json!({"name": format!("{}{name}", sact::LINKED_PREFIX), "sql_type": sql_type})
+    }));
+    Ok(json!({
+        "link": record,
+        "query": {
+            "tool": "dataset_query",
+            "relation": sact::QUERY_RELATION,
+            "with_revision": {"revision": left.id, "link": id},
+            "with_result": {
+                "result": format!("<a saved result read from revision {}>", left.id),
+                "link": id,
+                "on": format!(
+                    "<the result column holding {} values>",
+                    record["left"]["field"].as_str().unwrap_or_default()
+                ),
+                "adds": sact::RESULT_ROW,
+            },
+        },
+        "columns": columns,
+        "note": format!(
+            "Every row of the source, with the reference revision's columns prefixed {}; they are null where the key has no match",
+            sact::LINKED_PREFIX
+        ),
     }))
 }
 
@@ -461,16 +598,31 @@ pub(crate) fn revision(db: &Connection, id: i64) -> Result<Value> {
     Ok(serde_json::from_str(&text)?)
 }
 
-struct Side {
-    id: i64,
-    scope: String,
-    definition: TableDefinition,
-    table: String,
+pub(crate) struct Side {
+    pub(crate) id: i64,
+    pub(crate) scope: String,
+    pub(crate) definition: TableDefinition,
+    pub(crate) table: String,
     rows: i64,
     distinct_keys: Option<i64>,
 }
 
-fn side(db: &Connection, id: i64) -> Result<Side> {
+impl Side {
+    /// The revision's queryable columns and their SQL types: its fields in
+    /// order, then `source_line`.
+    pub(crate) fn columns(&self) -> Result<Vec<(String, String)>> {
+        let mut columns = self
+            .definition
+            .fields
+            .iter()
+            .map(|field| Ok((field.name.clone(), analytical::sql_type(field)?)))
+            .collect::<Result<Vec<_>>>()?;
+        columns.push(("source_line".to_owned(), "BIGINT".to_owned()));
+        Ok(columns)
+    }
+}
+
+pub(crate) fn side(db: &Connection, id: i64) -> Result<Side> {
     let (scope, status, definition, table, rows, distinct_keys): (
         _,
         _,
@@ -667,6 +819,11 @@ pub(crate) fn link(
     let mut record = link_record(tx, id, Some(&joined))?;
     record["existing"] = json!(existing.is_some());
     Ok(record)
+}
+
+/// A recorded link: both pinned revisions and fields, counts, and digest.
+pub(crate) fn recorded_link(db: &Connection, id: i64) -> Result<Value> {
+    link_record(db, id, None)
 }
 
 /// A link's record. With `recheck`, also the freshly recomputed result.

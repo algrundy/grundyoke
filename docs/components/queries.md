@@ -2,19 +2,19 @@
 
 Wallace, a human, or any MCP client can:
 
-- run a read-only query against one published dataset revision or one saved result, in any installed dialect;
+- run a read-only query against one published dataset revision or one saved result, in any installed dialect, optionally joined through a recorded link to the reference revision it resolves to;
 - keep a large result whole as a saved result, then page it or query it further;
 - save a statement under a name and rerun it;
 - read what any run did, or is doing, from CPM's durable receipts.
 
-Design: [decision 0008](../decisions/0008-dataset-queries-and-capability-contracts.md) (queries, run inspection, contracts) and [decision 0009](../decisions/0009-saved-results-and-query-executors.md) (saved results and queries, executors, latitude). Work items: [0007](../../work/active/0007-query-and-run-inspection.md) and [0009](../../work/active/0009-saved-results-and-query-executors.md).
+Design: [decision 0008](../decisions/0008-dataset-queries-and-capability-contracts.md) (queries, run inspection, contracts), [decision 0009](../decisions/0009-saved-results-and-query-executors.md) (saved results and queries, executors, latitude), and [decision 0019](../decisions/0019-pinned-links-as-query-sources.md) (pinned links as query sources). Work items: [0007](../../work/active/0007-query-and-run-inspection.md) and [0009](../../work/active/0009-saved-results-and-query-executors.md).
 
 ## Tools
 
 | Tool | Effect | What it does |
 | --- | --- | --- |
-| `dataset_catalog` | `read_source` | Lists published revisions (with their column names), links, saved results (with column names, lineage, and coverage), the latest version of each saved query, and the installed dialects with their grammar. With `{"revision": N}` or `{"result": N}` it returns that source's typed columns, coverage, and the relation and dialects that read it. |
-| `dataset_query` | `query_dataset` | Runs one read-only statement over the relation `dataset`, which is the named revision or result and nothing else, in the chosen `dialect` (default `duckdb`). It takes `sql` or a `saved_query` name. With `save`, it keeps every row as a saved result and returns a preview. Returns columns, rows (exact decimals as strings), and a truncation reason. |
+| `dataset_catalog` | `read_source` | Lists published revisions (with their column names), links (with both fields, dataset names, and cycle), saved results (with column names, lineage, and coverage), the latest version of each saved query, and the installed dialects with their grammar. With `{"revision": N}` or `{"result": N}` it returns that source's typed columns, coverage, the relation and dialects that read it, and the links that can join it (or, for a result with none, what is missing). With `{"link": N}` it returns the link's record and the columns of the relation it forms. |
+| `dataset_query` | `query_dataset` | Runs one read-only statement over the relation `dataset`, which is the named revision or result and nothing else, in the chosen `dialect` (default `duckdb`). With `link` (and `on` for a result), `dataset` is that source joined to the link's reference revision; see [Linked sources](#linked-sources). It takes `sql` or a `saved_query` name. With `save`, it keeps every row as a saved result and returns a preview. Returns columns, rows (exact decimals as strings), and a truncation reason. |
 | `result_page` | `read_records` | Returns a page of a saved result in saved order without SQL (`offset`, `limit` ≤ 1000), with `next_offset`, `rows_total`, and coverage. |
 | `query_save` | `record_evidence` | Saves the statement of a completed `dataset_query` attempt under a name. Saving the name again adds a version. |
 | `run_list` | `read_records` | Lists runs newest first with typed filters (`status`, `actor`), paging (`before`, `limit` ≤ 50), and each run's latest recorded attempt. |
@@ -52,6 +52,39 @@ grundyoke call result_page '{"result":1,"offset":0,"limit":50}'
 
 A full-cycle answer needs a complete revision. That is published only with `--allow-full-import` and an explicit request; see [0006](../../work/backlog/0006-full-cycle-donor-ranking.md). A saved result keeps its source's coverage, so a result derived from a prefix sample says so whenever it is queried or paged.
 
+## Linked sources
+
+A recorded link ([`table_link`](fec-tables.md)) resolves a field of one revision to the key of a *reference* revision of the same cycle, such as contributions' `CMTE_ID` to Committee Master. Passing `link` to `dataset_query` joins the source to that reference, so a statement can use its names, filter by them, or save them, without retyping any value ([decision 0019](../decisions/0019-pinned-links-as-query-sources.md)).
+
+Arguments to `dataset_query` (through `grundyoke call dataset_query '<json>'`, MCP, or Wallace) that name the committees of saved result 1 and keep its rows in order:
+
+```json
+{"result": 1, "link": 1, "on": "recipient_committee", "save": true,
+ "sql": "SELECT contributor_state, recipient_committee, transaction_count, ref_CMTE_NM, coalesce(ref_CMTE_NM || ' (' || recipient_committee || ')', recipient_committee || ' (not in revision 2)') AS committee_label FROM dataset ORDER BY result_row"}
+```
+
+Then `view_save` with `"target": "committee_label"` graphs it, keeping one node per committee ID even where two committees share a name. Every row of a revision with its reference:
+
+```json
+{"revision": 1, "link": 1, "sql": "SELECT ref_CMTE_NM, count(*) AS n FROM dataset GROUP BY ALL ORDER BY n DESC LIMIT 10"}
+```
+
+What the relation holds:
+
+- **Every row of the source, unchanged.** Nothing is sampled or capped. Narrowing is the statement's choice, and the receipt records it.
+- **Every column of the reference revision, prefixed `ref_`,** including `ref_source_line`, the reference record's line for `fec_source_lines`. They are null where the key is null or has no match.
+- **For a result, `result_row`,** its 1-based saved position. The relation is in that order. A revision source has `source_line` and no imposed order, because sorting a whole revision is the statement's choice.
+- The link guarantees the reference key is unique, so the join never adds rows.
+
+Admission checks, from CPM's records:
+
+- A revision must be the link's left revision. A result must have been read from it: CPM follows `source_result` to the result's root revision. Links are recorded only within one cycle, so a 2018 result cannot be read through a 2026 link.
+- For a result, `on` names the column holding the left field's values. It defaults to the left field's name, and its SQL type must match the field's. CPM cannot prove that a renamed column, such as `recipient_committee` aliased from `CMTE_ID`, came from the field, so the receipt records `on` as given, and the match counts are computed on the actual values.
+- A source column that the relation would add (`ref_…`, `result_row`, `file_row_number`) is refused by name.
+- When the link does not start from the source's revision, the error, like `dataset_catalog {result}`'s `links_note`, says what is missing, from the records: what links from the same dataset resolve to in other cycles, and whether a reference revision of the source's cycle is published but unlinked, or not published at all. Nothing is acquired.
+
+The limits are the ordinary query limits. A whole-revision join that runs past them fails with its code.
+
 ## Read-only paths
 
 | Path | Lock | Recorded? | Use |
@@ -86,7 +119,8 @@ Each call to `dataset_query` is an attempt in the caller's run. The attempt reco
 - **`output.result.query`**: the dialect, the relation, the statement, its SHA-256, and for a saved query its ID, name, and version.
 - **`output.result.source`**: either the full revision receipt (`revision`: storage table, coverage, row count, definition, normalizer, and source archive SHA-256, URL, and member), or the saved result's receipt (`result`: digest, rows, bytes, label, the attempt that saved it, and its own source).
 - **`output.result.coverage_note`, `limits`, and `save`**: the limits are timeout, response rows and bytes, memory, threads, and the saved-result bounds.
-- **On success**: the engine version, the columns with their SQL types, the rows, `row_count`, `truncated` (`null`, `max_rows`, or `max_result_bytes`), and `elapsed_ms`. With `save`, also `saved`: the result ID, digest, rows, bytes, label, and its coverage note.
+- **For a linked source**, `output.result.source` also holds `link` (the recorded link: both revisions and fields, counts, digest), `reference` (the reference revision's receipt), and `on`. The coverage note adds "joined by link N to" the reference's coverage. `output.result.matches` gives rows, matched, unmatched (key present, no match), empty (null key), and up to 20 unmatched keys. A result source's counts are taken over the relation before the statement runs. A revision source's counts are the link's recorded counts over the same pinned revisions.
+- **On success**: the engine version, the columns with their SQL types, the rows, `row_count`, `truncated` (`null`, `max_rows`, or `max_result_bytes`), and `elapsed_ms`. With `save`, also `saved`: the result ID, digest, rows, bytes, label, and its coverage note. A saved result's `source` is `{revision, result, link}`, so a view leads to its result, the result it was read from, the link, and the reference revision.
 - **On failure**: `error`, `code`, and `elapsed_ms`. The status is `denied` for code `refused` and `failed` otherwise.
 
 | Code | Status | Cause |
@@ -139,7 +173,7 @@ DuckDB cannot serialize the PIVOT statement, so PIVOT is refused, and the error 
 4. **`QueryExecutor::run`** runs on a blocking thread with no CPM lock. For DuckDB (`cruntime/src/analytical/duckdb_executor.rs`):
    1. For a revision, it waits for a `STORAGE` read lock until its deadline.
    2. It builds the sandbox:
-      - a private in-memory DuckDB with a temp view `dataset`, over the revision's table (`datasets.duckdb` attached `READ_ONLY`) or over `read_parquet(<result>)`;
+      - a private in-memory DuckDB with a temp view `dataset`, over the revision's table (`datasets.duckdb` attached `READ_ONLY`) or over `read_parquet(<result>)`. For a linked source the view left-joins that base to the reference table by names CPM resolved, and for a result it counts the matches before the statement runs;
       - `allowed_paths` set to the Parquet source and the save path only;
       - then `enable_external_access = false` and `lock_configuration = true`.
    3. It serializes the statement with `json_serialize_sql` and checks the tree.
@@ -154,6 +188,7 @@ State:
 
 - **CPM** owns the receipts and the append-only `query_results` and `saved_queries` tables.
 - **The artifact store** holds the Parquet bytes, by digest, read-only.
+- **`query_results.source_link`** records the link a saved result was joined through. `results::migrate` adds the column to an older state when a writer starts; the read-only paths report `null` for a state not yet migrated.
 - **`cruntime`** owns only the ephemeral sandbox connection and its watchdog.
 - **`datasets.duckdb`** is written only by publications.
 
@@ -262,5 +297,11 @@ python3 tests/dataset-query/mcp_client.py --grundyoke target/debug/grundyoke --s
 ```
 
 Run it against a **copy** of a state directory that has at least two published revisions, because the script adds a run, saved results, and saved queries to that state.
+
+`tests/dataset-query/linked_case.py` checks [linked sources](#linked-sources) the same way on a copy of the retained FEC committee case (its docstring lists what the state must hold). It runs 20 checks: the catalog's link fields and result links, the labeled save of result 1 with its eight rows, order, counts, and receipt, a new view beside view 69, an unmatched ID, a shared committee name, the 2018 cycle refusal and its explanation, a whole-revision join, argument errors, and a join column that matches nothing.
+
+```bash
+python3 tests/dataset-query/linked_case.py target/debug/grundyoke /path/to/state-copy
+```
 
 What was verified, and what remains unverified, is recorded in the work items [0007](../../work/active/0007-query-and-run-inspection.md#verification) and [0009](../../work/active/0009-saved-results-and-query-executors.md#verification).

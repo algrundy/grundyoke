@@ -41,15 +41,66 @@ pub(crate) struct SavedResult {
     pub receipt: Value,
 }
 
+/// Adds `query_results.source_link` to a state created before decision
+/// 0019. Run by the writer at startup, after `schema.sql`.
+pub(crate) fn migrate(db: &Connection) -> Result<()> {
+    if !has_source_link(db)? {
+        db.execute_batch(
+            "ALTER TABLE query_results ADD COLUMN source_link INTEGER REFERENCES table_links(id)",
+        )?;
+    }
+    Ok(())
+}
+
+/// Whether `query_results` records links. A read-only observer may open a
+/// state that no writer has migrated yet.
+fn has_source_link(db: &Connection) -> Result<bool> {
+    Ok(db.query_row(
+        "SELECT count(*) > 0 FROM pragma_table_info('query_results') WHERE name = 'source_link'",
+        [],
+        |row| row.get(0),
+    )?)
+}
+
+/// The `source_link` column, or NULL in a state not yet migrated.
+fn source_link(db: &Connection) -> Result<&'static str> {
+    Ok(if has_source_link(db)? {
+        "source_link"
+    } else {
+        "NULL"
+    })
+}
+
+/// The revision a saved result's rows were ultimately read from, following
+/// `source_result` back through results saved from results.
+pub(crate) fn root_revision(db: &Connection, result: i64) -> Result<i64> {
+    db.query_row(
+        "WITH RECURSIVE chain(revision, parent) AS (
+             SELECT source_revision, source_result FROM query_results WHERE id = ?1
+             UNION ALL
+             SELECT q.source_revision, q.source_result FROM query_results q
+             JOIN chain c ON q.id = c.parent)
+         SELECT revision FROM chain WHERE revision IS NOT NULL",
+        [result],
+        |row| row.get(0),
+    )
+    .optional()?
+    .with_context(|| format!("no saved result {result}; dataset_catalog lists saved results"))
+}
+
 impl SavedResult {
     pub(crate) fn resolve(state: &Path, db: &Connection, id: i64) -> Result<Self> {
         let text: String = db
             .query_row(
-                "SELECT json_object('result_id', id, 'digest', digest, 'rows', rows, 'bytes', bytes,
-                     'label', label, 'attempt_id', attempt_id, 'coverage_note', coverage_note,
-                     'query', json_object('dialect', dialect, 'sql_sha256', sql_sha256),
-                     'source', json_object('revision', source_revision, 'result', source_result))
-                 FROM query_results WHERE id=?1",
+                &format!(
+                    "SELECT json_object('result_id', id, 'digest', digest, 'rows', rows, 'bytes', bytes,
+                         'label', label, 'attempt_id', attempt_id, 'coverage_note', coverage_note,
+                         'query', json_object('dialect', dialect, 'sql_sha256', sql_sha256),
+                         'source', json_object('revision', source_revision, 'result', source_result,
+                             'link', {}))
+                     FROM query_results WHERE id=?1",
+                    source_link(db)?
+                ),
                 [id],
                 |row| row.get(0),
             )
@@ -103,11 +154,11 @@ pub(crate) fn catalog(
     db: &Connection,
     args: &sact::DatasetCatalogArgs,
 ) -> Result<Value> {
-    match (args.revision, args.result) {
-        (Some(_), Some(_)) => bail!("give revision or result, not both"),
-        (Some(revision), None) => crate::datasets::revision_detail(db, revision),
-        (None, Some(result)) => detail(state, db, result),
-        (None, None) => {
+    match (args.revision, args.result, args.link) {
+        (Some(revision), None, None) => crate::datasets::revision_detail(db, revision),
+        (None, Some(result), None) => detail(state, db, result),
+        (None, None, Some(link)) => crate::datasets::link_detail(db, link),
+        (None, None, None) => {
             let offset = args.offset.unwrap_or(0);
             let mut listed = crate::datasets::catalog(db, offset)?;
             // Column names travel with each source, so a caller can write a
@@ -131,18 +182,23 @@ pub(crate) fn catalog(
             listed["dialects"] = json!(query::installed().descriptors());
             Ok(listed)
         }
+        _ => bail!("give at most one of revision, result, and link"),
     }
 }
 
 fn list(db: &Connection, offset: u32) -> Result<Value> {
     let text: String = db.query_row(
-        "SELECT json_group_array(json_object('result_id', id, 'label', label, 'rows', rows,
-             'bytes', bytes, 'dialect', dialect, 'source_revision', source_revision,
-             'source_result', source_result, 'coverage_note', coverage_note,
-             'columns', (SELECT json_group_array(json_extract(c.value, '$.name'))
-                         FROM json_each(columns) c),
-             'created_at', created_at))
-         FROM (SELECT * FROM query_results ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+        &format!(
+            "SELECT json_group_array(json_object('result_id', id, 'label', label, 'rows', rows,
+                 'bytes', bytes, 'dialect', dialect, 'source_revision', source_revision,
+                 'source_result', source_result, 'source_link', {},
+                 'coverage_note', coverage_note,
+                 'columns', (SELECT json_group_array(json_extract(c.value, '$.name'))
+                             FROM json_each(columns) c),
+                 'created_at', created_at))
+             FROM (SELECT * FROM query_results ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+            source_link(db)?
+        ),
         [offset],
         |row| row.get(0),
     )?;
@@ -173,7 +229,9 @@ fn detail(state: &Path, db: &Connection, id: i64) -> Result<Value> {
     )?;
     let mut receipt = result.receipt;
     receipt["query"]["sql"] = json!(sql);
-    Ok(json!({
+    let root = root_revision(db, id)?;
+    let links = crate::datasets::links_from(db, root)?;
+    let mut detail = json!({
         "coverage_note": result.coverage_note,
         "query": {
             "tool": "dataset_query",
@@ -181,8 +239,14 @@ fn detail(state: &Path, db: &Connection, id: i64) -> Result<Value> {
             "dialects": query::installed().reading("parquet"),
         },
         "columns": serde_json::from_str::<Value>(&columns)?,
+        "read_from_revision": root,
+        "links": links,
         "saved_result": receipt,
-    }))
+    });
+    if detail["links"].as_array().is_some_and(Vec::is_empty) {
+        detail["links_note"] = json!(crate::datasets::missing_link(db, root)?);
+    }
+    Ok(detail)
 }
 
 /// A page of a saved result in saved order.

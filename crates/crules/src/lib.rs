@@ -152,6 +152,9 @@ pub struct Query<'a> {
     pub storage_engine: &'a str,
     pub dialect: &'a str,
     pub saves_result: bool,
+    /// Empty without a link; otherwise the status of the link's reference
+    /// revision.
+    pub reference_status: &'a str,
 }
 
 pub fn decide_query(query: &Query<'_>) -> Result<Decision> {
@@ -166,6 +169,7 @@ pub fn decide_query(query: &Query<'_>) -> Result<Decision> {
             Arg::Str(query.storage_engine),
             Arg::Str(query.dialect),
             Arg::Bool(query.saves_result),
+            Arg::Str(query.reference_status),
         ],
     )
 }
@@ -230,6 +234,7 @@ mod tests {
             storage_engine: "duckdb",
             dialect: "duckdb",
             saves_result: false,
+            reference_status: "",
         };
         assert!(decide_query(&allowed)?.allowed);
         let result = Query {
@@ -240,7 +245,16 @@ mod tests {
             ..allowed
         };
         assert!(decide_query(&result)?.allowed);
+        let linked = Query {
+            reference_status: "published",
+            ..result
+        };
+        assert!(decide_query(&linked)?.allowed);
         for denied in [
+            Query {
+                reference_status: "staging",
+                ..linked
+            },
             Query {
                 actor: "stranger",
                 ..allowed

@@ -94,11 +94,10 @@ fn prepare_state(state: &Path) -> Result<PreparedState> {
     remove_partial_files(state)?;
     let mut db = Connection::open(database_path(state)?)?;
     db.busy_timeout(Duration::from_secs(5))?;
-    db.execute_batch(
-        "PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;",
-    )?;
+    db.execute_batch("PRAGMA journal_mode=WAL; PRAGMA synchronous=FULL; PRAGMA foreign_keys=ON;")?;
     let tx = db.transaction()?;
     tx.execute_batch(include_str!("schema.sql"))?;
+    crate::results::migrate(&tx)?;
     cruntime::fec::migrate(&tx)?;
     tx.execute_batch(
         "UPDATE attempts SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status IN ('queued', 'running');

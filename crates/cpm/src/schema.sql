@@ -243,7 +243,9 @@ BEGIN SELECT RAISE(ABORT, 'dataset history is append-only: rows cannot be delete
 
 -- A query result kept in full: a Parquet artifact with the statement that
 -- produced it and the source it read. Exactly one of source_revision and
--- source_result is set. `coverage_note` carries the source's coverage, so a
+-- source_result is set. `source_link` is the recorded link the source was
+-- joined through, if any (decision 0019; added to older states by
+-- `results::migrate`). `coverage_note` carries the source's coverage, so a
 -- result derived from a prefix sample says so. Append-only.
 CREATE TABLE IF NOT EXISTS query_results (
     id INTEGER PRIMARY KEY,
@@ -257,6 +259,7 @@ CREATE TABLE IF NOT EXISTS query_results (
     sql_sha256 TEXT NOT NULL,
     source_revision INTEGER REFERENCES dataset_revisions(id),
     source_result INTEGER REFERENCES query_results(id),
+    source_link INTEGER REFERENCES table_links(id),
     coverage_note TEXT NOT NULL,
     label TEXT,
     created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),

@@ -6,8 +6,9 @@
 //! 1. **Admission**, one short transaction: insert a `queued` attempt with
 //!    the request, then resolve from CPM's records the statement (inline or
 //!    a saved query), the dialect's installed executor, and the source (a
-//!    revision or a saved result). Evaluate `policies/local-queries.star` on
-//!    those facts and record the decision. A malformed request, unknown
+//!    revision or a saved result, optionally joined through a recorded link
+//!    to its reference revision; see [`Resolved::linked`]). Evaluate
+//!    `policies/local-queries.star` on those facts and record the decision. A malformed request, unknown
 //!    source, or uninstalled dialect commits the attempt as `failed`; a
 //!    policy refusal commits it as `denied`.
 //! 2. Wait for a runtime execution slot with no lock held, then mark the
@@ -36,7 +37,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail, ensure};
-use cruntime::analytical::query::{self, FailureKind, Limits, Request, Source};
+use cruntime::analytical::query::{self, FailureKind, Limits, Linked, Request, Source};
 use rusqlite::{Connection, OptionalExtension, params};
 use sact::{
     Capability, DEFAULT_DIALECT, DEFAULT_QUERY_ROWS, DEFAULT_QUERY_TIMEOUT_SECONDS,
@@ -69,6 +70,7 @@ struct SavePlan {
     label: Option<String>,
     source_revision: Option<i64>,
     source_result: Option<i64>,
+    source_link: Option<i64>,
     source_note: String,
 }
 
@@ -215,11 +217,27 @@ impl Coordinator {
                 (None, Some(result)) => Resolved::result(&self.state, &tx, result)?,
                 _ => bail!("give revision or result, exactly one"),
             };
-            let reads = executor
-                .descriptor()
-                .reads
-                .iter()
-                .any(|engine| engine == source.engine);
+            let source = match args.link {
+                Some(link) => source.linked(&tx, link, args.on.clone())?,
+                None => {
+                    ensure!(
+                        args.on.is_none(),
+                        "on names the column a link joins on; give link as well"
+                    );
+                    source
+                }
+            };
+            let engines = source
+                .source
+                .as_ref()
+                .map_or_else(|| vec![source.engine], Source::engines);
+            let reads = engines.iter().all(|engine| {
+                executor
+                    .descriptor()
+                    .reads
+                    .iter()
+                    .any(|read| read == engine)
+            });
             Ok((
                 args,
                 max_rows,
@@ -253,6 +271,9 @@ impl Coordinator {
             "limits": limits,
             "save": args.save,
         });
+        if let Some(matches) = &source.matches {
+            pinned["matches"] = matches.clone();
+        }
         if let Some(saved) = &saved_query {
             pinned["query"]["saved_query"] = json!({
                 "saved_query_id": saved.id,
@@ -269,6 +290,7 @@ impl Coordinator {
             storage_engine: source.engine,
             dialect: &dialect,
             saves_result: args.save,
+            reference_status: &source.reference_status,
         };
         let decision = match crules::decide_query(&facts) {
             Ok(decision) => decision,
@@ -292,6 +314,7 @@ impl Coordinator {
                 "storage_engine": facts.storage_engine,
                 "dialect": facts.dialect,
                 "saves_result": facts.saves_result,
+                "reference_status": facts.reference_status,
             });
             finish_attempt(&tx, attempt_id, "denied", &output)?;
             tx.commit()?;
@@ -323,6 +346,7 @@ impl Coordinator {
                 label: args.label.clone(),
                 source_revision: source.revision,
                 source_result: source.result,
+                source_link: source.link,
                 source_note: source.coverage_note.clone(),
             })
         } else {
@@ -385,6 +409,27 @@ fn complete(
             output["row_count"] = json!(rows);
             output["truncated"] = json!(result.truncated);
             output["elapsed_ms"] = json!(result.elapsed_ms);
+            if let Some(matches) = &result.matches {
+                output["matches"] = json!({
+                    "counted": "over the linked relation before the statement ran",
+                    "rows": matches.rows,
+                    "matched": matches.matched,
+                    "unmatched": matches.unmatched,
+                    "empty": matches.empty,
+                    "unmatched_keys": matches.unmatched_keys,
+                });
+                // A column of the right type that holds other values joins
+                // nothing; say so rather than return a relation of nulls.
+                if matches.rows > 0 && matches.matched == 0 {
+                    output["matches"]["warning"] = json!(format!(
+                        "no row matched the reference: check that on ({}) holds {} values",
+                        output["source"]["on"].as_str().unwrap_or_default(),
+                        output["source"]["link"]["left"]["field"]
+                            .as_str()
+                            .unwrap_or_default()
+                    ));
+                }
+            }
             if let (Some(plan), Some(saved), Some((digest, bytes))) =
                 (&admitted.save, &result.saved, retained)
             {
@@ -395,8 +440,8 @@ fn complete(
                 let coverage = coverage_of(saved.rows, &plan.source_note);
                 tx.execute(
                     "INSERT INTO query_results(attempt_id, digest, rows, bytes, columns, dialect, sql,
-                         sql_sha256, source_revision, source_result, coverage_note, label)
-                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                         sql_sha256, source_revision, source_result, source_link, coverage_note, label)
+                     VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
                     params![
                         attempt_id,
                         digest,
@@ -408,6 +453,7 @@ fn complete(
                         output["query"]["sql_sha256"].as_str(),
                         plan.source_revision,
                         plan.source_result,
+                        plan.source_link,
                         coverage,
                         plan.label,
                     ],
@@ -452,6 +498,12 @@ struct Resolved {
     source: Option<Source>,
     revision: Option<i64>,
     result: Option<i64>,
+    /// The recorded link the source is joined through.
+    link: Option<i64>,
+    /// The link's reference revision status; empty without a link.
+    reference_status: String,
+    /// A linked revision's match counts, recorded with its link.
+    matches: Option<Value>,
     coverage_note: String,
     receipt: Value,
 }
@@ -470,6 +522,9 @@ impl Resolved {
             source: revision.storage_table.map(Source::Table),
             revision: Some(id),
             result: None,
+            link: None,
+            reference_status: String::new(),
+            matches: None,
             coverage_note: revision.coverage_note,
             receipt: json!({"revision": revision.receipt}),
         })
@@ -484,9 +539,161 @@ impl Resolved {
             source: Some(Source::Parquet(result.path)),
             revision: None,
             result: Some(id),
+            link: None,
+            reference_status: String::new(),
+            matches: None,
             coverage_note: result.coverage_note,
             receipt: json!({"result": result.receipt}),
         })
+    }
+
+    /// Joins this source through recorded link `id` to the link's reference
+    /// revision (decision 0019). The source's rows must have been read from
+    /// the link's left revision, which also fixes the cycle; `on` names a
+    /// result's column holding the left field's values.
+    fn linked(mut self, db: &Connection, id: i64, on: Option<String>) -> Result<Self> {
+        let record = crate::datasets::recorded_link(db, id)
+            .with_context(|| format!("no table link {id}; dataset_catalog lists recorded links"))?;
+        let left_revision = record["left"]["revision"]
+            .as_i64()
+            .context("link has no left revision")?;
+        let left_field = record["left"]["field"]
+            .as_str()
+            .context("link has no left field")?
+            .to_owned();
+        let right_revision = record["right"]["revision"]
+            .as_i64()
+            .context("link has no right revision")?;
+        let right_field = record["right"]["field"]
+            .as_str()
+            .context("link has no right field")?
+            .to_owned();
+        let root = match (self.revision, self.result) {
+            (Some(revision), _) => revision,
+            (None, Some(result)) => crate::results::root_revision(db, result)?,
+            (None, None) => bail!("a link joins a revision or a result"),
+        };
+        let what = match self.result {
+            Some(result) => format!("result {result} was read from revision {root}"),
+            None => format!("revision {root} is the source"),
+        };
+        ensure!(
+            root == left_revision,
+            "{what}, but link {id} starts from revision {left_revision}; {}",
+            crate::datasets::missing_link(db, root)?
+        );
+        let left = crate::datasets::side(db, left_revision)?;
+        let right = crate::datasets::side(db, right_revision)?;
+        ensure!(
+            left.scope == right.scope,
+            "link {id} joins cycle {} to cycle {}; a linked query needs the same cycle",
+            left.scope,
+            right.scope
+        );
+        let left_type = left
+            .columns()?
+            .into_iter()
+            .find(|(name, _)| *name == left_field)
+            .map(|(_, sql_type)| sql_type)
+            .context("the link's left field is not a column of its revision")?;
+
+        let base_columns: Vec<(String, String)> = match self.result {
+            None => left.columns()?,
+            Some(result) => {
+                let columns: String = db.query_row(
+                    "SELECT columns FROM query_results WHERE id=?1",
+                    [result],
+                    |row| row.get(0),
+                )?;
+                serde_json::from_str::<Vec<Value>>(&columns)?
+                    .iter()
+                    .map(|column| {
+                        (
+                            column["name"].as_str().unwrap_or_default().to_owned(),
+                            column["sql_type"].as_str().unwrap_or_default().to_owned(),
+                        )
+                    })
+                    .collect()
+            }
+        };
+        let on = match (self.result, on) {
+            (None, Some(on)) if on != left_field => {
+                bail!("a linked revision joins on the link's left field {left_field}; omit on")
+            }
+            (_, on) => on.unwrap_or_else(|| left_field.clone()),
+        };
+        let on_type = base_columns
+            .iter()
+            .find(|(name, _)| *name == on)
+            .map(|(_, sql_type)| sql_type.clone())
+            .with_context(|| {
+                let source = match (self.revision, self.result) {
+                    (_, Some(result)) => format!("result {result}"),
+                    (Some(revision), _) => format!("revision {revision}"),
+                    _ => self.kind.to_owned(),
+                };
+                format!(
+                    "{source} has no column {on}; give on, the column of {source} that holds {left_field} values"
+                )
+            })?;
+        ensure!(
+            on_type == left_type,
+            "column {on} is {on_type}, but link {id} joins {left_field}, which is {left_type}"
+        );
+        let reference_columns = right
+            .columns()?
+            .into_iter()
+            .map(|(name, _)| name)
+            .collect::<Vec<_>>();
+        let mut added = reference_columns
+            .iter()
+            .map(|name| format!("{}{name}", sact::LINKED_PREFIX))
+            .collect::<Vec<_>>();
+        if self.result.is_some() {
+            added.push(sact::RESULT_ROW.to_owned());
+            added.push("file_row_number".to_owned());
+        }
+        if let Some((name, _)) = base_columns
+            .iter()
+            .find(|(name, _)| added.iter().any(|add| add.eq_ignore_ascii_case(name)))
+        {
+            bail!(
+                "the source already has a column {name}, which the linked relation adds; save it under another name first"
+            );
+        }
+
+        let reference = Revision::resolve(db, right_revision)?;
+        let base = self
+            .source
+            .take()
+            .context("the source has no analytical storage to join")?;
+        self.source = Some(Source::Linked(Box::new(Linked {
+            base,
+            on: on.clone(),
+            reference_table: right.table.clone(),
+            reference_key: right_field,
+            reference_columns,
+        })));
+        self.receipt["link"] = record.clone();
+        self.receipt["reference"] = reference.receipt;
+        self.receipt["on"] = json!(on);
+        self.coverage_note = format!(
+            "{}; joined by link {id} to {}",
+            self.coverage_note, reference.coverage_note
+        );
+        if self.result.is_none() {
+            self.matches = Some(json!({
+                "counted": format!("when link {id} was recorded, over the same pinned revisions"),
+                "rows": record["left_rows"],
+                "matched": record["matched"],
+                "unmatched": record["unmatched"],
+                "empty": record["empty"],
+                "unmatched_keys": record["unmatched_keys"],
+            }));
+        }
+        self.reference_status = reference.status;
+        self.link = Some(id);
+        Ok(self)
     }
 }
 

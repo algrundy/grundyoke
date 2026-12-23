@@ -14,10 +14,10 @@ All tools are served over the same MCP connection as the [INDIV tools](fec-indiv
 | `fec_profile` | `read_source` | Measures a bounded prefix of a retained member: field counts and, per position, the longest value, empty and distinct counts, uniqueness, and which types every value parses as. |
 | `fec_propose_table` | `record_evidence` | Checks a proposed definition against the latest retained documentation for the archive's dataset and up to 100,000 rows of the archive. Records the definition and the check, whether it passes or not. |
 | `fec_publish_table` | `write_dataset` | Appends a revision (snapshot) under a validated definition, gated by `policies/local-datasets.star`. |
-| `dataset_catalog` | `read_source` | Lists published revisions and saved links, including their IDs, coverage, and counts. With `revision`, it returns one revision's columns and how to query it. |
-| `dataset_query` | `query_dataset` | Runs one read-only DuckDB SELECT over a published revision. See [Dataset queries and run inspection](queries.md). |
+| `dataset_catalog` | `read_source` | Lists published revisions and saved links, including their IDs, coverage, counts, and each link's fields, datasets, and cycle. With `revision`, it returns one revision's columns, the links that can join it, and how to query it. |
+| `dataset_query` | `query_dataset` | Runs one read-only DuckDB SELECT over a published revision or saved result, optionally joined through a recorded link to its reference revision. See [Dataset queries and run inspection](queries.md#linked-sources). |
 | `table_link` | `record_evidence` | Checks and records a many-to-one link from a field of one revision to the key of another revision of the same cycle. |
-| `table_join` | `read_source` | Returns a page of left-joined rows with both source lines. Set `verify` to recompute the full result digest. |
+| `table_join` | `read_source` | Returns a page of left-joined rows with both source lines. Set `verify` to recompute the full result digest. `dataset_query {"revision": N, "link": L}` now reads the same join with SQL; `table_join` is kept until the launcher and runbooks move ([decision 0019](../decisions/0019-pinned-links-as-query-sources.md)). |
 | `fec_source_lines` | `read_source` | Reopens physical lines of a retained archive by SHA-256 and line number. |
 
 `fec_import` remains the legacy fixed-schema INDIV path. See [fec-indiv.md](fec-indiv.md).
@@ -97,7 +97,7 @@ LIMIT 5;
 - **Documentation** is fetched before any transaction and parsed from the fetched bytes. The bytes are stored by digest, and then the artifact rows and `fec_documentation` row commit with the attempt. A header and description that disagree on names or order fail the attempt.
 - **Proposal** parses the *retained* documentation again, so the evidence a check cites is the evidence it used. The check runs inside the attempt's transaction and is committed whether or not it passes.
 - **Publication**: (1) the FEC policy admits the attempt; (2) CPM resolves the definition, source, and normalizer, and evaluates the dataset policy, and a denial marks the attempt `denied` with the evaluated facts; (3) an identical publication returns its receipt. A new publication stages its receipt, checks and streams the rows into DuckDB, commits the typed table, and seals the SQLite receipt. A malformed record, duplicate key, or empty member fails the attempt before either store publishes it.
-- **Link** refuses a right field that is not the right definition's key and revisions from different cycles. Unmatched and empty references are counted, not dropped.
+- **Link** refuses a right field that is not the right definition's key and revisions from different cycles. Unmatched and empty references are counted, not dropped. A recorded link is also a query source: `dataset_query` with `link` reads its left revision, or a result read from it, joined to the right revision ([Linked sources](queries.md#linked-sources)).
 - **Network**: the FEC host sometimes resets connections. The attempt fails with the error, and the call can be repeated.
 - Publication holds CPM's database lock for the whole import. `inspect` reads the committed WAL snapshot meanwhile.
 
