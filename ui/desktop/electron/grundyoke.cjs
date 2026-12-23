@@ -28,7 +28,7 @@ function configFromEnvironment(env) {
     remoteToken: (env.GRUNDYOKE_DESKTOP_REMOTE_TOKEN || '').trim(),
     binary: env.GRUNDYOKE_DESKTOP_BINARY || '',
     state: env.GRUNDYOKE_DESKTOP_STATE || '',
-    model: env.GRUNDYOKE_DESKTOP_MODEL || (remoteUrl ? '' : 'qwen3.5:9b'),
+    model: env.GRUNDYOKE_DESKTOP_MODEL || (remoteUrl ? '' : 'qwen3:32b-8k'),
     fullImport: env.GRUNDYOKE_DESKTOP_FULL_IMPORT === '1'
   };
 }
@@ -199,6 +199,7 @@ function receipt(report) {
   return {
     runId: run.id,
     actor: run.actor,
+    input: run.input ?? null,
     threadId: Number.isSafeInteger(run.thread_id) ? run.thread_id : null,
     model: typeof run.model === 'string' ? run.model : '',
     status: run.status,
@@ -293,13 +294,14 @@ class GrundyokeRuns {
     return ['--state', this.config.state];
   }
 
-  ask(question) {
+  ask(question, rerun = null) {
     const text = validQuestion(question);
     if (this.active) throw new Error('Wallace is already working on a question');
     if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     const args = [...this.stateArgs()];
     if (this.config.fullImport) args.push('--allow-full-import');
-    if (this.thread) args.push('wallace', '--thread', String(this.thread), '--', text);
+    if (rerun != null) args.push('wallace', '--rerun', String(validRunId(rerun)));
+    else if (this.thread) args.push('wallace', '--thread', String(this.thread), '--', text);
     else args.push('wallace', '--model', this.config.model, '--', text);
     const child = spawn(this.config.binary, args, { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
     const active = {
@@ -456,6 +458,23 @@ class GrundyokeRuns {
 
   openThread(thread, offset = 0) {
     return this.readJson([...this.stateArgs(), 'thread', 'show', String(validRunId(thread, 'thread')), '--run-offset', String(offset)]);
+  }
+
+  note(thread, text, supersedes) {
+    const args = [...this.stateArgs(), 'thread', 'note', String(validRunId(thread, 'thread'))];
+    if (supersedes != null) args.push('--supersedes', String(validRunId(supersedes, 'note')));
+    return this.readJson([...args, '--', text]);
+  }
+
+  changeThread(thread, changes) {
+    const args = [...this.stateArgs(), 'thread', 'change', String(validRunId(thread, 'thread'))];
+    if (changes.title) args.push('--title=' + changes.title);
+    if (changes.budgets) args.push('--budgets=' + JSON.stringify(changes.budgets));
+    if (changes.temperament) args.push('--temperament-toml=' + changes.temperament);
+    if (changes.model) args.push('--model=' + changes.model);
+    for (const label of changes.add_labels ?? []) args.push('--add-label=' + label);
+    for (const label of changes.remove_labels ?? []) args.push('--remove-label=' + label);
+    return this.readJson(args);
   }
 
   saveThreadView(thread, chart, title) {

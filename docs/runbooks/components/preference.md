@@ -80,3 +80,11 @@ A state is written `^` (run start), `tool:ok`, `tool:error` or `tool:-` (NULL ou
 ## Removing it
 
 Nothing depends on the crate. Delete `crates/preference`, its workspace member line, this page and decision 0010.
+
+## Wallace profiles under decision 0015
+
+Copy [neutral.toml](../../../profiles/neutral.toml), edit it and pass the path to `thread change N --temperament FILE`. The HTTP and desktop editors send the TOML text itself. Only human profile operations change it. Version 1 accepts positive finite alpha, decay in (0,1], nonnegative finite lambda, selection of `thompson_argmax` or `probability_matching`, deference in [0,1] and optional style up to 512 characters. The file limit is 8192 bytes.
+
+With zero deference the model chooses normally. For positive deference set `GRUNDYOKE_TRACES` on the worker host to an operator-controlled Parquet path or glob. A sampled turn requires usable traces for that model. Missing traces or an empty overlap fail selection visibly. The application intersects recorded tools with CPM's permitted built-in read effects. Argument-sensitive operations and writes are excluded. A required note takes priority. The Rig hook narrows advertised tools and still permits a final answer. CPM checks every attempted call. Inspect `run.input.choices` for the draw, seed, state, posterior and selected tool. Compare those with attempts to see what ran.
+
+The extension for grundy-sim is a nullable VARCHAR column `temperament_digest` containing the SHA-256 of the exact profile TOML. Legacy files can omit it. The external producer has not been changed. The runtime stores the file and digest and hashes style separately. Attempt counts and Shannon entropy in bits are computed from actual calls. Claim verification, abandonment and cost per verified claim stay null without labeled observations. See [the experiment](../../experiments/E-0001-temperament.md).

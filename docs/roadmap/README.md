@@ -8,6 +8,7 @@ Last updated 2026-12-23.
 
 | Item | What is needed |
 |---|---|
+| [Desktop controls and model default](../plans/active/0017-thread-controls.md) | Tested locally. Verify a successful 32B request on Smackstation when reachable. |
 | [Desktop viewer](../plans/completed/0016-thread-viewer.md#verification) | Verified on Smackstation 4810. Review the Fifth review amendment and branch `thread-viewer`. |
 | [0018](../decisions/0018-thread-centric-analytics.md) slice 1 ([plan 0015](../plans/active/0015-threads.md)) | Review the implementation; accept 0018 or change it. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
@@ -15,14 +16,10 @@ Last updated 2026-12-23.
 
 ## Next, in proposed order
 
-1. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
-2. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
-3. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
-4. **0018 slice 5, rest: profile controls, labels and renaming in the desktop.**
-5. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
-6. **0016: remove the external Sact service path.**
-7. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
-8. **0013 capability registry** (design only so far).
+[Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) have local evidence. Run the handoff and model-comparison trials on an isolated state when Smackstation returns. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
+
+- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md) covers catalog isolation followed by capability registry design review. Resolve trust and naming before implementation.
+- [Gemini, 4 then 5](../plans/active/0019-gemini-handoff.md) covers 0020 hard-coding review followed by 0016 service removal. Coordinate shared registration changes before registry work.
 
 ## Backlog
 
@@ -30,4 +27,4 @@ Last updated 2026-12-23.
 
 ## Invariant gaps
 
-From [../invariant-checks.md](../invariant-checks.md): 03 (intentions are explicit) and 11 (humans revise Wallace's work) have no checks because the features do not exist yet. 0018 slices 2–3 address parts of both.
+See the [check map](../invariant-checks.md). Explicit intentions (03) remain open. Human revision (11) now covers notes, with finding revision still pending.

@@ -42,6 +42,12 @@ def build_grundyoke(env):
         "cargo", "metadata", "--locked", "--no-deps", "--format-version", "1",
     ], env)
     target = Path(metadata["target_directory"])
+    if sys.platform == "darwin":
+        # ld needs the download directory at link time as well as at runtime.
+        paths = [str(target / "debug" / "deps")]
+        if env.get("LIBRARY_PATH"):
+            paths.append(env["LIBRARY_PATH"])
+        env["LIBRARY_PATH"] = os.pathsep.join(paths)
     print("Building Grundyoke", flush=True)
     subprocess.run(["cargo", "build", "--locked", "-p", "grundyoke"],
                    cwd=ROOT, env=env, check=True)

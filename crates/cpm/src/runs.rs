@@ -238,6 +238,7 @@ pub(crate) fn inspect(db: &Connection, args: &RunInspectArgs) -> Result<Value> {
             "model_override": prompt["model_override"],
             "profile_sha256": prompt["profile_sha256"],
             "preamble_sha256": prompt["preamble_sha256"],
+            "input": crate::memory::receipt(db,args.run,false)?,
             "status": status,
             "started_at": started_at,
             "finished_at": finished_at,
@@ -294,7 +295,7 @@ impl Attempt {
 
 /// The references an attempt's output carries, as its tool's contract
 /// declares them. The attempt's own ID is already in the summary.
-fn references(tool: &str, output: &Value) -> Vec<Value> {
+pub(crate) fn references(tool: &str, output: &Value) -> Vec<Value> {
     let declared: Vec<Reference> = match Capability::from_name(tool) {
         Some(capability) => capability.contract().returns,
         None => contract::registered_returns(),

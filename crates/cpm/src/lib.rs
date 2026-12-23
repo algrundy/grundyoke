@@ -46,6 +46,8 @@
 mod components;
 mod datasets;
 mod local;
+mod memory;
+pub use memory::{replay_target, thread_note};
 mod queries;
 mod results;
 mod runs;

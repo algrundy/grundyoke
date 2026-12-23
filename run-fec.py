@@ -48,7 +48,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--state", type=Path, default=default_state_path(),
                         help="Grundyoke state directory (default: .grundyoke or existing .codiak in this checkout)")
-    parser.add_argument("--model", default="qwen3.5:9b", help="tool-capable model (default: qwen3.5:9b)")
+    parser.add_argument("--model", default="qwen3:32b-8k", help="tool-capable model (default: qwen3:32b-8k)")
     parser.add_argument("--full-indiv", action="store_true",
                         help="publish all 1980 contributions instead of the first 25")
     args = parser.parse_args()

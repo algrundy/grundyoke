@@ -13,6 +13,7 @@ const attempt = (id, capability, status, output = null) => ({ id, capability, st
 
 if (args[2] === 'thread' || args[2] === 'observe') {
   const result = args[3] === 'list' ? { threads: [{ thread_id: 8 }] }
+    : ['change','note'].includes(args[3]) ? args.slice(4)
     : args[3] === 'show' ? { thread_id: Number(args[4]), runs: [] }
     : args[3] === 'save-view' ? { chart: args[6], thread_id: Number(args[4]) }
     : JSON.parse(args[4]);

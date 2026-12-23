@@ -108,6 +108,10 @@ impl ServerHandler for Server {
     ) -> Result<ListToolsResult, ErrorData> {
         let mut tools = Capability::ALL
             .into_iter()
+            .filter(|cap| {
+                self.run.is_wallace()
+                    || !matches!(cap, Capability::NoteRead | Capability::NoteWrite)
+            })
             .map(builtin)
             .collect::<Result<Vec<_>, _>>()?;
         // CPM supplies the currently approved component and service tools.

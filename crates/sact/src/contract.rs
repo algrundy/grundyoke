@@ -46,6 +46,7 @@ pub enum Execution {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetKind {
+    Note,
     /// An official source outside Grundyoke, reached over the network.
     ExternalSource,
     /// A source archive Grundyoke retained, named by SHA-256.
@@ -148,6 +149,7 @@ pub enum ReferenceKind {
     /// A saved query ID (one version of a name).
     SavedQueryId,
     ViewId,
+    NoteId,
 }
 
 /// Where a reference appears in the structured output: a JSON pointer in

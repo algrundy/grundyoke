@@ -1282,6 +1282,13 @@ async fn threads_hold_prompt_runs_and_change_only_between_runs() {
         .status(),
         409
     );
+    assert_eq!(
+        post(&format!("/threads/{thread}/notes"), json!({"text":"busy"}))
+            .await
+            .unwrap()
+            .status(),
+        409
+    );
     // While the run is active, a thread change answers busy and changes nothing.
     let busy = post(
         &format!("/threads/{thread}/events"),
@@ -1409,6 +1416,50 @@ async fn threads_hold_prompt_runs_and_change_only_between_runs() {
     let fresh: Value = fresh.json().await.unwrap();
     assert_eq!(fresh["profile"]["document"]["model"], "test-model");
     assert_eq!(fresh["title"], Value::Null);
+    let original = &joined["snapshot"]["run"];
+    assert_eq!(
+        original["input"]["context"]["full"][0]["prompt"],
+        "Which committees?"
+    );
+    assert!(
+        original["input"]["context"]["full"][0]["answer"]
+            .as_str()
+            .unwrap()
+            .contains("Verified catalog")
+    );
+    let note = post(
+        &format!("/threads/{thread}/notes"),
+        json!({"text":"new assertion","run":first_run["id"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(note.status(), 201);
+    let replay: Value = post(
+        "/runs",
+        json!({"rerun_of":original["id"],"model":"alternate"}),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    let copy = &replay["snapshot"]["run"];
+    assert_eq!(copy["model"], "alternate");
+    assert_eq!(copy["input"]["context"], original["input"]["context"]);
+    assert_eq!(
+        copy["input"]["context_digest"],
+        original["input"]["context_digest"]
+    );
+    assert_eq!(copy["input"]["rerun_of"], original["id"]);
+    assert_eq!(copy["objective"], "With names");
+    wait_idle(&client, &server).await;
+    assert_eq!(
+        post("/runs", json!({"rerun_of":original["id"],"thread":thread}))
+            .await
+            .unwrap()
+            .status(),
+        400
+    );
 
     let status = server.stop_gracefully().await;
     assert!(status.success(), "expected clean exit, got {status}");

@@ -2,6 +2,8 @@
 
 Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `192.168.0.73`, Fedora, RTX 4090) hosts Ollama, Wallace, SQLite operational receipts, DuckDB datasets, and retained artifacts. Decision [0014](../decisions/0014-remote-wallace-execution.md) records the architecture.
 
+For the usual Mac workflow, run `python3 run-smackstation.py`. The launcher starts an absent server with `qwen3:32b-8k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
+
 ## 1. Launch `grundyoke serve` on Smackstation (Fedora)
 
 `grundyoke serve` binds **only** to loopback (`127.0.0.1:4810` by default) and creates a private `0600` bearer token at `<state>/serve.token` on first launch.
@@ -23,7 +25,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:11434/v1   # Ollama
 export OPENAI_API_KEY=ollama
 ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve \
   --bind 127.0.0.1:4810 \
-  --model qwen3.5:9b
+  --model qwen3:32b-8k
 ```
 
 ### Keep it running in `tmux`
@@ -33,7 +35,7 @@ Run the same commands inside a detached `tmux` session so the server outlives th
 ```bash
 tmux new-session -d -s grundyoke-serve -c ~/grundycraft/grundyoke \
   'export LD_LIBRARY_PATH="$PWD/target/debug/deps" OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama;
-   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3.5:9b;
+   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3:32b-8k;
    echo "grundyoke serve exited with $?"; read -r'
 ```
 
@@ -136,3 +138,7 @@ Verified end-to-end from MacBook Electron (`./run-grundyoke.py --remote http://1
 | **Run 1** | Submitted CSV-to-JSON investigation from Mac Electron; observed live by second SSE client; competing `POST /runs` returned `409 busy`; closed Electron mid-run (`exit 0`); reopened Electron after completion. | `completed` | Attempt `#1` (`virgil_csv-to-json`, `completed`), output digest `blake3:06cd4767a23b463c8452cce6b792c08bf89de74493066ba7b2ac2ab19d4c3f9c` (2 records, 61 B, 17,870 fuel), bytes verified via `GET /artifacts/{digest}` (`[{"amount":"10","name":"alice"},{"amount":"20","name":"bob"}]`) and inspected in reopened Electron Activity panel. |
 | **Run 2** | Submitted multi-step investigation from Mac Electron; observed live by second SSE client; competing `POST /runs` returned `409 busy`; clicked explicit **Cancel** in Electron. | `cancelled` | Recorded `cancelled by the operator (SIGTERM)` in CPM and delivered `terminal` SSE frame to both Electron and second observer. |
 | **Run 3** | Submitted `dataset_catalog` check immediately after Run 2 cancellation settled. | `completed` | Cleanly admitted on first try; Attempt `#2` (`dataset_catalog`, `completed`), answer confirmed empty revisions list. |
+
+## Thread memory
+
+Check for `thread_context: true` in health. Send `POST /runs` with `{"rerun_of":2}` and optionally a model. Omit thread and objective for a rerun. Use `POST /threads/{id}/notes` with text and optional run and supersedes IDs. Thread events accept budgets and inline temperament TOML. These writes share the writer slot and require normal authentication. Inspect the resulting run's input and the thread's notepad and note_history. See [threads](components/threads.md).

@@ -425,10 +425,27 @@ test('remote thread selection, continuation and summary routes', async () => {
     assert.equal((await client.listThreads()).path, '/threads');
     assert.equal((await client.openThread(8)).path, '/threads/8?run_offset=0');
     client.selectThread(8);
+    const changes = { model: 'qwen3:32b-8k', title: 'Analysis', add_labels: ['test'], remove_labels: ['old'] };
+    assert.deepEqual(await client.changeThread(8, changes), { path: '/threads/8/events', args: changes });
     assert.equal((await client.listViews(9, 8)).path, '/views?before=9&thread=8');
     assert.deepEqual(await client.saveThreadView(8, 'tool'), { path: '/threads/8/views', args: { chart: 'tool' } });
     await client.ask('continue');
     assert.equal(fake.state.bodies[0].thread, 8);
+  } finally {
+    await client.shutdown();
+    await fake.close();
+  }
+});
+
+test('remote note correction and snapshot replay', async () => {
+  const fake = await createFakeServer();
+  const client = new RemoteGrundyokeRuns({ remoteUrl: fake.url, remoteTokenFile: makeTokenFile(0o600) }, () => {});
+  try {
+    client.selectThread(8);
+    assert.deepEqual(await client.note(8, 'corrected', 3),
+      { path: '/threads/8/notes', args: { text: 'corrected', supersedes: 3 } });
+    await client.ask('original', 7);
+    assert.deepEqual(fake.state.bodies[0], { rerun_of: 7 });
   } finally {
     await client.shutdown();
     await fake.close();

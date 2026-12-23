@@ -1,0 +1,6 @@
+version = 1
+alpha = 1.0
+decay = 0.99
+lambda = 0.0
+selection = "thompson_argmax"
+deference = 0.0

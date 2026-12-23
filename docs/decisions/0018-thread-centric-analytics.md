@@ -25,7 +25,7 @@
     - Store the counts as immutable Parquet with a `query_results` source thread and snapshot time. Title the bar view “as of” that UTC time. Rebuild the SQLite table transactionally with exactly one revision, result or thread source, retaining IDs, foreign keys and append-only triggers. Stop for review if the rebuild cannot preserve them.
     - Reject live recomputation on open because it would change the evidence behind a receipt (09, 12, 15, 16). See [plan 0016](../plans/completed/0016-thread-viewer.md) for checks.
 - The design below was written by a development agent to that direction.
-- Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0014-remote-wallace-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Proposed), and [0020](0020-transient-data-configurable-tools.md) (configuration rather than constants).
+- Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0014-remote-wallace-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Accepted), and [0020](0020-transient-data-configurable-tools.md) (configuration rather than constants).
 
 ## Context
 
@@ -196,3 +196,9 @@ On the Mac, through `serve`:
 6. Close and reopen the client.
 
 The first thread should then show its prompt runs in time order with each run's model, the profile change, its notepad and that notepad's history, and analytics that match the receipts. An older run should still open by ID under **Unthreaded**.
+
+## Sixth review (2026-12-23, lead-directed)
+
+The lead directed slices 2 and 3 and accepted [0015](0015-temperament.md) as written. Store exact serialized context with its digest in an immutable per-run record. Replay requires that record, uses its original objective and context in the original thread, and records today's profile, model and grants independently. Pre-snapshot runs cannot be replayed exactly. Treat context as quoted history. Budget the serialized tiers in characters. Forecast pressure using the known prompt and the previous full tier, mark uncertainty about the next answer and record actual evictions. A missed required handoff is a visible failure. Append notes with same-thread citations and author lineage. Only human operations change profiles. The CLI and HTTP expose the same operations.
+
+Use versioned TOML for human temperament files. Keep the default neutral. The application composition root connects preference to Wallace, keeping policy enforcement in CPM, without a new dependency from Wallace to CPM. Leave experiments and unsupported behavioral traits explicit. See [plan 0018](../plans/active/0018-context-notes-temperament.md).

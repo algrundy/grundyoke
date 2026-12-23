@@ -178,3 +178,34 @@ test('directory and timeline follow cursors, restore failures and group by owner
   assert.equal(messages[1].error, 'failure');
   assert.deepEqual(groupedViews([{ thread_id: null }, { thread_id: 2 }], 2).map(([id]) => id), [2, null]);
 });
+
+test('edit only changed profile fields and labels with literal CLI arguments', async () => {
+  const { threadChanges } = await import('../src/threads.js');
+  const { validateChange } = require('../electron/thread-change.cjs');
+  const report = { title: 'Title', profile: { document: { model: 'old' } }, labels: ['one, two', 'remove'] };
+  assert.deepEqual(threadChanges(report, 'Title', 'old', 'one, two\nremove'), {});
+  const changes = threadChanges(report, '-title', 'qwen3:32b-8k', 'one, two\n-label\n-label');
+  const { runs } = harness();
+  assert.deepEqual(await runs.changeThread(8, validateChange(changes)), [
+    '8', '--title=-title', '--model=qwen3:32b-8k', '--add-label=-label', '--remove-label=remove'
+  ]);
+  for (const bad of [{}, { model: '--help' }, { model: 'x y' }, { title: '' }, { add_labels: 'x' }, { actor: 'wallace' }]) {
+    assert.throws(() => validateChange(bad));
+  }
+});
+
+test('notes and profiles stay literal and a rerun sends only its source ID', async () => {
+  const { runs, finished } = harness();
+  const { validateChange } = require('../electron/thread-change.cjs');
+  const budgets = { full: 0, reduced: 500, notes: 600 };
+  const temperament = 'version = 1\nalpha = 2.0';
+  assert.throws(() => validateChange({ budgets: { ...budgets, notes: -1 } }));
+  assert.throws(() => validateChange({ temperament: 'a\0b' }));
+  assert.deepEqual(await runs.changeThread(8, validateChange({ budgets, temperament })),
+    ['8', '--budgets=' + JSON.stringify(budgets), '--temperament-toml=' + temperament]);
+  assert.deepEqual(await runs.note(8, '--literal', 4), ['8', '--supersedes', '4', '--', '--literal']);
+  runs.ask('original', 3);
+  await finished;
+  const args = JSON.parse(fs.readFileSync(path.join(runs.config.state, 'last-args.json')));
+  assert.deepEqual(args.slice(2), ['wallace', '--rerun', '3']);
+});

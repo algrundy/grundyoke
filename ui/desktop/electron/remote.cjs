@@ -185,6 +185,7 @@ class RemoteGrundyokeRuns {
         state: this.baseUrl,
         thread: this.thread,
         active: this.activeSummary(),
+        threadContext: Boolean(health.thread_context),
         busy: Boolean(health.busy),
         draining: Boolean(health.draining),
         error: ''
@@ -224,13 +225,13 @@ class RemoteGrundyokeRuns {
     return active;
   }
 
-  async ask(question) {
+  async ask(question, rerun = null) {
     const text = validQuestion(question);
     if (this.active) throw new Error('Wallace is already working on a question');
     // Later questions join the window's thread and run on its profile.
-    const payload = { objective: text };
-    if (this.thread) payload.thread = this.thread;
-    else if (this.config.model) payload.model = this.config.model;
+    const payload = rerun == null ? { objective: text } : { rerun_of: validRunId(rerun) };
+    if (rerun == null && this.thread) payload.thread = this.thread;
+    else if (rerun == null && this.config.model) payload.model = this.config.model;
     const { body } = await this.requestJson('POST', '/runs', payload);
     const runId = body.run_id;
     const snapshot = body.snapshot;
@@ -415,6 +416,14 @@ class RemoteGrundyokeRuns {
 
   async openThread(thread, offset = 0) {
     return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}?run_offset=${offset}`)).body;
+  }
+
+  async note(thread, text, supersedes) {
+    return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/notes`, { text, supersedes })).body;
+  }
+
+  async changeThread(thread, changes) {
+    return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/events`, changes)).body;
   }
 
   async saveThreadView(thread, chart, title) {
