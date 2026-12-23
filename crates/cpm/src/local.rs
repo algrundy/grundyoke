@@ -726,7 +726,7 @@ fn complete(
     Ok(output)
 }
 
-fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
+pub(crate) fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
     if full {
         ensure!(max_rows.is_none(), "full and max_rows cannot be combined");
         return Ok(None);

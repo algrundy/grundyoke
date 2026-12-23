@@ -1,5 +1,7 @@
 # Gemini assignment — 4 then 5
 
+- Status: **active.** On 2026-12-23 the human lead handed this assignment to Claude, working on the `isolation` branch rather than a `gemini-config-services` worktree. Plan 0020's commits (catalog isolation, the 0022 proposal) are on the same branch, so "leave Claude's catalog filters and registry alone" holds by construction. Progress and evidence are below the assignment.
+
 Start from the local `thread-viewer` tip including plan 0018 in a separate worktree on `gemini-config-services`. Read AGENTS.md and follow its reading order, checks and decision threshold. Do not push, merge, deploy or change live state. Leave Claude's catalog filters and registry alone. Record progress and evidence here, one commit per reviewable change.
 
 ## 4. Review hard-coded behavior under [0020](../../decisions/0020-transient-data-configurable-tools.md)
@@ -15,3 +17,56 @@ Follow the record's removal checklist across capability, cruntime, CPM, crules, 
 ## Verification to return
 
 For 07–10, 13–17, 21, 24 and 25 map the relevant checks in [invariant checks](../../invariant-checks.md). Run both Python fitness scripts, workspace check, Clippy and tests, desktop tests/build if affected and the thread memory smoke test. Update the index, roadmap, architecture and runbooks. Return local commits, commands and host, demonstration IDs, remaining hard-coded values with reasons, decision gates and anything unverified.
+
+## Task 4 inventory
+
+Every follow-up 0020 lists, with what else the review found. **Category** says who should decide the value:
+
+- **Safeguard**: it serves an invariant that 0020 allows to stay fixed.
+- **Operator**: the operator or the deployment should decide it, as configuration.
+- **Wallace**: Wallace can decide it from returned metadata.
+
+| Follow-up | File and symbol | Current behavior | Owner | Category and rationale | Handling |
+|---|---|---|---|---|---|
+| FEC wording in the preamble | `crates/wallace/src/lib.rs` `PREAMBLE` | Named FEC `NAME` and `TRANSACTION_AMT`, an SEC reporting rule, the FEC table-definition procedure, and `fec_import` | `wallace` | Wallace: column meanings come from the catalog's documented titles and from each tool's description | **Done** (below). Moved to the `fec_search`, `fec_propose_table`, `fec_import` and `sec_company_concept` descriptions. The preamble keeps a general rule. |
+| Residual source vocabulary | `PREAMBLE`, `cpm::datasets` catalog JSON (`cycle`) | A revision's scope is called a "cycle" in the preamble and in catalog keys | `cpm` | Generic mechanism with an FEC name. Renaming the keys changes the catalog contract | Left as is. Noted in [0023](../../decisions/0023-hard-coding-review.md). |
+| `fec_import`'s fixed INDIV table | `sact::Capability::Import`, `ImportArgs`, `ImportReceipt`; `cpm::local` `Capability::Import`; `cruntime::fec::import`; `components/fec-indiv`; CLI `--component` | Loads the 21 INDIV fields, plus `amount_cents` and `source_line`, into the fixed SQLite table `fec_indiv` through a WASM normalizer. Nothing reads that table | `cruntime::fec`, `cpm` | Legacy. `fec_publish_table` does the same through a checked definition, typed DuckDB storage and explicit coverage | Proposed removal in [0023](../../decisions/0023-hard-coding-review.md). Tables `fec_imports` and `fec_indiv`, and old `fec_import` attempts, stay readable. |
+| Silent sample default | `cpm::local::row_limit`, `sact::DEFAULT_SAMPLE_ROWS` (1000) | `fec_import` without `max_rows` keeps a 1000-row prefix. `fec_publish_table` already refuses an omitted coverage | `cpm` | Violates "whole unless narrowed". The receipt does state it | Removed with `fec_import` (0023). Pinned by `publication_row_limits_default_bound_and_refuse`. |
+| Prefix publication without a stated reason | `fec_publish_table`, `crules::decide`, `policies/local-fec.star` | A full publication needs the operator's full-import grant (`--full`), otherwise it is a prefix of at most 100,000 rows | `crules`, `cpm` | Safeguard (13): a full import is an operator grant. The 100,000 ceiling is an operator choice | The reason is now stated in 0023. The ceiling becomes configuration under 0023. Full-import consent is unchanged. |
+| `max_rows` defaults suggested to the model | `DatasetQueryArgs` (100, or 10 with save, max 1000), `ProfileArgs` (10,000 / 100,000), `JoinArgs` (25 / 100), `SourceLinesArgs` (1 / 50), `ResultPageArgs` (100 / 1000), run, thread and view listings | Defaults apply when omitted. Values over the maximum are refused and recorded, never clamped | `sact`, `cpm` | A default is Wallace's to choose and is advertised in the schema. A maximum is a safeguard (08) | Defaults stay documented defaults. Maximums become configuration under 0023. Pinned by `query_rows_and_timeouts_default_bound_and_refuse`. |
+| Limits held as code constants | `sact::query` (`MAX_QUERY_ROWS`, `MAX_QUERY_TIMEOUT_SECONDS`, `MAX_QUERY_SQL_BYTES`, `MAX_SAVED_RESULT_ROWS`, `MAX_SAVED_RESULT_BYTES`, `MAX_RESULT_PAGE`); `cruntime::analytical::query` (`MEMORY_LIMIT` 1 GB, `THREADS` 4, `MAX_RESULT_BYTES` 32 KiB) | Fixed per build. Every query receipt records them under `limits` | `sact`, `cruntime` | Safeguards (08, host protection), but the values are operator choices | Proposed as operator configuration that defaults to today's values (0023). |
+| `sact::Dataset` variants and FEC `Spec`s | `sact::Dataset`, `cruntime::fec::archive::spec`, `cruntime::fec::table_name` | A new FEC bulk dataset needs a new enum variant and a new `Spec` in code | `sact`, `cruntime::fec` | Source knowledge, so configuration rather than code | Proposed in 0023 as a dataset table the FEC tooling reads, with the lead choosing among the options. |
+| Other fixed bounds found | `cruntime::sec` (`MAX_RESPONSE` 8 MiB, `MAX_OBSERVATIONS` 20); `cruntime::fec::archive` (`MAX_CATALOG_BYTES`, `MAX_MEMBER_BYTES`, the FEC bulk host); `wallace::MAX_TURNS` (40); `serve` request bounds | Fixed | various | Safeguards: response and download bounds (08), a network allowlist (13), and a bound on model round trips | Kept. Each now states its reason in 0023. `MAX_TURNS` is a profile candidate, listed as open. |
+
+Parser guards (`cruntime::analytical::guard`), policies, coverage disclosures and full-import consent are safeguards. Nothing in this review changes them.
+
+## Task 4 evidence
+
+### Preamble (step 2)
+
+The preamble no longer names a source. Smackstation (`smackman@192.168.0.73`) ran these steps on a disposable reflink copy of plan 0020's demonstration state (`~/.local/state/grundyoke/config-preamble-demo`), with `qwen3.5:9b`. Script: `~/grundycraft/scratch/config-preamble-demo.sh`. Log: `~/grundycraft/logs/config-preamble-demo.log`.
+
+| Check | Result |
+|---|---|
+| Old receipts unchanged | Runs 17, 18, 20, 21 and 22 keep preamble `337eee8c4c9f97ac0f6ac2629d8f6596277fe4e8cd0cc57352f9dbfa59aa080d` before and after. Its stored text still hashes to that digest. |
+| New preamble digest | `b9e9b2cf8372e1860fb9b68973cbb2bca57f0a1674f10dbcd9f729d3a1d7ac5f`, recorded by runs 23, 24 and 25. Its text mentions none of FEC, SEC, `TRANSACTION_AMT` or `fec_import`. |
+| FEC question (thread 3, run 23) | "Which contributor names appear most often in the published individual contributions revision?" Attempt 132 called `dataset_catalog`. Attempt 133 queried revision 1 and saved result 5. The answer gives the five names with counts and sums matching attempt 133 (for example `JEROME, PEGGY`, 573, `102.00`). It states the 100,000-row prefix coverage, and that names are "reported names as written by filers, not identified individuals". It added `$` and thousands separators to the values. |
+| Non-FEC question (thread 3, run 25) | "What did Wallace do in run 23?" It reported attempts 132 and 133 in order, both completed, nothing failed, and result 5, from `run_inspect`. Two slips: it said "approximately 2 seconds" for 21:57:48–21:57:56, and "publish" for saving a result. |
+| Cross-thread question (thread 4, run 24) | Asked about run 18 from another thread. `run_inspect` refused it ("scoped to the active thread", 0018), and Wallace reported the refusal. It then guessed the run had been "evicted or removed", which the receipts don't say. This is model variance on a question the thread rules refuse, not a preamble change. |
+
+The SEC path was not exercised: Smackstation has no `SEC_USER_AGENT`, and setting one needs the operator's contact identity.
+
+### Limits (step 3, before any change)
+
+`crates/cpm/src/bounds.rs` pins today's behavior through the calls Wallace's tools make:
+
+- `query_rows_and_timeouts_default_bound_and_refuse`:
+  - Omitted `max_rows` shows 100 rows (10 with `save`, which keeps all 300).
+  - Omitted `timeout_seconds` is 30 s.
+  - Explicit values are used and recorded under `limits`.
+  - `0`, `1001`, `0 s`, `121 s` and `-1` are refused and recorded as failed attempts.
+- `publication_row_limits_default_bound_and_refuse` covers the shared publication row limit: omitted, explicit, the maximum, `0`, `100001`, and `full` with `max_rows`.
+
+Both pass in `cargo test --workspace` on Smackstation (95 passed, 0 failed; `~/grundycraft/logs/claude-test-3.log`).
+
+Everything else in step 3 changes an MCP contract or adds a configuration contract, so it stops at [Proposed 0023](../../decisions/0023-hard-coding-review.md) for review.

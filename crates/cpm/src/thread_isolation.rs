@@ -19,7 +19,7 @@ use crate::{Actor, Coordinator, Prompt, Run};
 
 const COUNTS: &str = "SELECT NAME AS label, count(*) AS n FROM dataset GROUP BY ALL ORDER BY ALL";
 
-fn open(state: &std::path::Path) -> Result<Arc<Coordinator>> {
+pub(crate) fn open(state: &std::path::Path) -> Result<Arc<Coordinator>> {
     Ok(Arc::new(Coordinator::open(
         state,
         "missing.wasm".into(),
@@ -49,7 +49,7 @@ fn wallace(c: &Coordinator, thread: i64, prompt: &str) -> Result<Run> {
 }
 
 /// Publishes a three-row reference revision through CPM's publication path.
-fn publish(c: &Coordinator, run: &Run) -> Result<i64> {
+pub(crate) fn publish(c: &Coordinator, run: &Run) -> Result<i64> {
     let mut db = c.lock()?;
     db.execute(
         "INSERT INTO attempts(run_id, capability, version, arguments, effect) VALUES(?1, 'publish_table', '0', '{}', 'write_dataset')",

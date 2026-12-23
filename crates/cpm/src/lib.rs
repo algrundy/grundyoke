@@ -43,6 +43,8 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+#[cfg(test)]
+mod bounds;
 mod components;
 mod datasets;
 mod local;
