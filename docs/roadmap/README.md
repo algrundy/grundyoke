@@ -14,7 +14,7 @@ Last updated 2026-12-23.
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
 | [0018](../decisions/0018-thread-centric-analytics.md#slice-4-catalog-isolation-directed-2026-12-23-through-plan-0020) slice 4 ([plan 0020](../plans/active/0020-claude-handoff.md#task-3-evidence)) | Confirm the readings: views are not opened across threads, saved queries are thread work, and the version-number leak is accepted or gets a record. |
 | [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/active/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
-| [0022](../decisions/0022-capability-sources-component-only.md) | Review the signed index format, adoption of manual IDs, sync as recorded runs, and the first slice's scope before implementation. |
+| [0022](../decisions/0022-capability-sources-component-only.md) | Accept the revised text from the second review (trusted auto-approval, key-bound IDs, required names, components as routines), then the first slice can be built. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |
 
 ## Next, in proposed order

@@ -115,9 +115,18 @@ On the Mac: `cargo check --workspace --all-targets` and `cargo clippy --workspac
 
 Both are recorded in 0013's header, in 0022, and under **Rejected and removed**.
 
+**Lead's second review, 2026-12-23** (revises the first; recorded in [0022](../../decisions/0022-capability-sources-component-only.md)'s header):
+
+- The signed-index contract change is approved.
+- **Approval:** a source the operator marks trusted (`--auto-approve`) approves what verifies, and others stage. Staging alone would surface a forgotten approval late, mid-run, as an ambiguous error. Auto-approval is for development sources; production sources stay untrusted (guidance). A staged release is refused with a reason naming the source and the approve command.
+- **Collisions:** a component ID is bound to its first **signing key**, replacing the first-source binding and `--adopt`. The source stays as provenance.
+- No namespaced tools. Every add, sync, trust change and approval is a recorded run.
+- Human-readable names are required: a component's display name must differ from its ID, and keyring entries carry a `name`.
+- A component may be a capability or a routine driving a local service (0016's acceptance note). The daemon side is deferred to its own record.
+
 **Coordination with Gemini.** `register_release` calls `services::check_service_tool_available`, which Gemini's 0016 removal (task 5) deletes. 0022's first slice waits for that removal or is rebased onto it. Gemini: please take the next free decision number after 0022. *Update, 2026-12-23:* the lead handed plan 0019 to Claude. The removal landed on `isolation` ([plan 0019, task 5](0019-gemini-handoff.md#task-5-evidence)), so `register_release` no longer has a service check, and 0022's first slice waits only for review. Plan 0019 took decision number 0023.
 
-**Next, once the lead has reviewed 0022.** Build the first slice as 0022's Consequences list it: a local directory, the signed index, `source add`, `sync`, `approve` and `list`, and the ownership rule. It reuses `grundyctl` packaging, `verify_release`, `check_component` and CPM registration. Its tests are listed in 0022, ending with an approved component called through MCP.
+**Next, once the lead accepts 0022's revised text.** Build the first slice as 0022's Consequences list it: a local directory, the signed index, the named keyring, `source add`, `sync`, `trust`, `approve` and `list`, the key binding and the naming rules. It reuses `grundyctl` packaging, `verify_release`, `check_component` and CPM registration. Its tests are listed in 0022, ending with an approved component called through MCP.
 
 **Deferred phases**, reported separately. Each needs its own review:
 
