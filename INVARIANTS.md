@@ -70,7 +70,7 @@ Wallace operates within explicitly granted permissions. Humans must be able to i
 
 ## IV. Evidence and knowledge
 
-### 4 — Evidence, inference, and speculation must remain distinguishable.
+### 14 — Evidence, inference, and speculation must remain distinguishable.
 
 Grundyoke must distinguish between acquired information, deterministic transformations, human assertions, and model-generated interpretations.
 
@@ -121,7 +121,7 @@ New capabilities should be developed from user interaction through execution, pe
 
 A component is not meaningfully complete if Wallace cannot use it, a human cannot inspect its work, or its results cannot participate in subsequent work.
 
-### 2 — Components must have clear ownership and boundaries.
+### 22 — Components must have clear ownership and boundaries.
 
 Every significant capability and piece of persistent state must have an identifiable owner. Multiple subsystems must not independently implement competing versions of the same behavior without an explicit, justified reason.
 
@@ -130,6 +130,14 @@ Every significant capability and piece of persistent state must have an identifi
 Components and abstractions must be designed so they can be replaced or removed without unnecessarily destabilizing unrelated capabilities.
 
 Developers must be willing to delete unnecessary implementations rather than continually accommodate them.
+
+### 24 — Architectural change begins as a decision.
+
+*Added by [decision 0017](docs/decisions/0017-decisions-before-implementation.md) (Proposed; binding once accepted).*
+
+Changes to contracts, crate or repository boundaries, dependency edges, ownership of durable state, operational boundaries, the evaluation or enforcement of policies, recipes and temperaments, or these invariants must be proposed as a decision record before they are implemented. Invariants change only through such a record.
+
+This applies equally to the human lead, outside contributors, and development agents. A contributor whose implementation contradicts a decision must return to the record rather than let the code become the decision.
 
 ### Component Primacy and Service Justification
 

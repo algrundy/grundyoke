@@ -1,6 +1,7 @@
 # Grundyoke — Architecture
 
 > **Status: DRAFT, pending human review.**
+> Last revised 2026-12-22 for decisions [0015](docs/decisions/0015-temperament.md), [0016](docs/decisions/0016-retire-external-sact-services.md) and [0017](docs/decisions/0017-decisions-before-implementation.md).
 > The [FEC INDIV slice](docs/components/fec-indiv.md) and [signed capability components](docs/components/capabilities.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
 > Binding requirements are in [INVARIANTS.md](INVARIANTS.md). Where this document and the invariants disagree, the invariants win. Report the disagreement; don't settle it silently.
 
@@ -12,11 +13,11 @@ The architecture separates five concerns:
 
 | Concern | Question it answers | Owner |
 |---|---|---|
-| Contracts | What is a capability, and what does it require and produce? | `sact` |
+| Contracts | What is a capability, and what does it require and produce? | the `sact` crate (internal tool semantics); `capability` (the external component contract) |
 | Rules | Is this action, recipe, or composition allowed and valid? | `crules` (evaluates), `cpm` (enforces) |
 | Supervision | Should this work run, and what is its durable state? | `cpm` |
 | Execution | How is authorized work actually run? | `cruntime` |
-| Decision-making | Which actions should be taken to pursue an objective? | `wallace` or a human |
+| Decision-making | Which actions should be taken to pursue an objective? | `wallace` or a human, shaped by a temperament ([0015](docs/decisions/0015-temperament.md), proposed) |
 
 `cmcp` and the desktop in `ui/desktop/` are interfaces. `grundyoke` assembles the backend. In local mode, the Electron desktop runs each question through `grundyoke wallace`, follows the active attempt with read-only `grundyoke inspect`, and shows the persisted receipt. In remote mode, `grundyoke serve` exposes a loopback HTTP/SSE API (reached over SSH port forwarding) that supervises `grundyoke wallace` on the runtime host, reuses CPM's read-only observer for SSE progress and artifact reads, and owns run lifetime independently of client windows. Cancellation is recorded by Grundyoke in CPM. See [Live Grundyoke desktop](docs/desktop.md), [Remote Wallace execution](docs/remote.md), [decision 0007](docs/decisions/0007-electron-desktop.md), and [decision 0014](docs/decisions/0014-remote-wallace-execution.md).
 
@@ -35,7 +36,9 @@ The architecture separates five concerns:
 | `work/` | Durable coordination between humans and development agents. |
 | `tests/` | Cross-crate and user-facing workflow tests. `vact-csv-to-json/` drives a real `grundyoke mcp` process. |
 
-Grundyoke owns coordination, execution, and the capability contract (`crates/capability`, [decision 0012](docs/decisions/0012-capability-contract-in-grundyoke.md)). Vact and Sact stay in separate repositories as capability repositories. Signed capability releases (built with `capability-sdk`, published with `grundyctl`) run in-process. Operator-configured Sact services run independently and are called through their native HTTP contract. See [decision 0004](docs/decisions/0004-external-components-and-services.md).
+Grundyoke owns coordination, execution, and the capability contract (`crates/capability`, [decision 0012](docs/decisions/0012-capability-contract-in-grundyoke.md)). Capability repositories such as Vact hold capabilities only. Their signed releases (built with `capability-sdk`, published with `grundyctl`) run in-process. Grundyoke has one capability mechanism: signed components.
+
+> **Naming.** "the `sact` crate" below always means the internal crate in `crates/sact`. The separate Sact repository of native services is being retired ([decision 0016](docs/decisions/0016-retire-external-sact-services.md), proposed). Its service path still exists in code until the removal slice lands, and is marked *Retiring* in §11.
 
 ## 3. Crate responsibilities
 
@@ -43,15 +46,15 @@ Each crate's `lib.rs` or `main.rs` holds the authoritative short description of 
 
 - **`grundyoke`** (binary): the entry point and composition root. It handles initialization, configuration, building dependencies, subsystem lifecycle, startup, and graceful shutdown. It should contain minimal application logic.
 - **`cpm`**, the Grundyoke Project Manager: the authoritative operational subsystem. It manages projects, objectives, and tasks. It handles job submission and execution supervision, durable execution state, recovery, retries, and cancellation. It registers recipes and policies, keeps artifacts, evidence, and history, and applies authorization and operational constraints. CPM is domain-independent and usable without Wallace or an inference model. It decides *whether* work is permissible, not *which* work is useful.
-- **`sact`**: shared capability contracts and action semantics. It covers definitions, schemas, preconditions and effects, resource requirements, compatibility, invocation contracts, retry semantics, and validation. It must not depend on databases, application state, inference providers, MCP, Starlark, or runtimes.
+- **`sact`** (the internal crate, unrelated to the retiring Sact repository): Grundyoke's tool semantics and action contracts. It covers definitions, schemas, preconditions and effects, resource requirements, compatibility, invocation contracts, retry semantics, and validation. It must not depend on databases, application state, inference providers, MCP, Starlark, or runtimes.
 - **`cruntime`**: the capability execution environment. It covers WASM hosting, loading and registering components, invocation, host resources, limits and isolation, shared pools and caches, and native and service adapters. It runs authorized work and owns no objectives, durable job state, or planning.
 - **`crules`**: declarative evaluation of rules and recipes, using Starlark. It covers recipes, adaptive strategies, policies, capability relationship constraints, preconditions, and evaluation of proposed actions. It does no investigative work, does not execute components, and owns no durable state. Its outputs must be inspectable, deterministic within their evaluation environment, and enforceable by CPM.
 - **`cmcp`**: the Model Context Protocol interface. It covers capability discovery, exposure of tools and resources, job submission, inspection of project state, discovery of recipes and policies, and retrieval of results. It is an interface to CPM, not a second implementation, and it keeps no operational state of its own.
 - **`wallace`**: Wallace's cognitive architecture and agent lifecycle. It is deliberately unformalized. Wallace is not an LLM. Inference models are replaceable capabilities within it.
-- **`capability`**: the contract with capability repositories: the component WIT (`grundy:capability@1.0.0`), the signed release format, the Sact native service protocol, and Wasmtime host bindings behind feature `host`. External repositories compile against it, so it stays small and has no internal dependencies.
+- **`capability`**: the contract with capability repositories: the component WIT (`grundy:capability@1.0.0`), the signed release format, and Wasmtime host bindings behind feature `host`. It still contains the retiring native-service protocol (`capability::service`), to be removed under [0016](docs/decisions/0016-retire-external-sact-services.md). External repositories compile against it, so it stays small and has no internal dependencies.
 - **`capability-sdk`**: the guest-side SDK capability repositories depend on. It generates bindings from `capability`'s WIT file and depends on no Grundyoke crate.
 - **`grundyctl`** (binary): packages, validates, signs, and publishes capability releases into a release directory. It depends only on `capability`.
-- **`preference`** (proposed, [0010](docs/decisions/0010-preference-crate.md)): tool-transition posteriors learned from grundy-sim Parquet traces, with Thompson selection. It is a pure-CPU library with no internal dependencies and no owned state. Nothing depends on it yet.
+- **`preference`** (proposed, [0010](docs/decisions/0010-preference-crate.md)): tool-transition posteriors learned from grundy-sim Parquet traces, with Thompson selection. It is a pure-CPU library with no internal dependencies and no owned state. Nothing depends on it yet. [0015](docs/decisions/0015-temperament.md) proposes how Wallace consumes it (temperament `deference`).
 
 ## 4. Dependency boundaries
 
@@ -125,10 +128,10 @@ For components, CPM also owns the `artifacts`, `component_releases`, `component_
 - CPM must work fully without Wallace or any inference model.
 - Everything Wallace does through CPM is recorded by CPM, so it can be inspected and revised (invariants 09, 11).
 
-## 7. The roles of Sact, Starlark, and MCP
+## 7. The roles of the `sact` crate, Starlark, and MCP
 
-- **Sact** describes capabilities: what they need, what they produce, their effects, and how they are invoked. It gives Wallace enough information to decide whether a capability applies ("Action semantics" in the invariants). It also gives CPM and `cruntime` a shared contract that doesn't depend on how a capability is implemented.
-- **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. The local FEC policy gates the FEC tools, `policies/local-datasets.star` authorizes appending dataset revisions, `policies/local-components.star` gates component calls, and `policies/local-queries.star` authorizes dataset queries by dialect.
+- **The `sact` crate** describes capabilities: what they need, what they produce, their effects, and how they are invoked. It gives Wallace enough information to decide whether a capability applies ("Action semantics" in the invariants). It also gives CPM and `cruntime` a shared contract that doesn't depend on how a capability is implemented.
+- **Starlark** (in `crules`) describes and evaluates **rules**: recipes, policies, constraints, and validation of proposed actions. A temperament ([0015](docs/decisions/0015-temperament.md), proposed) is applied only after policy evaluation, to the permitted moves. It can never widen what policy allows. It does not execute work and does not own execution state. CPM owns execution and enforcement. No custom language, grammar, interpreter, or workflow engine will be built. The local FEC policy gates the FEC tools, `policies/local-datasets.star` authorizes appending dataset revisions, `policies/local-components.star` gates component calls, and `policies/local-queries.star` authorizes dataset queries by dialect.
 - **MCP** (in `cmcp`) is how agents, including Wallace, reach Grundyoke. It translates protocol requests into CPM operations and adds no logic of its own. The FEC tools and one tool per approved component release are served over an in-process MCP connection or stdio. `grundyoke mcp --read-only` serves only the read-only views (runs, the catalog, and saved-result pages) from a read-only connection, without the writer lock.
 
 ## 8. Components versus services
@@ -149,7 +152,7 @@ The criteria are elaborated in [components/README.md](components/README.md) and 
 
 ## 9. Logical boundaries versus deployment boundaries
 
-The seven crates are **logical** boundaries. They define responsibility, ownership, and contracts. They are **not** deployment boundaries. The intended deployment is a single `grundyoke` process that links the crates it needs, plus any services that are individually justified.
+The crates are **logical** boundaries. They define responsibility, ownership, and contracts. They are **not** deployment boundaries. The intended deployment is a single `grundyoke` process that links the crates it needs, plus any services that are individually justified.
 
 A new crate, component, or recipe never on its own justifies a new process, a network hop, or new infrastructure. Introducing an operational boundary requires its own justification and a decision record.
 
@@ -166,7 +169,7 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 
 | Item | State |
 |---|---|
-| Cargo workspace with seven crates, edition 2024, resolver 3 | **Implemented** |
+| Cargo workspace, edition 2024, resolver 3: `grundyoke`, `cpm`, `sact`, `cruntime`, `crules`, `cmcp`, `wallace`, `capability`, `capability-sdk`, `grundyctl`, `preference` | **Implemented** |
 | `grundyoke` binary | **Implemented** for local Wallace, loopback remote server (`grundyoke serve`), direct tool calls, MCP stdio, and run inspection. |
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
 | FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
@@ -174,7 +177,9 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | Signed capability components | **Implemented** for local release directories: `grundyctl` publishing, operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md) and [0012](docs/decisions/0012-capability-contract-in-grundyoke.md). |
 | Capability sources (registry) | **Proposed** in [0013](docs/decisions/0013-capability-registry.md). Not implemented. |
 | Dataset queries and run inspection | **Implemented** for DuckDB revisions and Parquet saved results: `dataset_query` through the `QueryExecutor` registry in a sandbox with a parser-based guard; saved results, saved queries, and `result_page`; `run_list`/`run_inspect`; capability contracts in `tools/list` with the installed dialects; and a read-only observer path. See [0008](docs/decisions/0008-dataset-queries-and-capability-contracts.md), [0009](docs/decisions/0009-saved-results-and-query-executors.md), and the [runbook](docs/components/queries.md). The desktop results view is not built. |
-| Native Sact services | **Implemented** for independently running services: operator registration, MCP calls, scoped artifact exchange, and durable receipts. Managed startup and parking remain planned. See the [service runbook](docs/components/native-services.md). |
+| Native Sact services | **Retiring** ([0016](docs/decisions/0016-retire-external-sact-services.md), proposed). The code (operator registration, MCP calls, artifact exchange, receipts) still exists until the removal slice lands. No new work should build on it. Recorded receipts stay readable. |
 | `preference` crate and `preference-inspect` | **Implemented** as a library and an inspection binary over Parquet traces. It is not yet reachable by Wallace, MCP or the desktop. See [0010](docs/decisions/0010-preference-crate.md) and the [runbook](docs/components/preference.md). |
 | Remote Wallace execution (`grundyoke serve` + remote Electron mode) | **Implemented** on loopback HTTP/SSE over SSH port forwarding with private `0600` bearer auth, process-supervised cancellation settlement, graceful drain, crash recovery, and remote Electron reconnection. See [0014](docs/decisions/0014-remote-wallace-execution.md) and [Remote Wallace execution](docs/remote.md). |
+| Temperament (behavioral parameters outside the model) | **Proposed** in [0015](docs/decisions/0015-temperament.md). Not implemented. |
+| Decisions-first contribution process | **Proposed** in [0017](docs/decisions/0017-decisions-before-implementation.md): invariant 24, [CONTRIBUTING.md](CONTRIBUTING.md), AGENTS.md "Decisions first". |
 | Broader runtime, recipes, persistent agent memory, and desktop integration | **Proposed** |

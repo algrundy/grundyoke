@@ -11,6 +11,14 @@ Development agents are collaborators responsible for building, understanding, ve
 - Agents must read and respect the project invariants, architecture, relevant decisions, and active work before implementation.
 - Agents must not silently reinterpret or weaken project invariants.
 
+## Decisions first
+
+- Architectural change begins as a decision record (invariant 24, [decision 0017](docs/decisions/0017-decisions-before-implementation.md)). The threshold is listed in [CONTRIBUTING.md](CONTRIBUTING.md).
+- When a task crosses that threshold, write or update a **Proposed** ADR and stop for the human lead's review before implementing, unless the lead has explicitly directed otherwise for that change. Say so in the record when you were directed.
+- Below the threshold, implement directly and cite the decisions the work implements.
+- If implementation contradicts a decision, stop and propose an amending or superseding record. Do not let code settle it.
+- These rules apply to every agent identically, whichever model or vendor runs it.
+
 ## Collaboration
 
 - Declare the objective and scope of substantial work before implementation.
