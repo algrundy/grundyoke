@@ -49,7 +49,7 @@ Keeping it means maintaining a Valle-shaped protocol and a second registration p
 - `crules`: remove service policy hooks. Retire `policies/local-services.star`.
 - `grundyoke`: remove the `register-service` command and service wiring in `main.rs`.
 - `sact`: remove the service variant from `contract.rs` if one exists only for this path.
-- Docs: retire `docs/components/native-services.md` (keep it, marked historical) and update `services/README.md`.
+- Docs: retire `docs/runbooks/components/native-services.md` (keep it, marked historical) and update `services/README.md`.
 - Verify: build, tests, a component call through MCP, and `run_inspect` on an old service-call receipt.
 
 **Harder**

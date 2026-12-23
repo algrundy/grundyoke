@@ -2,8 +2,8 @@
 
 - Status: Proposed. The move from Godot to Electron was directed by the human lead on 2026-12-12. The process boundary, IPC surface, and cancellation record below are the agent's proposal.
 - Date: 2026-12-12
-- Work item: [0005 — Electron live desktop](../../work/completed/0005-electron-desktop.md)
-- Runbook: [Live Grundyoke desktop](../desktop.md)
+- Work item: [0005 — Electron live desktop](../plans/completed/0005-electron-desktop.md)
+- Runbook: [Live Grundyoke desktop](../runbooks/desktop.md)
 
 ## Context
 

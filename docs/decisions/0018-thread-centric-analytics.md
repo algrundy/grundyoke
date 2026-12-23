@@ -25,9 +25,9 @@
 
 ## Context
 
-A run today is one prompt. Its record holds the prompt (`objective`), the actor, the attempts, the answer, and timestamps. Nothing records which runs belong to the same investigation, and each run starts a fresh model context. A follow-up question works only if the user retypes the IDs it depends on. The desktop groups the runs opened in one window and loses that grouping when the window closes ([desktop](../desktop.md), "Analytics").
+A run today is one prompt. Its record holds the prompt (`objective`), the actor, the attempts, the answer, and timestamps. Nothing records which runs belong to the same investigation, and each run starts a fresh model context. A follow-up question works only if the user retypes the IDs it depends on. The desktop groups the runs opened in one window and loses that grouping when the window closes ([desktop](../runbooks/desktop.md), "Analytics").
 
-Work item [0010](../../work/active/0010-wallace-investigation-views.md) made dozens of runs and shows four gaps:
+Work item [0010](../plans/active/0010-wallace-investigation-views.md) made dozens of runs and shows four gaps:
 
 - **Nothing records the model.** Runs do not record which model ran them. The 17 Wallace runs were comparable only because the operator kept notes.
 - **The exact model input is not recorded.** The objective is stored, but not the preamble version or anything else the model was given.
@@ -174,7 +174,7 @@ This rolls context **across** prompt runs in a thread. A single prompt run that 
      - `run_list` filtered by thread;
      - the CLI and `serve` thread operations;
      - a desktop window that keeps its prompts in one thread.
-     Implemented and verified on 2026-12-23: [work item 0015](../../work/active/0015-threads.md), [runbook](../components/threads.md).
+     Implemented and verified on 2026-12-23: [work item 0015](../plans/active/0015-threads.md), [runbook](../runbooks/components/threads.md).
   2. Rolling context and reruns.
   3. The notepad and leaving notices.
   4. Isolation of the catalog.

@@ -3,13 +3,13 @@
 - Status: **Accepted** by the human lead on 2026-12-23 ("lets rock"). The lead reviewed the first draft on 2026-12-23 and set the direction: a pinned link as a `dataset_query` source rather than a separate lookup tool, no row bound of its own, and whole data sets unless the caller narrows them. The rest of the draft was approved in substance. The details below were written by a development agent.
 - Date: 2026-12-23
 - Decided by: human lead, 2026-12-23
-- Builds on [0005](0005-table-definitions-and-dataset-revisions.md) (links) and [0009](0009-saved-results-and-query-executors.md) (saved results), and closes 0009's open item "binding more than one source in one statement". Applies [0020](0020-transient-data-configurable-tools.md). Work item: [0010](../../work/active/0010-wallace-investigation-views.md#follow-up--committee-names-in-an-existing-result).
+- Builds on [0005](0005-table-definitions-and-dataset-revisions.md) (links) and [0009](0009-saved-results-and-query-executors.md) (saved results), and closes 0009's open item "binding more than one source in one statement". Applies [0020](0020-transient-data-configurable-tools.md). Work item: [0010](../plans/active/0010-wallace-investigation-views.md#follow-up--committee-names-in-an-existing-result).
 
 ## Context
 
 Saved result 1 holds eight contributor-state → committee-ID pairs from the first 100,000 rows of INDIV revision 1 (cycle 2026). View 69 graphs it. The operator wants the same graph with readable committee names. The counts, order, coverage, and provenance must stay the same.
 
-The state already holds what is needed. Committee Master revision 2 (cycle 2026, the first 21,243 rows of `cm.txt`) and link 1 (`revision 1.CMTE_ID → revision 2.CMTE_ID`, 100,000 matched, 0 unmatched) were recorded by run 14. On an isolated copy of that state, the existing tools do the following. Run IDs from 18 on are in that copy; [0010](../../work/active/0010-wallace-investigation-views.md#committee-names-for-result-1-2026-12-23) records how it was made.
+The state already holds what is needed. Committee Master revision 2 (cycle 2026, the first 21,243 rows of `cm.txt`) and link 1 (`revision 1.CMTE_ID → revision 2.CMTE_ID`, 100,000 matched, 0 unmatched) were recorded by run 14. On an isolated copy of that state, the existing tools do the following. Run IDs from 18 on are in that copy; [0010](../plans/active/0010-wallace-investigation-views.md#committee-names-for-result-1-2026-12-23) records how it was made.
 
 | Need | Existing path | Outcome |
 | --- | --- | --- |
@@ -140,7 +140,7 @@ The facts given to `local-queries.star` gain `reference_status`: null without a 
   - one-to-many reads, for example the donors of a committee;
   - chains of links;
   - the catalog's use of `table` for the dataset name, which models mistake for a SQL table name (runs 14 and 27). The guard's refusal already tells them to read `dataset`.
-- **Verification once accepted.** On a fresh isolated copy, repeat the [0010 follow-up](../../work/active/0010-wallace-investigation-views.md#follow-up--committee-names-in-an-existing-result):
+- **Verification once accepted.** On a fresh isolated copy, repeat the [0010 follow-up](../plans/active/0010-wallace-investigation-views.md#follow-up--committee-names-in-an-existing-result):
   - run the lookup prompt without naming the table, and check that the reference is reused and nothing is acquired;
   - check that the eight counts and their order match result 1;
   - check an unmatched ID, a shared name, and the cycle refusal;

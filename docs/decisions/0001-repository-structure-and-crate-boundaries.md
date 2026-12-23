@@ -29,7 +29,7 @@ These were chosen by the development agent without explicit guidance:
 - No `license`, `authors`, `repository`, or `rust-version` metadata, because those decisions have not been made.
 - No workspace lint configuration (for example `missing_docs` or `unsafe_code`), because that is a policy choice for a human.
 - `Cargo.lock` is committed (the workspace produces a binary).
-- `work/README.md` was added to document how the work directories are used.
+- `docs/plans/README.md` was added to document how the work directories are used.
 
 ## Alternatives considered
 

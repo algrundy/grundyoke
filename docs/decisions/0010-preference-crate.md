@@ -11,7 +11,7 @@ grundy-sim runs investigations and records which tools a model calls, in what or
 ## Decision
 
 - **A new library crate, `crates/preference`, with no internal dependencies.** It is listed explicitly as a workspace member. Nothing depends on it yet. It owns no durable state.
-- **The repository boundary is a file format.** grundy-sim writes Parquet, one row per transition. Grundyoke reads the files in place through an in-memory DuckDB `read_parquet` view. There is no import, no write path, no RPC and no shared library. The schema is the contract, and it is documented in [docs/components/preference.md](../components/preference.md).
+- **The repository boundary is a file format.** grundy-sim writes Parquet, one row per transition. Grundyoke reads the files in place through an in-memory DuckDB `read_parquet` view. There is no import, no write path, no RPC and no shared library. The schema is the contract, and it is documented in [docs/runbooks/components/preference.md](../runbooks/components/preference.md).
 - **`model_id` is required on every row**, and a posterior is for exactly one model. Pooling is a separate method, `posterior_pooled`, which names the extra models. `env_id` is an optional filter.
 - **The weight is `decay^age_days * (1/run_cost)^lambda`, summed onto `alpha`.** The weights are computed in one `GROUP BY to_tool` query. `now` is always a parameter.
 - **Thompson selection is argmax over `Gamma(c_i, 1)` draws**, using an RNG the caller supplies.

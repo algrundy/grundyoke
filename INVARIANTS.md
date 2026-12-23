@@ -12,7 +12,7 @@ Wallace must be capable of retrieving relevant information from previous convers
 ### 03 — Wallace's intentions must be explicit.
 
 Objectives, planned actions, outstanding tasks, blockers, and completion criteria must be represented outside the model. Wallace must not silently abandon objectives or depend on recalling an earlier instruction from a conversation.
-II. Components and execution
+## II. Components and execution
 
 ### 04 — Capabilities are components, not services.
 
