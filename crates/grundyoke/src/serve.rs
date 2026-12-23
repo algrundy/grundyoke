@@ -314,6 +314,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/cancel", post(cancel_run))
         .route("/threads", get(list_threads).post(create_thread))
         .route("/threads/{id}", get(get_thread))
+        .route("/threads/{id}/notes", post(add_note))
         .route("/threads/{id}/views", post(save_thread_view))
         .route("/threads/{id}/events", post(change_thread))
         .route("/artifacts/{digest}", get(get_artifact))
@@ -376,6 +377,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
         "status": if draining { "draining" } else { "ok" },
         "draining": draining,
         "model": state.config.model,
+        "thread_context":true,
         "allow_full_import": state.config.allow_full_import,
         "busy": busy,
         "active_run_id": active_run_id,
@@ -388,7 +390,8 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct CreateRunRequest {
-    objective: String,
+    objective: Option<String>,
+    rerun_of: Option<i64>,
     #[serde(default)]
     model: Option<String>,
     /// The thread to run in. Without it, the run starts a new thread.
@@ -474,9 +477,35 @@ async fn create_run(
     State(state): State<Arc<AppState>>,
     Json(body): Json<CreateRunRequest>,
 ) -> Response {
-    let objective = match validate_objective(&body.objective) {
-        Ok(objective) => objective,
-        Err(error) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", &error),
+    let objective = if let Some(id) = body.rerun_of {
+        if body.thread.is_some() || body.objective.is_some() {
+            return api_error(
+                StatusCode::BAD_REQUEST,
+                "invalid_request",
+                "rerun_of replaces objective and thread",
+            );
+        }
+        let dir = state.config.state.clone();
+        match tokio::task::spawn_blocking(move || cpm::replay_target(&dir, id)).await {
+            Ok(Ok(_)) => None,
+            Ok(Err(e)) => {
+                return api_error(StatusCode::BAD_REQUEST, "invalid_request", &e.to_string());
+            }
+            Err(e) => {
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "read_failed",
+                    &e.to_string(),
+                );
+            }
+        }
+    } else {
+        Some(
+            match validate_objective(body.objective.as_deref().unwrap_or_default()) {
+                Ok(objective) => objective,
+                Err(error) => return api_error(StatusCode::BAD_REQUEST, "invalid_request", &error),
+            },
+        )
     };
     let model = match body.model {
         Some(model) => match validate_model(&model) {
@@ -530,22 +559,30 @@ async fn create_run(
     // A prompt run joins its thread and runs on the thread's profile; a model
     // given with a thread is recorded as an override. Without a thread, the
     // worker creates one whose profile is the given or default model.
-    match (body.thread, model) {
-        (Some(thread), model) => {
-            command.arg("--thread").arg(thread.to_string());
-            if let Some(model) = model {
-                command.arg("--model").arg(model);
+    if let Some(id) = body.rerun_of {
+        command.arg("--rerun").arg(id.to_string());
+        if let Some(model) = model {
+            command.arg("--model").arg(model);
+        }
+    } else {
+        match (body.thread, model) {
+            (Some(thread), model) => {
+                command.arg("--thread").arg(thread.to_string());
+                if let Some(model) = model {
+                    command.arg("--model").arg(model);
+                }
+            }
+            (None, model) => {
+                command
+                    .arg("--model")
+                    .arg(model.unwrap_or_else(|| state.config.model.clone()));
             }
         }
-        (None, model) => {
-            command
-                .arg("--model")
-                .arg(model.unwrap_or_else(|| state.config.model.clone()));
-        }
+    }
+    if let Some(text) = objective {
+        command.arg("--").arg(text);
     }
     command
-        .arg("--")
-        .arg(&objective)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -1585,6 +1622,31 @@ async fn create_thread(
     change_under_slot(
         state,
         move || cpm::thread_new(&dir, &body),
+        StatusCode::CREATED,
+    )
+    .await
+}
+
+async fn add_note(
+    State(state): State<Arc<AppState>>,
+    AxumPath(thread): AxumPath<i64>,
+    Json(body): Json<sact::thread::Note>,
+) -> Response {
+    match thread_known(&state, thread).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                &format!("no thread {thread}"),
+            );
+        }
+        Err(response) => return response,
+    }
+    let dir = state.config.state.clone();
+    change_under_slot(
+        state,
+        move || cpm::thread_note(&dir, thread, &body),
         StatusCode::CREATED,
     )
     .await

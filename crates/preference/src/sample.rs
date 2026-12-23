@@ -61,3 +61,18 @@ impl Posterior {
             .collect()
     }
 }
+
+impl Posterior {
+    /// Marginal of one categorical draw from a Dirichlet sample (0015).
+    pub fn probability_match<R: Rng + ?Sized>(&self, rng: &mut R) -> Result<&str> {
+        if self.entries.iter().any(|(_, c)| !c.is_finite() || *c <= 0.) {
+            return Err(Error::InvalidPosterior(
+                "expected positive finite concentrations".into(),
+            ));
+        }
+        let weights =
+            rand::distr::weighted::WeightedIndex::new(self.entries.iter().map(|(_, c)| *c))
+                .map_err(|e| Error::InvalidPosterior(e.to_string()))?;
+        Ok(&self.entries[weights.sample(rng)].0)
+    }
+}

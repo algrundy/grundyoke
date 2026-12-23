@@ -86,12 +86,14 @@ pub enum Capability {
     RunInspect,
     QuerySave,
     ResultPage,
+    NoteRead,
+    NoteWrite,
     ViewSave,
     ViewCatalog,
 }
 
 impl Capability {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 21] = [
         Self::Search,
         Self::Documentation,
         Self::Download,
@@ -109,6 +111,8 @@ impl Capability {
         Self::RunInspect,
         Self::QuerySave,
         Self::ResultPage,
+        Self::NoteRead,
+        Self::NoteWrite,
         Self::ViewSave,
         Self::ViewCatalog,
     ];
@@ -148,6 +152,8 @@ impl Capability {
             Self::RunInspect => "run_inspect",
             Self::QuerySave => "query_save",
             Self::ResultPage => "result_page",
+            Self::NoteRead => "note_read",
+            Self::NoteWrite => "note_write",
             Self::ViewSave => "view_save",
             Self::ViewCatalog => "view_catalog",
         }
@@ -206,6 +212,12 @@ impl Capability {
             Self::ResultPage => {
                 "Read a page of a saved query result in its saved order, without SQL: columns, rows (decimals exact as strings), the result's lineage and coverage. Use dataset_query with result to filter or aggregate it instead."
             }
+            Self::NoteRead => {
+                "Read this thread’s notes, newest first. Use history for superseded notes and before to page. Notes are assertions, not verified evidence."
+            }
+            Self::NoteWrite => {
+                "Append a short working note in this thread. Cite a supporting run ID in run. To correct an active note give supersedes. Never copy raw rows."
+            }
             Self::ViewSave => {
                 "Create a desktop view over a saved query result of 1 to 40 rows. Set kind to bar and pass the label and numeric value column names. Set kind to connections and pass the source, target, and optional detail column names. Each graph row is a connection. Prepare the rows with dataset_query and save enabled. Returns the view ID, title, and the pinned result."
             }
@@ -223,9 +235,12 @@ impl Capability {
             Self::ProposeTable | Self::Link => "record_evidence",
             Self::Import | Self::PublishTable => "write_dataset",
             Self::DatasetQuery => "query_dataset",
-            Self::RunList | Self::RunInspect | Self::ResultPage | Self::ViewCatalog => {
-                "read_records"
-            }
+            Self::NoteWrite => "write_notes",
+            Self::NoteRead
+            | Self::RunList
+            | Self::RunInspect
+            | Self::ResultPage
+            | Self::ViewCatalog => "read_records",
             Self::QuerySave | Self::ViewSave => "record_evidence",
         }
     }
@@ -249,6 +264,8 @@ impl Capability {
             Self::RunInspect => schema_for!(RunInspectArgs).to_value(),
             Self::QuerySave => schema_for!(QuerySaveArgs).to_value(),
             Self::ResultPage => schema_for!(ResultPageArgs).to_value(),
+            Self::NoteRead => schema_for!(thread::NoteRead).to_value(),
+            Self::NoteWrite => schema_for!(thread::Note).to_value(),
             Self::ViewSave => schema_for!(ViewSaveArgs).to_value(),
             Self::ViewCatalog => schema_for!(ViewCatalogArgs).to_value(),
         }
@@ -422,6 +439,19 @@ impl Capability {
                     reference(R::ResultId, "/result/result_id"),
                     reference(R::ArtifactDigest, "/result/digest"),
                 ],
+                None,
+            ),
+            Self::NoteWrite => (
+                vec![
+                    Accepts::new(T::Run, "run"),
+                    Accepts::new(T::Note, "supersedes"),
+                ],
+                vec![reference(R::NoteId, "/result/note_id")],
+                None,
+            ),
+            Self::NoteRead => (
+                vec![Accepts::new(T::Note, "before")],
+                vec![reference(R::NoteId, "/result/notes/*/note_id")],
                 None,
             ),
             Self::ViewSave => (

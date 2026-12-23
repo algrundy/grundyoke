@@ -1,8 +1,8 @@
 # 0015 — Temperament: Wallace's behavioral parameters, held outside the model
 
-- Status: **Proposed**. Written by a development agent from a discussion with the human lead on 2026-12-22. Awaits review.
+- Status: **Accepted** as written by the human lead on 2026-12-23.
 - Date: 2026-12-22
-- Decided by: pending
+- Decided by: human lead
 
 ## Context
 

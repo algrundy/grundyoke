@@ -5,6 +5,8 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('grundyoke', {
   status: () => ipcRenderer.invoke('grundyoke:status'),
   ask: (question) => ipcRenderer.invoke('grundyoke:ask', question),
+  rerun: id => ipcRenderer.invoke('grundyoke:rerun', id),
+  note: (id, text, supersedes) => ipcRenderer.invoke('grundyoke:note', id, text, supersedes),
   cancel: () => ipcRenderer.invoke('grundyoke:cancel'),
   listRuns: (before) => ipcRenderer.invoke('grundyoke:list-runs', before),
   openRun: (runId) => ipcRenderer.invoke('grundyoke:open-run', runId),

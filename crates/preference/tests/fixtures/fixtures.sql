@@ -79,3 +79,9 @@ CREATE TABLE null_model AS FROM trace_schema LIMIT 0;
 INSERT INTO null_model VALUES
     ('nm-1', 1, 'A', 'ok', 'B', TIMESTAMP '2026-12-01 00:00:00', 'success', 2, NULL, 'env-1', 501);
 COPY null_model TO 'null_model.parquet' (FORMAT parquet);
+
+-- Singleton start state for scripts/check-thread-memory.py.
+COPY (SELECT * REPLACE ('dataset_catalog' AS to_tool, 'fixture' AS model_id),
+      NULL::VARCHAR AS temperament_digest
+      FROM read_parquet('thin.parquet') WHERE from_tool IS NULL)
+TO 'temperament.parquet' (FORMAT PARQUET);

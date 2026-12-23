@@ -23,9 +23,13 @@ pub const MAX_MODEL_CHARS: usize = 256;
 /// its canonical JSON. Fields join as their decisions are accepted (0015's
 /// temperament, 0018's context budgets); an unknown field is refused rather
 /// than silently ignored.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct Profile {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budgets: Option<Budgets>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperament: Option<String>,
     /// The model tag Wallace runs on, such as `qwen3.5:9b`.
     pub model: String,
 }
@@ -34,6 +38,11 @@ impl Profile {
     /// Checks the profile's fields. A model tag is printable ASCII without
     /// whitespace and never starts with `-`, so it cannot pose as a flag.
     pub fn validate(&self) -> Result<(), String> {
+        if let Some(b) = &self.budgets
+            && [b.full, b.reduced, b.notes].iter().any(|n| *n > 65536)
+        {
+            return Err("each context tier is limited to 65536 characters".into());
+        }
         let model = self.model.as_str();
         if model.is_empty() || model.len() > MAX_MODEL_CHARS {
             return Err(format!(
@@ -55,6 +64,10 @@ impl Profile {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ThreadNewArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budgets: Option<Budgets>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperament: Option<String>,
     pub title: Option<String>,
     #[serde(default)]
     pub labels: Vec<String>,
@@ -67,6 +80,10 @@ pub struct ThreadNewArgs {
 #[derive(Debug, Default, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ThreadChangeArgs {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub budgets: Option<Budgets>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub temperament: Option<String>,
     pub title: Option<String>,
     #[serde(default)]
     pub add_labels: Vec<String>,
@@ -135,15 +152,18 @@ mod tests {
         assert!(serde_json::from_str::<Profile>(r#"{"model":"m","temper":1}"#).is_err());
         let flag = Profile {
             model: "--help".into(),
+            ..Default::default()
         };
         assert!(flag.validate().is_err());
         let spaced = Profile {
             model: "a b".into(),
+            ..Default::default()
         };
         assert!(spaced.validate().is_err());
         assert!(
             Profile {
-                model: "qwen3.5:9b".into()
+                model: "qwen3.5:9b".into(),
+                ..Default::default()
             }
             .validate()
             .is_ok()
@@ -179,4 +199,58 @@ fn snapshot_arguments_are_closed() {
     for bad in [r#"{"chart":"other"}"#, r#"{"chart":"model","thread":1}"#] {
         assert!(serde_json::from_str::<ThreadViewArgs>(bad).is_err());
     }
+}
+
+/// Character limits apply to serialized JSON including quoted data, not tokens.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Budgets {
+    pub full: usize,
+    pub reduced: usize,
+    pub notes: usize,
+}
+impl Default for Budgets {
+    fn default() -> Self {
+        Self {
+            full: 4000,
+            reduced: 1500,
+            notes: 1500,
+        }
+    }
+}
+
+#[derive(Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct Note {
+    pub text: String,
+    /// Thread-local supporting run. Required for Wallace.
+    pub run: Option<i64>,
+    pub supersedes: Option<i64>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct NoteRead {
+    #[serde(default)]
+    pub history: bool,
+    #[serde(default)]
+    pub before: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Temperament {
+    pub version: u32,
+    pub alpha: f64,
+    pub decay: f64,
+    pub lambda: f64,
+    pub selection: Selection,
+    pub deference: f64,
+    pub style: Option<String>,
+}
+#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Selection {
+    ThompsonArgmax,
+    ProbabilityMatching,
 }

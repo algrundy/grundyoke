@@ -89,6 +89,7 @@ pub(crate) fn migrated(db: &Connection) -> Result<bool> {
 pub struct Prompt<'a> {
     /// The thread to run in. `None` creates a thread for this prompt.
     pub thread: Option<i64>,
+    pub rerun_of: Option<i64>,
     /// A model. Without a thread it becomes the new thread's profile; with a
     /// thread it overrides the thread profile's model for this run only.
     pub model: Option<&'a str>,
@@ -101,6 +102,9 @@ pub struct Prompt<'a> {
 pub struct Admission {
     pub thread: i64,
     pub thread_created: bool,
+    pub objective: String,
+    pub context: String,
+    pub temperament: sact::thread::Temperament,
     pub profile_sha256: String,
     pub model: String,
     pub model_override: bool,
@@ -122,6 +126,7 @@ pub(crate) fn admit(
                 Some(model) if model != profile.model => {
                     checked(Profile {
                         model: model.to_owned(),
+                        ..Default::default()
                     })?;
                     Some(model.to_owned())
                 }
@@ -135,6 +140,7 @@ pub(crate) fn admit(
                 .context("give a model to start a new thread, or the ID of a thread to run in")?;
             let profile = checked(Profile {
                 model: model.to_owned(),
+                ..Default::default()
             })?;
             let (thread, sha256) = create(tx, None, &[], &profile)?;
             (thread, true, sha256, profile, None)
@@ -145,7 +151,9 @@ pub(crate) fn admit(
         "INSERT OR IGNORE INTO preambles(sha256, source) VALUES(?1, ?2)",
         params![preamble_sha256, prompt.preamble],
     )?;
-    let model = model_override.clone().unwrap_or(profile.model);
+    let model = model_override
+        .clone()
+        .unwrap_or_else(|| profile.model.clone());
     tx.execute(
         "INSERT INTO runs(actor, objective, full_granted, thread_id, profile_sha256, model,
                           model_override, preamble_sha256)
@@ -161,9 +169,15 @@ pub(crate) fn admit(
             preamble_sha256
         ],
     )?;
+    let id = tx.last_insert_rowid();
+    let (context, temperament) =
+        crate::memory::capture(tx, id, thread, objective, &profile, prompt.rerun_of)?;
     Ok((
-        tx.last_insert_rowid(),
+        id,
         Admission {
+            objective: objective.into(),
+            context,
+            temperament,
             thread,
             thread_created,
             profile_sha256,
@@ -176,6 +190,7 @@ pub(crate) fn admit(
 
 fn checked(profile: Profile) -> Result<Profile> {
     profile.validate().map_err(anyhow::Error::msg)?;
+    crate::memory::temperament(&profile)?;
     Ok(profile)
 }
 
@@ -294,6 +309,8 @@ pub fn thread_new(state: &Path, args: &ThreadNewArgs) -> Result<Value> {
         .map_err(anyhow::Error::msg)?;
     let labels = labels_of(&args.labels)?;
     let profile = checked(Profile {
+        budgets: args.budgets.clone(),
+        temperament: args.temperament.clone(),
         model: args
             .model
             .clone()
@@ -320,13 +337,10 @@ pub fn thread_change(state: &Path, thread: i64, args: &ThreadChangeArgs) -> Resu
     if let Some(both) = add.iter().find(|label| remove.contains(label)) {
         bail!("label {both:?} is both added and removed");
     }
-    let profile = args
-        .model
-        .clone()
-        .map(|model| checked(Profile { model }))
-        .transpose()?;
+    let profile_change =
+        args.model.is_some() || args.budgets.is_some() || args.temperament.is_some();
     ensure!(
-        title.is_some() || !add.is_empty() || !remove.is_empty() || profile.is_some(),
+        title.is_some() || !add.is_empty() || !remove.is_empty() || profile_change,
         "give a title, labels to add or remove, or a model"
     );
     let mut prepared = crate::local::prepare_state(state)?;
@@ -355,8 +369,18 @@ pub fn thread_change(state: &Path, thread: i64, args: &ThreadChangeArgs) -> Resu
         );
         events.push(event(&tx, thread, "label_removed", label)?);
     }
-    if let Some(profile) = profile {
-        let (current, _) = current_profile(&tx, thread)?;
+    if profile_change {
+        let (current, mut profile) = current_profile(&tx, thread)?;
+        if let Some(model) = &args.model {
+            profile.model = model.clone();
+        }
+        if let Some(budgets) = &args.budgets {
+            profile.budgets = Some(budgets.clone());
+        }
+        if let Some(source) = &args.temperament {
+            profile.temperament = Some(source.clone());
+        }
+        let profile = checked(profile)?;
         let sha256 = store_profile(&tx, &profile)?;
         ensure!(
             sha256 != current,
@@ -512,9 +536,14 @@ pub(crate) fn inspect(db: &Connection, args: &ThreadInspectArgs) -> Result<Value
         "this state has not recorded threads yet; every run is unthreaded"
     );
     let mut report = header(db, args.thread)?;
+    let (_, profile) = current_profile(db, args.thread)?;
+    report["effective_temperament"] = json!(crate::memory::temperament(&profile)?.0);
+    report["effective_budgets"] = json!(profile.budgets.unwrap_or_default());
     report["as_of"] = json!(crate::runs::now(db)?);
     report["timezone"] = json!("UTC");
     report["history"] = history(db, args.thread)?;
+    report["notepad"] = crate::memory::notes(db, args.thread, false, None, 100)?;
+    report["note_history"] = crate::memory::notes(db, args.thread, true, None, 100)?;
 
     let total: i64 = db.query_row(
         "SELECT count(*) FROM runs WHERE thread_id = ?1",
@@ -579,6 +608,7 @@ pub(crate) fn inspect(db: &Connection, args: &ThreadInspectArgs) -> Result<Value
             "elapsed_seconds": seconds.map(round),
             "attempts": attempts,
             "outcome": outcome,
+            "input":crate::memory::receipt(db,id,false)?,
             "saved_results": saved_results(db, id)?,
             "views": views(db, id)?,
         }));
@@ -776,7 +806,7 @@ fn views(db: &Connection, run: i64) -> Result<Value> {
 }
 
 /// A completed Wallace run records `{"answer": ...}`.
-fn answer(text: &str) -> String {
+pub(crate) fn answer(text: &str) -> String {
     serde_json::from_str::<Value>(text)
         .ok()
         .and_then(|value| {
@@ -827,6 +857,7 @@ mod tests {
             thread,
             model,
             preamble: "You are Wallace.",
+            rerun_of: None,
         }
     }
 
@@ -945,7 +976,10 @@ mod tests {
     #[test]
     fn labels_and_profiles_are_read_from_the_latest_events() -> Result<()> {
         let db = state()?;
-        let profile = Profile { model: "m1".into() };
+        let profile = Profile {
+            model: "m1".into(),
+            ..Default::default()
+        };
         let (thread, first) = create(
             &db,
             Some("FEC labels"),
@@ -956,7 +990,13 @@ mod tests {
         event(&db, thread, "label_added", "labels")?;
         event(&db, thread, "label_removed", "fec")?;
         assert_eq!(current_labels(&db, thread)?, ["labels"]);
-        let second = store_profile(&db, &Profile { model: "m2".into() })?;
+        let second = store_profile(
+            &db,
+            &Profile {
+                model: "m2".into(),
+                ..Default::default()
+            },
+        )?;
         assert_ne!(first, second);
         assert_eq!(
             first,

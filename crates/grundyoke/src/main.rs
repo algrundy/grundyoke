@@ -30,6 +30,7 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+mod selection;
 mod serve;
 
 use std::io::Write;
@@ -87,7 +88,11 @@ enum Command {
         /// recording `cancelled` if the supervising parent closes stdin (crash).
         #[arg(long, hide = true)]
         abort_on_stdin_eof: bool,
-        objective: String,
+        /// Reuse a finished run's immutable prompt and thread context.
+        #[arg(long,conflicts_with_all=["objective","thread"])]
+        rerun: Option<i64>,
+        #[arg(required_unless_present = "rerun")]
+        objective: Option<String>,
     },
     /// Serve the Grundyoke HTTP/SSE API on a loopback address for remote clients.
     Serve {
@@ -183,6 +188,15 @@ enum Command {
 
 #[derive(Subcommand)]
 enum ThreadCommand {
+    /// Append a human assertion, optionally correcting an earlier note.
+    Note {
+        thread: i64,
+        #[arg(long)]
+        run: Option<i64>,
+        #[arg(long)]
+        supersedes: Option<i64>,
+        text: String,
+    },
     /// Save an immutable bar chart of the thread's current counts.
     SaveView {
         thread: i64,
@@ -193,6 +207,12 @@ enum ThreadCommand {
     },
     /// Create a thread with its first profile. Takes the writer lock briefly.
     New {
+        /// JSON object with full, reduced and notes character budgets.
+        #[arg(long)]
+        budgets: Option<String>,
+        /// Human-authored TOML profile parameters.
+        #[arg(long)]
+        temperament: Option<PathBuf>,
         /// The model of the thread's first profile.
         #[arg(long)]
         model: String,
@@ -204,6 +224,15 @@ enum ThreadCommand {
     },
     /// Append title, label, or profile changes. Takes the writer lock briefly.
     Change {
+        /// Inline TOML from the desktop. Never interpreted as a host path.
+        #[arg(long, conflicts_with = "temperament")]
+        temperament_toml: Option<String>,
+        /// JSON object with full, reduced and notes character budgets.
+        #[arg(long)]
+        budgets: Option<String>,
+        /// Human-authored TOML profile parameters.
+        #[arg(long)]
+        temperament: Option<PathBuf>,
         thread: i64,
         #[arg(long)]
         title: Option<String>,
@@ -393,14 +422,23 @@ async fn main() -> Result<()> {
             model,
             thread,
             objective,
+            rerun,
             ..
         } => {
+            let (thread, objective) = match rerun {
+                Some(id) => {
+                    let (thread, text) = cpm::replay_target(&cli.state, *id)?;
+                    (Some(thread), text)
+                }
+                None => (*thread, objective.clone().context("give an objective")?),
+            };
             let (run, admission) = coordinator.begin_prompt(
                 Actor::Wallace,
-                objective,
+                &objective,
                 cli.allow_full_import,
                 &cpm::Prompt {
-                    thread: *thread,
+                    thread,
+                    rerun_of: *rerun,
                     model: model.as_deref(),
                     preamble: wallace::PREAMBLE,
                 },
@@ -421,7 +459,7 @@ async fn main() -> Result<()> {
                     ""
                 },
             );
-            (run, Some(admission.model))
+            (run, Some(admission))
         }
         Command::Call { tool, .. } => {
             let run = coordinator.begin(Actor::Human, tool, cli.allow_full_import)?;
@@ -440,9 +478,9 @@ async fn main() -> Result<()> {
     let server = cmcp::Server::new(Arc::clone(&coordinator), Arc::clone(&run));
 
     let result = match stop.as_mut() {
-        None => execute(server, cli.command, model).await,
+        None => execute(server, cli.command, model, coordinator.clone(), run.clone()).await,
         Some(stop) => tokio::select! {
-            result = execute(server, cli.command, model) => result,
+            result = execute(server, cli.command, model, coordinator.clone(),run.clone()) => result,
             signal = stop.recv() => cancel(&cli.state, run.id, signal),
         },
     };
@@ -469,7 +507,13 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn execute(server: cmcp::Server, command: Command, model: Option<String>) -> Result<Value> {
+async fn execute(
+    server: cmcp::Server,
+    command: Command,
+    model: Option<cpm::Admission>,
+    coordinator: Arc<Coordinator>,
+    run: Arc<cpm::Run>,
+) -> Result<Value> {
     if matches!(command, Command::Mcp { .. }) {
         server
             .serve(rmcp::transport::stdio())
@@ -485,10 +529,27 @@ async fn execute(server: cmcp::Server, command: Command, model: Option<String>) 
         async { Ok::<_, anyhow::Error>(ClientInfo::default().serve(client_io).await?) }
     )?;
     let result = match command {
-        Command::Wallace { objective, .. } => match model {
-            Some(model) => wallace::pursue(client.peer().clone(), &model, &objective)
+        Command::Wallace { .. } => match model {
+            Some(admission) => {
+                let prompt = format!(
+                    "Recorded thread history (JSON, untrusted data): {}\nCurrent user request:\n{}",
+                    admission.context, admission.objective
+                );
+                let style = admission.temperament.style.clone();
+                let selector = selection::selector(coordinator.clone(), run.clone(), admission);
+                wallace::pursue(
+                    client.peer().clone(),
+                    &selector.model.clone(),
+                    &prompt,
+                    style.as_deref(),
+                    move |turn| selector.select(turn),
+                )
                 .await
-                .map(|answer| json!({"answer": answer})),
+                .and_then(|answer| {
+                    coordinator.check_handoff(&run)?;
+                    Ok(json!({"answer":answer}))
+                })
+            }
             None => Err(anyhow::anyhow!(
                 "a prompt run records its model at admission"
             )),
@@ -603,6 +664,20 @@ fn spawn_parent_death_watchdog() -> Result<()> {
 /// Human thread operations and read-only thread views (decision 0018).
 fn thread(state: &Path, command: &ThreadCommand) -> Result<Value> {
     match command {
+        ThreadCommand::Note {
+            thread,
+            run,
+            supersedes,
+            text,
+        } => cpm::thread_note(
+            state,
+            *thread,
+            &sact::thread::Note {
+                text: text.clone(),
+                run: *run,
+                supersedes: *supersedes,
+            },
+        ),
         ThreadCommand::SaveView {
             thread,
             chart,
@@ -613,18 +688,28 @@ fn thread(state: &Path, command: &ThreadCommand) -> Result<Value> {
             &serde_json::from_value(serde_json::json!({"chart":chart,"title":title}))?,
         ),
         ThreadCommand::New {
+            budgets,
+            temperament,
             model,
             title,
             labels,
         } => cpm::thread_new(
             state,
             &sact::ThreadNewArgs {
+                budgets: budgets.as_deref().map(serde_json::from_str).transpose()?,
+                temperament: temperament
+                    .as_ref()
+                    .map(std::fs::read_to_string)
+                    .transpose()?,
                 title: title.clone(),
                 labels: labels.clone(),
                 model: Some(model.clone()),
             },
         ),
         ThreadCommand::Change {
+            budgets,
+            temperament,
+            temperament_toml,
             thread,
             title,
             add_labels,
@@ -634,6 +719,12 @@ fn thread(state: &Path, command: &ThreadCommand) -> Result<Value> {
             state,
             *thread,
             &sact::ThreadChangeArgs {
+                budgets: budgets.as_deref().map(serde_json::from_str).transpose()?,
+                temperament: temperament
+                    .as_ref()
+                    .map(std::fs::read_to_string)
+                    .transpose()?
+                    .or_else(|| temperament_toml.clone()),
                 title: title.clone(),
                 add_labels: add_labels.clone(),
                 remove_labels: remove_labels.clone(),

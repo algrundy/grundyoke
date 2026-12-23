@@ -343,3 +343,51 @@ CREATE TRIGGER IF NOT EXISTS saved_queries_immutable BEFORE UPDATE ON saved_quer
 BEGIN SELECT RAISE(ABORT, 'saved queries are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS saved_queries_kept BEFORE DELETE ON saved_queries
 BEGIN SELECT RAISE(ABORT, 'saved queries are kept'); END;
+
+-- Admission artifacts survive later profile, notepad and timeline changes.
+CREATE TABLE IF NOT EXISTS prompt_inputs (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+    rerun_of INTEGER REFERENCES prompt_inputs(run_id),
+    context TEXT NOT NULL,
+    context_digest TEXT NOT NULL,
+    temperament TEXT NOT NULL,
+    temperament_digest TEXT NOT NULL,
+    style_digest TEXT
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS inputs_immutable BEFORE UPDATE ON prompt_inputs
+BEGIN SELECT RAISE(ABORT, 'immutable prompt input'); END;
+CREATE TRIGGER IF NOT EXISTS inputs_kept BEFORE DELETE ON prompt_inputs
+BEGIN SELECT RAISE(ABORT, 'prompt inputs are kept'); END;
+
+CREATE TABLE IF NOT EXISTS thread_notes (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    author TEXT NOT NULL CHECK(author IN ('human','wallace')),
+    text TEXT NOT NULL,
+    cited_run INTEGER REFERENCES runs(id),
+    supersedes INTEGER UNIQUE REFERENCES thread_notes(id),
+    attempt_id INTEGER UNIQUE REFERENCES attempts(id),
+    created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK ((author='human') = (attempt_id IS NULL))
+) STRICT;
+CREATE INDEX IF NOT EXISTS notes_by_thread ON thread_notes(thread_id,id);
+CREATE TRIGGER IF NOT EXISTS notes_immutable BEFORE UPDATE ON thread_notes
+BEGIN SELECT RAISE(ABORT, 'immutable thread note'); END;
+CREATE TRIGGER IF NOT EXISTS notes_kept BEFORE DELETE ON thread_notes
+BEGIN SELECT RAISE(ABORT, 'thread notes are kept'); END;
+
+CREATE TABLE IF NOT EXISTS tool_choices (
+    run_id INTEGER NOT NULL REFERENCES prompt_inputs(run_id),
+    turn INTEGER NOT NULL,
+    decision TEXT NOT NULL,
+    PRIMARY KEY(run_id, turn)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS choices_immutable BEFORE UPDATE ON tool_choices
+BEGIN SELECT RAISE(ABORT,'tool choices are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS choices_kept BEFORE DELETE ON tool_choices
+BEGIN SELECT RAISE(ABORT,'tool choices are kept'); END;
+
+CREATE TRIGGER IF NOT EXISTS protect_prompt_objective
+BEFORE UPDATE OF objective ON runs WHEN NEW.objective IS NOT OLD.objective
+AND EXISTS (SELECT 1 FROM prompt_inputs WHERE run_id=OLD.id)
+BEGIN SELECT RAISE(ABORT, 'recorded prompt is immutable'); END;

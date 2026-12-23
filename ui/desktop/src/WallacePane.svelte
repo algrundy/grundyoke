@@ -45,6 +45,7 @@
   let transcript;
 
   const isRemote = $derived(status?.mode === 'remote');
+  import Notepad from './Notepad.svelte';
   import ThreadSettings from './ThreadSettings.svelte';
   import ThreadsSidebar from './ThreadsSidebar.svelte';
   import { directory, timeline, conversation } from './threads.js';
@@ -214,21 +215,31 @@
     }
   }
 
-  async function send() {
-    const text = draft.trim();
+  async function addNote(text, supersedes) {
+    changing = true;
+    try {
+      await bridge.note(report.thread_id, text, supersedes);
+      await loadRuns();
+    } catch (cause) { throw new Error(message(cause)); }
+    finally { changing = false; }
+  }
+
+  async function send(replay = null) {
+    const text = replay?.objective ?? draft.trim();
     if (!text || busy || !bridge || !status?.ready) return;
     error = '';
     submitting = true;
     unthreaded = false;
     const sent = { id: crypto.randomUUID(), role: 'user', text, at: Date.now() };
     messages = [...messages, sent];
-    draft = '';
+    if (!replay) draft = '';
     try {
-      await bridge.ask(text);
+      if (replay) await bridge.rerun(replay.runId);
+      else await bridge.ask(text);
     } catch (cause) {
       error = message(cause);
       messages = messages.filter((item) => item.id !== sent.id);
-      draft = text;
+      if (!replay) draft = text;
     } finally { submitting = false; }
   }
 
@@ -333,6 +344,11 @@
               <div class="run-receipt" aria-label="Run receipt">
                 <span>Run <strong>{item.runId}</strong>{#if item.receipt?.model}{' · '}<code>{item.receipt.model}</code>{/if} · {OUTCOME_LABELS[item.status] ?? item.status} · {toolCount(item.receipt)} tool call{toolCount(item.receipt) === 1 ? '' : 's'}{#if item.took !== undefined}{' · '}{elapsed(item.took)}{/if}</span>
                 <button class="receipt-open" onclick={() => showReceipt(item.runId)}>Open receipt ↗</button>
+                {#if item.receipt?.input && item.receipt.threadId === status?.thread && item.status !== 'running'}
+                  <button class="receipt-open" disabled={busy} onclick={() => send(item.receipt)}>Rerun #{item.runId}</button>
+                  {#if item.receipt.input.rerun_of}<span>Rerun of #{item.receipt.input.rerun_of}</span>{/if}
+                  {#if item.receipt.input.leaving.length}<span>Context rolling · {item.receipt.input.notes_written.length} notes written</span>{/if}
+                {/if}
                 {#each item.receipt?.views ?? [] as view (view.view_id)}
                   <button class="receipt-open" onclick={() => showViews(view.view_id)}>Open {view.title} ↗</button>
                 {/each}
@@ -365,7 +381,7 @@
           <textarea id="wallace-message" bind:value={draft} maxlength="12000" placeholder="Ask Wallace…" rows="3" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }}></textarea>
           <div class="composer-bottom"><span>{status?.thread ? `Each question is a prompt run of thread ${status.thread}` : 'The first question starts a thread'}<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={busy || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
         </form>
-        <p class="composer-note">Wallace does not yet read earlier prompts in this thread. Include any IDs you need.</p>
+        <p class="composer-note">{isRemote && !status?.threadContext ? 'This server does not carry context between prompts.' : 'Wallace uses recent prompts and notes in this thread. Older runs may be summarized or omitted.'}</p>
         <p class="composer-note">{isRemote ? 'Remote runs continue on the server if you close this window; use Cancel to stop a run.' : 'Answers and receipts are read from Grundyoke’s run record.'}</p>
       </div>
     </section>
@@ -375,6 +391,7 @@
       {#if report}
         {#key report.thread_id}
           <ThreadSettings {report} {busy} update={updateThread} />
+          {#if report.notepad}<Notepad {report} {busy} {addNote} />{/if}
           <TimelinePane {report} {busy} onReceipt={showReceipt} onView={showViews} {save} />
         {/key}
       {/if}
@@ -410,6 +427,11 @@
             <strong>Run {selected.runId}</strong><span class="chip {selected.status}">{selected.status}</span>
           </div>
           <p class="objective">{selected.objective}</p>
+          {#if selected.input}
+            <details><summary>Context &amp; temperament</summary>
+              <pre class="input">{JSON.stringify(selected.input, null, 2)}</pre>
+            </details>
+          {/if}
           <dl>
             <dt>Started</dt><dd>{recordedTime(selected.startedAt)}</dd>
             {#if selected.finishedAt}<dt>Finished</dt><dd>{recordedTime(selected.finishedAt)}</dd>{/if}
@@ -533,6 +555,8 @@
   .chip.failed,.chip.denied{border-color:#8a5a52;color:#f0b4a5}
   .chip.cancelled,.chip.interrupted,.chip.stopped{border-color:#7a6740;color:#e5cf96}
   .chip.running,.chip.queued{border-color:#6e5b85;color:#cbb2ed}
+  details{font-size:11px}
+  .input{white-space:pre-wrap;overflow-wrap:anywhere}
   .activity-head{display:flex;gap:8px;align-items:center;font-size:12px}
   .objective{font-size:11px;line-height:1.6;color:#c4cfdf;margin:8px 0;overflow-wrap:anywhere}
   dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:10px;color:#879bb3;margin:0 0 8px}

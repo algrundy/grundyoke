@@ -107,6 +107,20 @@ app.whenReady().then(() => {
     fromWindow(event);
     return runs.ask(question);
   });
+  ipcMain.handle('grundyoke:rerun', async (event, id) => {
+    fromWindow(event);
+    const record = await runs.open(validRunId(id));
+    if (!runs.thread || runs.thread !== record.threadId || !record.input || record.status === 'running') {
+      throw new Error('Choose a finished prompt with recorded context in this thread');
+    }
+    return runs.ask(record.objective, record.runId);
+  });
+  ipcMain.handle('grundyoke:note', (event, id, text, supersedes) => {
+    fromWindow(event);
+    if (runs.active || threadId(id) !== runs.thread) throw new Error('Select an idle thread');
+    if (typeof text !== 'string' || !text.trim() || text.includes('\0') || [...text].length > 1000) throw new Error('Invalid note');
+    return runs.note(runs.thread, text, supersedes == null ? null : validRunId(supersedes, 'note'));
+  });
   ipcMain.handle('grundyoke:cancel', (event) => {
     fromWindow(event);
     return runs.cancel();

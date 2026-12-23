@@ -45,6 +45,12 @@ pub struct Run {
     pub(crate) full_granted: bool,
 }
 
+impl Run {
+    pub fn is_wallace(&self) -> bool {
+        matches!(self.actor, Actor::Wallace)
+    }
+}
+
 pub struct Coordinator {
     db: Mutex<Connection>,
     _state_lock: File,
@@ -449,11 +455,26 @@ impl Coordinator {
                 complete(db, attempt, |tx| results::catalog(&self.state, tx, &args))
             }
             Capability::RunList => {
-                let args: RunListArgs = serde_json::from_value(arguments)?;
+                let mut args: RunListArgs = serde_json::from_value(arguments)?;
+                if matches!(run.actor, Actor::Wallace) {
+                    let own: Option<i64> =
+                        db.query_row("SELECT thread_id FROM runs WHERE id=?", [run.id], |r| {
+                            r.get(0)
+                        })?;
+                    ensure!(
+                        args.thread.is_none() || args.thread == own,
+                        "run_list is scoped to the active thread"
+                    );
+                    args.thread = own;
+                }
                 complete(db, attempt, |tx| runs::list(tx, &args))
             }
             Capability::RunInspect => {
                 let args: RunInspectArgs = serde_json::from_value(arguments)?;
+                if matches!(run.actor, Actor::Wallace) {
+                    ensure!(db.prepare("SELECT 1 FROM runs a JOIN runs b ON a.thread_id=b.thread_id WHERE a.id=? AND b.id=?")?.exists([run.id,args.run])?,
+                        "run_inspect is scoped to the active thread");
+                }
                 complete(db, attempt, |tx| runs::inspect(tx, &args))
             }
             Capability::QuerySave => {
@@ -464,6 +485,9 @@ impl Coordinator {
                 let args: ResultPageArgs = serde_json::from_value(arguments)?;
                 complete(db, attempt, |tx| results::page(&self.state, tx, &args))
             }
+            Capability::NoteRead | Capability::NoteWrite => complete(db, attempt, |tx| {
+                crate::memory::tool(tx, run.id, attempt, capability, arguments)
+            }),
             Capability::ViewSave => {
                 let args: ViewSaveArgs = serde_json::from_value(arguments)?;
                 complete(db, attempt, |tx| views::save(tx, &args, run.id, attempt))
@@ -849,8 +873,10 @@ pub fn try_inspect(state: &Path, run_id: i64) -> Result<Option<Value>> {
     for row in statement.query_map([run_id], |row| row.get::<_, String>(0))? {
         attempts.push(serde_json::from_str::<Value>(&row?)?);
     }
+    let mut record = serde_json::from_str::<Value>(&run)?;
+    record["input"] = crate::memory::receipt(&tx, run_id, true)?;
     Ok(Some(json!({
-        "run": serde_json::from_str::<Value>(&run)?,
+        "run": record,
         "attempts": attempts,
         "datasets": datasets::evidence(&tx, run_id)?,
     })))

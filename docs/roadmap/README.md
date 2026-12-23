@@ -16,15 +16,10 @@ Last updated 2026-12-23.
 
 ## Next, in proposed order
 
-Keep each item independently reviewable. For slice 2, first verify deterministic context assembly and exact replay with the recorded profile and preamble. Exercise same-thread follow-ups, an unrelated thread, failures and budget exhaustion before adding notes. For slice 3, distinguish a leaving notice from a successfully recorded note. For slice 4, test both catalog lists and explicit IDs against 0018 §4. Keep temperament implementation and experimental evaluation separate.
+[Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) have local evidence. Run the handoff and model-comparison trials on an isolated state when Smackstation returns. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
-1. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
-2. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
-3. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
-4. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
-5. **0016: remove the external Sact service path.**
-6. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
-7. **0013 capability registry** (design only so far).
+- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md) covers catalog isolation followed by capability registry design review. Resolve trust and naming before implementation.
+- [Gemini, 4 then 5](../plans/active/0019-gemini-handoff.md) covers 0020 hard-coding review followed by 0016 service removal. Coordinate shared registration changes before registry work.
 
 ## Backlog
 
@@ -32,4 +27,4 @@ Keep each item independently reviewable. For slice 2, first verify deterministic
 
 ## Invariant gaps
 
-From [../invariant-checks.md](../invariant-checks.md): 03 (intentions are explicit) and 11 (humans revise Wallace's work) have no checks because the features do not exist yet. 0018 slices 2–3 address parts of both.
+See the [check map](../invariant-checks.md). Explicit intentions (03) remain open. Human revision (11) now covers notes, with finding revision still pending.

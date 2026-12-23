@@ -9,7 +9,12 @@ function validateChange(change) {
     }
   }
   for (const [key, value] of Object.entries(change)) {
-    if (key === 'model') {
+    if (key === 'budgets') {
+      if (!value || Object.keys(value).length !== 3 || !['full', 'reduced', 'notes'].every(k =>
+        Number.isInteger(value[k]) && value[k] >= 0 && value[k] <= 65536)) throw new Error('Invalid context budgets');
+    } else if (key === 'temperament') {
+      if (typeof value !== 'string' || value.includes('\0') || Buffer.byteLength(value) > 8192) throw new Error('Invalid temperament');
+    } else if (key === 'model') {
       if (typeof value !== 'string' || !/^(?!-)[!-~]{1,256}$/.test(value)) throw new Error('Invalid model tag');
     } else if (key === 'title') {
       text(value, 200);

@@ -909,6 +909,7 @@ dependencies = [
  "sha2",
  "tempfile",
  "tokio",
+ "toml",
 ]
 
 [[package]]
@@ -2016,6 +2017,8 @@ dependencies = [
  "cmcp",
  "cpm",
  "futures-util",
+ "preference",
+ "rand 0.10.4",
  "rand 0.9.5",
  "reqwest 0.13.5",
  "rmcp",
@@ -2025,6 +2028,7 @@ dependencies = [
  "serde_json",
  "subtle",
  "tempfile",
+ "time",
  "tokio",
  "wallace",
 ]

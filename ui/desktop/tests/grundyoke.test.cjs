@@ -193,3 +193,19 @@ test('edit only changed profile fields and labels with literal CLI arguments', a
     assert.throws(() => validateChange(bad));
   }
 });
+
+test('notes and profiles stay literal and a rerun sends only its source ID', async () => {
+  const { runs, finished } = harness();
+  const { validateChange } = require('../electron/thread-change.cjs');
+  const budgets = { full: 0, reduced: 500, notes: 600 };
+  const temperament = 'version = 1\nalpha = 2.0';
+  assert.throws(() => validateChange({ budgets: { ...budgets, notes: -1 } }));
+  assert.throws(() => validateChange({ temperament: 'a\0b' }));
+  assert.deepEqual(await runs.changeThread(8, validateChange({ budgets, temperament })),
+    ['8', '--budgets=' + JSON.stringify(budgets), '--temperament-toml=' + temperament]);
+  assert.deepEqual(await runs.note(8, '--literal', 4), ['8', '--supersedes', '4', '--', '--literal']);
+  runs.ask('original', 3);
+  await finished;
+  const args = JSON.parse(fs.readFileSync(path.join(runs.config.state, 'last-args.json')));
+  assert.deepEqual(args.slice(2), ['wallace', '--rerun', '3']);
+});

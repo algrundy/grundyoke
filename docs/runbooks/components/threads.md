@@ -4,7 +4,27 @@ Decision [0018](../../decisions/0018-thread-centric-analytics.md), slices 1 and 
 
 A **prompt run** is one prompt given to Wallace and the run that answers it. A **thread** is a circuit of prompt runs: an investigation that orders its runs over time. Each Wallace run belongs to a thread. A thread can be labeled, and its profile, which today holds the model, can change between runs. Every run records the model it actually ran on.
 
-This slice records threads and prompt runs and reports on them. A thread does not yet carry context between its runs. Each run still starts a fresh model context. Rolling context, reruns, Wallace's notepad, and catalog isolation are later slices of 0018.
+A thread carries bounded history and notes across prompt runs. Catalog isolation remains separate. See [plan 0018](../../plans/active/0018-context-notes-temperament.md).
+
+## Continue, correct and replay
+
+Use a disposable state for this example. Substitute the returned thread and run IDs.
+
+```sh
+grundyoke --state "$STATE" thread new --model qwen3:32b-8k --temperament profiles/neutral.toml
+grundyoke --state "$STATE" wallace --thread 1 -- 'Which revisions are available?'
+grundyoke --state "$STATE" thread note 1 --run 1 -- 'Recheck coverage before comparing totals.'
+grundyoke --state "$STATE" wallace --thread 1 -- 'Which are partial?'
+grundyoke --state "$STATE" thread change 1 --budgets '{"full":4000,"reduced":1500,"notes":1500}'
+grundyoke --state "$STATE" wallace --rerun 2 --model qwen3:32b-8k
+grundyoke --state "$STATE" inspect 3
+```
+
+CPM calls `memory::capture` inside prompt admission. The additive `prompt_inputs` table freezes the JSON with a SHA-256 digest. Its tiers contain current notes, newest complete prompts with answers or failures, then prompts with status and IDs. The defaults above count serialized characters per tier. The pointer `older_before` is an exclusive run cursor. Use run_list then run_inspect. The envelope, current prompt and model tokens are outside those budgets.
+
+Compare `run.input.leaving` (a forecast using the known prompt before the answer exists), `evicted` (actual tier changes since the last fresh admission) and `notes_written` (committed note IDs). A large answer can exceed the forecast. Under pressure the first tool offered is note_write. Missing the required handoff fails the run. Inspect the source before retrying. Increase the budget if a note cannot fit.
+
+Wallace must cite a same-thread run. Use `thread note 1 --supersedes 1 -- 'Correction'` to replace an active note. Entries remain in `thread_notes` with author and lineage. The operator report shows the newest 100 per list. Wallace can page via note_read. Replay preserves the original notebook cutoff plus its own writes. New writes join the shared thread notebook. Live tools and answers can change. Old runs without a snapshot cannot be replayed. Only the operator can change a profile. Restore neutral TOML to disable sampling. Preserve the inputs and notes for historical inspection.
 
 ## Using it
 
