@@ -3,6 +3,50 @@ CREATE TABLE IF NOT EXISTS policies (
     source TEXT NOT NULL
 ) STRICT;
 
+-- Threads (decision 0018). A thread is a circuit of prompt runs: an
+-- isolated investigation that orders its runs over time. Its title, labels,
+-- and profile are read from its append-only events; nothing is overwritten.
+CREATE TABLE IF NOT EXISTS threads (
+    id INTEGER PRIMARY KEY,
+    created_by TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE TABLE IF NOT EXISTS thread_events (
+    id INTEGER PRIMARY KEY,
+    thread_id INTEGER NOT NULL REFERENCES threads(id),
+    actor TEXT NOT NULL,
+    kind TEXT NOT NULL CHECK (kind IN ('title', 'label_added', 'label_removed', 'profile')),
+    -- The title, the label, or the profile's SHA-256.
+    value TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+CREATE INDEX IF NOT EXISTS thread_events_by_thread ON thread_events(thread_id, kind, id);
+CREATE TRIGGER IF NOT EXISTS thread_events_immutable BEFORE UPDATE ON thread_events
+BEGIN SELECT RAISE(ABORT, 'thread events are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS thread_events_kept BEFORE DELETE ON thread_events
+BEGIN SELECT RAISE(ABORT, 'thread events are kept'); END;
+
+-- The configuration a prompt run is admitted under, by the SHA-256 of its
+-- canonical JSON (sact::Profile).
+CREATE TABLE IF NOT EXISTS profiles (
+    sha256 TEXT PRIMARY KEY,
+    document TEXT NOT NULL,
+    created_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))
+) STRICT;
+
+-- Wallace's fixed instructions, by SHA-256, so a prompt run's model input
+-- can be rebuilt.
+CREATE TABLE IF NOT EXISTS preambles (
+    sha256 TEXT PRIMARY KEY,
+    source TEXT NOT NULL
+) STRICT;
+
+-- A run. A Wallace run is a prompt run: `objective` is its prompt, and the
+-- thread, profile, model, and preamble columns record what it was admitted
+-- under. They are NULL for operator runs and for runs recorded before
+-- threads; `threads::migrate` adds them to older states.
 CREATE TABLE IF NOT EXISTS runs (
     id INTEGER PRIMARY KEY,
     actor TEXT NOT NULL,
@@ -11,7 +55,13 @@ CREATE TABLE IF NOT EXISTS runs (
     status TEXT NOT NULL DEFAULT 'running',
     result TEXT,
     started_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    finished_at TEXT
+    finished_at TEXT,
+    thread_id INTEGER REFERENCES threads(id),
+    profile_sha256 TEXT REFERENCES profiles(sha256),
+    model TEXT,
+    -- 1 when the submitter overrode the thread profile's model for this run.
+    model_override INTEGER,
+    preamble_sha256 TEXT REFERENCES preambles(sha256)
 ) STRICT;
 
 CREATE TABLE IF NOT EXISTS attempts (

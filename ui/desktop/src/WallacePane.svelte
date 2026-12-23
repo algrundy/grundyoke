@@ -98,6 +98,11 @@
   }
 
   function onProgress(event) {
+    if (event.type === 'thread') {
+      // The window's prompts form one thread (decision 0018).
+      if (status) status = { ...status, thread: event.threadId };
+      return;
+    }
     if (event.type === 'started') {
       reducedMotion = motion?.matches ?? false;
       working = { question: event.question, startedAt: event.startedAt, runId: null, activity: null, cancelling: false };
@@ -195,7 +200,7 @@
 
 <div class="wallace-pane">
   <header class="pane-header">
-    <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {status?.model ?? '…'}</span></p></div></div>
+    <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {status?.model ?? '…'}</span>{#if status?.thread}<span class="thread-chip" title="This window's prompts are prompt runs of one thread">Thread {status.thread}</span>{/if}</p></div></div>
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
       <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
@@ -244,7 +249,7 @@
             {/if}
             {#if item.role === 'assistant' && item.runId}
               <div class="run-receipt" aria-label="Run receipt">
-                <span>Run <strong>{item.runId}</strong> · {OUTCOME_LABELS[item.status] ?? item.status} · {toolCount(item.receipt)} tool call{toolCount(item.receipt) === 1 ? '' : 's'}{#if item.took !== undefined}{' · '}{elapsed(item.took)}{/if}</span>
+                <span>Run <strong>{item.runId}</strong>{#if item.receipt?.model}{' · '}<code>{item.receipt.model}</code>{/if} · {OUTCOME_LABELS[item.status] ?? item.status} · {toolCount(item.receipt)} tool call{toolCount(item.receipt) === 1 ? '' : 's'}{#if item.took !== undefined}{' · '}{elapsed(item.took)}{/if}</span>
                 <button class="receipt-open" onclick={() => showReceipt(item.runId)}>Open receipt ↗</button>
                 {#each item.receipt?.views ?? [] as view (view.view_id)}
                   <button class="receipt-open" onclick={() => showViews(view.view_id)}>Open {view.title} ↗</button>
@@ -276,7 +281,7 @@
         <form class="composer" onsubmit={(event) => { event.preventDefault(); void send(); }}>
           <label class="sr-only" for="wallace-message">Message Wallace</label>
           <textarea id="wallace-message" bind:value={draft} maxlength="12000" placeholder="Ask Wallace…" rows="3" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }}></textarea>
-          <div class="composer-bottom"><span>Each question is a new run<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={Boolean(working) || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
+          <div class="composer-bottom"><span>{status?.thread ? `Each question is a prompt run of thread ${status.thread}` : 'The first question starts a thread'}<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={Boolean(working) || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
         </form>
         <p class="composer-note">{isRemote ? 'Remote runs continue on the server if you close this window; use Cancel to stop a run.' : 'Answers and receipts are read from Grundyoke’s run record.'}</p>
       </div>
@@ -408,6 +413,7 @@
   .static-mark{color:#bfa2dd;font-size:9px}
   .elapsed{font:11px ui-monospace,monospace;color:#acbad0;font-variant-numeric:tabular-nums}
   .run-chip{font:10px ui-monospace,monospace;color:#cfe3d6;border:1px solid #2f4a3d;background:#0f1a16;border-radius:5px;padding:2px 6px}
+  .thread-chip{margin-left:8px;font:10px ui-monospace,monospace;color:#cdbfe6;border:1px solid #4a3d63;background:#1a1527;border-radius:5px;padding:1px 6px}
   .run-chip.pending{color:#8c9eb4;border-color:#36465c;background:#152032}
   .cancel{margin-left:auto;border:1px solid #8a5a52;border-radius:6px;background:#35201e;color:#f1c4b6;padding:5px 10px;font-size:11px;cursor:pointer}
   .activity-line{margin-top:7px;font-size:11px;color:#93a5bb}

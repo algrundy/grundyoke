@@ -40,7 +40,9 @@ The launcher stays in the terminal until the window closes. The app shows its wi
 - **Analytics.** Open **Analytics** beside **Views** to see distinct runs started or opened in this window. Click a run outcome or tool to filter the timeline below, then open a receipt or saved view from its run. Tool usage counts failed and denied attempts separately. Recorded tool time sums attempts with both start and finish timestamps. The timeline also shows the elapsed time for finished runs. While Wallace works, the view observes its committed receipt through the same read-only path as Activity. The model label describes new submissions. This grouping lasts as long as the window, and the original run records remain available to reopen.
 - **Reopen.** Under **Open a run**, enter any run ID from this state, including runs from the CLI or `run-fec.py`. The recorded question, answer or error, and activity load from CPM.
 
-Each question is its own Grundyoke run and model context. Include an earlier dataset, link, or run ID when it matters to a follow-up. The conversation in the window is not saved. The run record is.
+Each question is a prompt run of the window's thread ([threads](components/threads.md), decision [0018](decisions/0018-thread-centric-analytics.md)). The first question starts the thread on the window's model. Later questions join it and run on the thread's profile. The header shows the thread, and each receipt line shows the model that ran the question. A new window starts a new thread.
+
+Each run is still its own model context: a thread does not yet carry earlier answers into the next run. Include an earlier dataset, link, or run ID when it matters to a follow-up. The thread and its runs are saved; the window's conversation is not yet restored from them.
 
 ## How it works
 
@@ -48,8 +50,8 @@ Each question is its own Grundyoke run and model context. Include an earlier dat
 | --- | --- | --- |
 | Launcher | `run-grundyoke.py` | Builds Grundyoke and the renderer, then starts Electron with `GRUNDYOKE_DESKTOP_BINARY`, `GRUNDYOKE_DESKTOP_STATE`, `GRUNDYOKE_DESKTOP_MODEL`, and `GRUNDYOKE_DESKTOP_FULL_IMPORT`. |
 | Main process | `ui/desktop/electron/main.cjs` | Creates the sandboxed window and serves the bundle at `grundyoke://app/`. Denies navigation, pop-ups, and permissions. Handles the IPC calls. |
-| Runs (local) | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace`, reads `Grundyoke run N` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
-| Runs (remote) | `ui/desktop/electron/remote.cjs` | Connects to `grundyoke serve` over loopback HTTP/SSE with a `0600` bearer token kept in the main process. Closing the window detaches subscriptions without cancelling; only explicit **Cancel** sends `POST /runs/{id}/cancel`. |
+| Runs (local) | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace` (`--model` for the window's first question, `--thread T` after it), reads `Grundyoke run N` and `Grundyoke thread T` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
+| Runs (remote) | `ui/desktop/electron/remote.cjs` | Connects to `grundyoke serve` over loopback HTTP/SSE with a `0600` bearer token kept in the main process. Sends the window's thread with later questions. Closing the window detaches subscriptions without cancelling; only explicit **Cancel** sends `POST /runs/{id}/cancel`. |
 | Preload | `ui/desktop/electron/preload.cjs` | Bridges run status, question submission, cancellation, run receipts, saved views, and external links. |
 | Renderer | `ui/desktop/src/` | `WallacePane.svelte` holds the conversation, working indicator, composer, and Activity panel. `TimelinePane.svelte` orders and filters the current window's receipts. `RunAnalytics.svelte` counts the recorded outcomes and tool attempts, and sums available tool durations. `WallaceMarkdown.svelte` and `markdown.js` render replies. They are adapted from Vux's `WallacePaneView`, `WallaceMarkdown`, and `wallace-markdown.ts`. `app.css` holds Vux's palette. |
 
@@ -66,7 +68,7 @@ Only one question runs at a time. Grundyoke's writer lock allows one writer per 
 ### Changing or removing it
 
 - Add an IPC operation in `main.cjs`, `preload.cjs`, and the renderer together. Keep each operation fixed and validated. Do not expose a generic command runner.
-- The desktop depends only on the CLI's `wallace` and `inspect` commands, the `Grundyoke run N` stderr line, and `inspect`'s JSON. A change to any of those must update `grundyoke.cjs` and its tests.
+- The desktop depends only on the CLI's `wallace` and `inspect` commands, the `Grundyoke run N` and `Grundyoke thread T` stderr lines, and `inspect`'s JSON. A change to any of those must update `grundyoke.cjs` and its tests.
 - To remove the desktop, delete `ui/desktop/` and `run-grundyoke.py`. Grundyoke's CLI is unaffected.
 
 ### Tests

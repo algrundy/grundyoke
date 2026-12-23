@@ -41,6 +41,7 @@
 pub mod contract;
 pub mod query;
 pub mod table;
+pub mod thread;
 pub mod view;
 
 use schemars::{JsonSchema, schema_for};
@@ -60,6 +61,10 @@ pub use query::{
     ResultPageArgs, RunActor, RunInspectArgs, RunListArgs, RunStatus,
 };
 pub use table::{FieldDefinition, FieldType, TableDefinition};
+pub use thread::{
+    DEFAULT_THREAD_LIST, DEFAULT_THREAD_RUNS, MAX_THREAD_LIST, MAX_THREAD_RUNS, Profile,
+    ThreadChangeArgs, ThreadInspectArgs, ThreadListArgs, ThreadNewArgs,
+};
 pub use view::{MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

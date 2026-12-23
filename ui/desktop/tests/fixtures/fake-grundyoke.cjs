@@ -29,10 +29,15 @@ if (question === 'nostart') {
   process.exit(1);
 }
 const id = 7;
-const run = { id, actor: 'wallace', objective: question, status: 'running', result: null, started_at: '2026-12-12 18:45:08', finished_at: null };
+// A prompt run joins the thread it names, or starts thread 3 on its model.
+fs.writeFileSync(path.join(state, 'last-args.json'), JSON.stringify(args));
+const threadAt = args.indexOf('--thread');
+const thread = threadAt === -1 ? 3 : Number(args[threadAt + 1]);
+const model = args.includes('--model') ? args[args.indexOf('--model') + 1] : 'thread-model';
+const run = { id, actor: 'wallace', objective: question, status: 'running', result: null, started_at: '2026-12-12 18:45:08', finished_at: null, thread_id: thread, model };
 const record = { run, attempts: [attempt(1, 'dataset_catalog', 'running')], datasets: { revisions: [], links: [] } };
 save(record);
-process.stderr.write(`Grundyoke run ${id}\n`);
+process.stderr.write(`Grundyoke run ${id}\nGrundyoke thread ${thread} (${threadAt === -1 ? 'new' : 'continued'}), model ${model}\n`);
 
 if (question === 'answer') {
   setTimeout(() => {

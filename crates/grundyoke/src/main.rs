@@ -73,10 +73,16 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Hand an objective to Wallace. The chosen model must support tool calls.
+    /// Hand a prompt to Wallace as a prompt run of a thread. The model must
+    /// support tool calls.
     Wallace {
+        /// Without --thread, the model of the new thread's profile. With
+        /// --thread, an override recorded for this run only.
         #[arg(long)]
-        model: String,
+        model: Option<String>,
+        /// The thread to run in. Without it, a new thread is created.
+        #[arg(long)]
+        thread: Option<i64>,
         /// Internal flag used by `grundyoke serve`: abort immediately without
         /// recording `cancelled` if the supervising parent closes stdin (crash).
         #[arg(long, hide = true)]
@@ -88,7 +94,8 @@ enum Command {
         /// Loopback address to bind (must be 127.0.0.1 or ::1).
         #[arg(long, default_value = "127.0.0.1:4810")]
         bind: SocketAddr,
-        /// Default tool-capable model used when a submitted run omits `model`.
+        /// Model of the profile of a thread a submission starts without naming
+        /// a model (a run without a thread, or `POST /threads`).
         #[arg(long, default_value = "qwen3.5:9b")]
         model: String,
         /// Path to the private bearer token file (mode 0600; default <state>/serve.token).
@@ -127,11 +134,19 @@ enum Command {
         status: Option<String>,
         #[arg(long, value_parser = ["human", "wallace", "mcp_client"])]
         actor: Option<String>,
+        /// Only prompt runs of this thread.
+        #[arg(long)]
+        thread: Option<i64>,
         /// Only runs with an ID below this one.
         #[arg(long)]
         before: Option<i64>,
         #[arg(long)]
         limit: Option<u32>,
+    },
+    /// Create, change, list, and show threads: circuits of prompt runs.
+    Thread {
+        #[command(subcommand)]
+        command: ThreadCommand,
     },
     /// Read a persisted run and its ordered tool attempts.
     Inspect {
@@ -163,6 +178,51 @@ enum Command {
     Artifact {
         #[command(subcommand)]
         command: ArtifactCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum ThreadCommand {
+    /// Create a thread with its first profile. Takes the writer lock briefly.
+    New {
+        /// The model of the thread's first profile.
+        #[arg(long)]
+        model: String,
+        #[arg(long)]
+        title: Option<String>,
+        /// A free-text label. Repeat for more.
+        #[arg(long = "label")]
+        labels: Vec<String>,
+    },
+    /// Append title, label, or profile changes. Takes the writer lock briefly.
+    Change {
+        thread: i64,
+        #[arg(long)]
+        title: Option<String>,
+        #[arg(long = "add-label")]
+        add_labels: Vec<String>,
+        #[arg(long = "remove-label")]
+        remove_labels: Vec<String>,
+        /// A new profile model for prompt runs submitted after this change.
+        #[arg(long)]
+        model: Option<String>,
+    },
+    /// List threads, newest first (read-only).
+    List {
+        #[arg(long)]
+        label: Option<String>,
+        #[arg(long)]
+        before: Option<i64>,
+        #[arg(long)]
+        limit: Option<u32>,
+    },
+    /// Show a thread's history, prompt runs, and analytics (read-only).
+    Show {
+        thread: i64,
+        #[arg(long)]
+        run_offset: Option<u32>,
+        #[arg(long)]
+        run_limit: Option<u32>,
     },
 }
 
@@ -206,17 +266,20 @@ async fn main() -> Result<()> {
         Command::Runs {
             status,
             actor,
+            thread,
             before,
             limit,
         } => {
             let args = sact::RunListArgs {
                 status: status.as_deref().map(typed).transpose()?,
                 actor: actor.as_deref().map(typed).transpose()?,
+                thread: *thread,
                 before: *before,
                 limit: *limit,
             };
             return print_json(&cpm::run_list(&cli.state, &args)?);
         }
+        Command::Thread { command } => return print_json(&thread(&cli.state, command)?),
         Command::Mcp { read_only: true } => {
             cmcp::Observer::new(cli.state.clone())
                 .serve(rmcp::transport::stdio())
@@ -307,12 +370,6 @@ async fn main() -> Result<()> {
         } => return print_json(&coordinator.add_artifact(path)?),
         _ => {}
     }
-    let (actor, objective) = match &cli.command {
-        Command::Wallace { objective, .. } => (Actor::Wallace, objective.as_str()),
-        Command::Call { tool, .. } => (Actor::Human, tool.as_str()),
-        Command::Mcp { .. } => (Actor::McpClient, "local MCP session"),
-        _ => unreachable!("handled above"),
-    };
     let serving = matches!(cli.command, Command::Mcp { .. });
     // Listen before the run exists so a stop request is never missed. The
     // MCP server keeps the default signal behavior of a stdio server.
@@ -321,14 +378,63 @@ async fn main() -> Result<()> {
     } else {
         Some(StopSignals::listen()?)
     };
-    let run = Arc::new(coordinator.begin(actor, objective, cli.allow_full_import)?);
-    eprintln!("Grundyoke run {}", run.id);
+    // A Wallace run is a prompt run of a thread (decision 0018); the model it
+    // runs on is the one its admission recorded.
+    let (run, model) = match &cli.command {
+        Command::Wallace {
+            model,
+            thread,
+            objective,
+            ..
+        } => {
+            let (run, admission) = coordinator.begin_prompt(
+                Actor::Wallace,
+                objective,
+                cli.allow_full_import,
+                &cpm::Prompt {
+                    thread: *thread,
+                    model: model.as_deref(),
+                    preamble: wallace::PREAMBLE,
+                },
+            )?;
+            eprintln!("Grundyoke run {}", run.id);
+            eprintln!(
+                "Grundyoke thread {} ({}), model {}{}",
+                admission.thread,
+                if admission.thread_created {
+                    "new"
+                } else {
+                    "continued"
+                },
+                admission.model,
+                if admission.model_override {
+                    " (override)"
+                } else {
+                    ""
+                },
+            );
+            (run, Some(admission.model))
+        }
+        Command::Call { tool, .. } => {
+            let run = coordinator.begin(Actor::Human, tool, cli.allow_full_import)?;
+            eprintln!("Grundyoke run {}", run.id);
+            (run, None)
+        }
+        Command::Mcp { .. } => {
+            let run =
+                coordinator.begin(Actor::McpClient, "local MCP session", cli.allow_full_import)?;
+            eprintln!("Grundyoke run {}", run.id);
+            (run, None)
+        }
+        _ => unreachable!("handled above"),
+    };
+    let run = Arc::new(run);
     let server = cmcp::Server::new(Arc::clone(&coordinator), Arc::clone(&run));
 
     let result = match stop.as_mut() {
-        None => execute(server, cli.command).await,
+        None => execute(server, cli.command, model).await,
         Some(stop) => tokio::select! {
-            result = execute(server, cli.command) => result,
+            result = execute(server, cli.command, model) => result,
             signal = stop.recv() => cancel(&cli.state, run.id, signal),
         },
     };
@@ -355,7 +461,7 @@ async fn main() -> Result<()> {
     }
 }
 
-async fn execute(server: cmcp::Server, command: Command) -> Result<Value> {
+async fn execute(server: cmcp::Server, command: Command, model: Option<String>) -> Result<Value> {
     if matches!(command, Command::Mcp { .. }) {
         server
             .serve(rmcp::transport::stdio())
@@ -371,11 +477,14 @@ async fn execute(server: cmcp::Server, command: Command) -> Result<Value> {
         async { Ok::<_, anyhow::Error>(ClientInfo::default().serve(client_io).await?) }
     )?;
     let result = match command {
-        Command::Wallace {
-            model, objective, ..
-        } => wallace::pursue(client.peer().clone(), &model, &objective)
-            .await
-            .map(|answer| json!({"answer": answer})),
+        Command::Wallace { objective, .. } => match model {
+            Some(model) => wallace::pursue(client.peer().clone(), &model, &objective)
+                .await
+                .map(|answer| json!({"answer": answer})),
+            None => Err(anyhow::anyhow!(
+                "a prompt run records its model at admission"
+            )),
+        },
         Command::Call { tool, arguments } => call(client.peer(), tool, &arguments).await,
         _ => unreachable!("only model and tool commands use an in-process client"),
     };
@@ -481,6 +590,64 @@ fn spawn_parent_death_watchdog() -> Result<()> {
         })
         .context("spawn parent-death watchdog")?;
     Ok(())
+}
+
+/// Human thread operations and read-only thread views (decision 0018).
+fn thread(state: &Path, command: &ThreadCommand) -> Result<Value> {
+    match command {
+        ThreadCommand::New {
+            model,
+            title,
+            labels,
+        } => cpm::thread_new(
+            state,
+            &sact::ThreadNewArgs {
+                title: title.clone(),
+                labels: labels.clone(),
+                model: Some(model.clone()),
+            },
+        ),
+        ThreadCommand::Change {
+            thread,
+            title,
+            add_labels,
+            remove_labels,
+            model,
+        } => cpm::thread_change(
+            state,
+            *thread,
+            &sact::ThreadChangeArgs {
+                title: title.clone(),
+                add_labels: add_labels.clone(),
+                remove_labels: remove_labels.clone(),
+                model: model.clone(),
+            },
+        ),
+        ThreadCommand::List {
+            label,
+            before,
+            limit,
+        } => cpm::thread_list(
+            state,
+            &sact::ThreadListArgs {
+                label: label.clone(),
+                before: *before,
+                limit: *limit,
+            },
+        ),
+        ThreadCommand::Show {
+            thread,
+            run_offset,
+            run_limit,
+        } => cpm::thread_inspect(
+            state,
+            &sact::ThreadInspectArgs {
+                thread: *thread,
+                run_offset: *run_offset,
+                run_limit: *run_limit,
+            },
+        ),
+    }
 }
 
 /// Parses a command-line value into one of Sact's typed filters.

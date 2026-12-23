@@ -114,6 +114,7 @@ HTTP artifact reads over 64 MiB return `413 artifact_too_large`. To retrieve a l
 
 Failure modes:
 
+- **Threads:** `POST /runs` takes an optional `thread`. Without one, the run starts a thread on the given or default model. `GET /threads`, `GET /threads/{id}`, `POST /threads`, and `POST /threads/{id}/events` list, inspect, create, and change threads. A thread change answers `409 busy` while a run is active, because it needs the writer lock. See [Threads and prompt runs](components/threads.md).
 - **Competing submission while busy:** `POST /runs` returns `409 Conflict` (`code: "busy"`) naming `active_run_id`, `active_state` (`starting`, `running`, `cancelling`, or `external_writer`), and `recovery_error` (non-null while settlement is retrying).
 - **Tunnel drops mid-run:** The server run continues unaffected. Electron automatically reconnects to `GET /runs/{id}/events` and receives a fresh committed `snapshot` (or `terminal` if finished).
 - **Planned server shutdown (`SIGTERM`/`SIGINT`, including Ctrl+C in the server's terminal):** New submissions receive `503 Service Unavailable` (`code: "draining"`). The worker can finish during the drain window. A second signal or the drain timeout requests cancellation. The server exits after CPM records a terminal result. A terminal interrupt reaches the server's process group, while the worker runs in its own group.

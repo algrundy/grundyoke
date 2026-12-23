@@ -265,10 +265,7 @@ struct SseFrame {
     data: Value,
 }
 
-async fn read_sse_frame(
-    response: &mut reqwest::Response,
-    buf: &mut String,
-) -> Option<SseFrame> {
+async fn read_sse_frame(response: &mut reqwest::Response, buf: &mut String) -> Option<SseFrame> {
     loop {
         if let Some(pos) = buf.find("\n\n") {
             let raw = buf[..pos].to_owned();
@@ -307,7 +304,11 @@ async fn lifecycle_auth_busy_multi_observer_disconnect_and_reconnect() {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let mode = fs::metadata(&server.token_path).unwrap().permissions().mode() & 0o777;
+        let mode = fs::metadata(&server.token_path)
+            .unwrap()
+            .permissions()
+            .mode()
+            & 0o777;
         assert_eq!(mode, 0o600, "token file must be mode 0600");
     }
 
@@ -376,10 +377,13 @@ async fn lifecycle_auth_busy_multi_observer_disconnect_and_reconnect() {
         .unwrap();
     assert_eq!(obs_a.status(), 200);
     let mut buf_a = String::new();
-    let snap_a = tokio::time::timeout(Duration::from_secs(5), read_sse_frame(&mut obs_a, &mut buf_a))
-        .await
-        .unwrap()
-        .expect("initial snapshot for observer A");
+    let snap_a = tokio::time::timeout(
+        Duration::from_secs(5),
+        read_sse_frame(&mut obs_a, &mut buf_a),
+    )
+    .await
+    .unwrap()
+    .expect("initial snapshot for observer A");
     assert_eq!(snap_a.event, "snapshot");
     assert_eq!(snap_a.data["status"], "running");
     assert_eq!(snap_a.data["attempt_count"], 1);
@@ -393,10 +397,13 @@ async fn lifecycle_auth_busy_multi_observer_disconnect_and_reconnect() {
         .await
         .unwrap();
     let mut buf_b = String::new();
-    let snap_b = tokio::time::timeout(Duration::from_secs(5), read_sse_frame(&mut obs_b, &mut buf_b))
-        .await
-        .unwrap()
-        .expect("initial snapshot for observer B");
+    let snap_b = tokio::time::timeout(
+        Duration::from_secs(5),
+        read_sse_frame(&mut obs_b, &mut buf_b),
+    )
+    .await
+    .unwrap()
+    .expect("initial snapshot for observer B");
     assert_eq!(snap_b.event, "snapshot");
     assert_eq!(snap_b.data["status"], "running");
 
@@ -417,15 +424,19 @@ async fn lifecycle_auth_busy_multi_observer_disconnect_and_reconnect() {
     .await
     .expect("timed out waiting for terminal SSE");
     assert_eq!(terminal_b.data["status"], "completed");
-    let answer_json: Value = serde_json::from_str(
-        terminal_b.data["report"]["run"]["result"].as_str().unwrap(),
-    )
-    .unwrap();
+    let answer_json: Value =
+        serde_json::from_str(terminal_b.data["report"]["run"]["result"].as_str().unwrap()).unwrap();
     assert_eq!(
         answer_json["answer"],
         "Verified catalog via dataset_catalog tool."
     );
-    assert_eq!(terminal_b.data["report"]["attempts"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        terminal_b.data["report"]["attempts"]
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
     assert_eq!(
         terminal_b.data["report"]["attempts"][0]["capability"],
         "dataset_catalog"
@@ -646,7 +657,10 @@ async fn planned_shutdown_drains_active_run() {
         .await
         .expect("server did not exit after draining")
         .unwrap();
-    assert!(status.success(), "expected exit 0 after drain, got {status}");
+    assert!(
+        status.success(),
+        "expected exit 0 after drain, got {status}"
+    );
 
     // Verify the drained run committed `completed` in CPM.
     let inspect = Command::new(grundyoke_bin())
@@ -746,7 +760,10 @@ async fn foreground_interrupt_drains_without_cancelling_the_worker() {
         .await
         .expect("server did not exit after draining")
         .unwrap();
-    assert!(status.success(), "expected exit 0 after drain, got {status}");
+    assert!(
+        status.success(),
+        "expected exit 0 after drain, got {status}"
+    );
     assert_eq!(inspect_status(dir.path(), run_id).await, "completed");
 }
 
@@ -796,10 +813,16 @@ async fn blocked_cancellation_settlement_keeps_admission_busy_until_recorded() {
             blocked = body;
             break;
         }
-        assert_eq!(body["busy"], true, "slot released before settlement: {body}");
+        assert_eq!(
+            body["busy"], true,
+            "slot released before settlement: {body}"
+        );
         tokio::time::sleep(Duration::from_millis(100)).await;
     }
-    assert!(blocked["recovery_error"].is_string(), "no recovery error surfaced");
+    assert!(
+        blocked["recovery_error"].is_string(),
+        "no recovery error surfaced"
+    );
     assert_eq!(blocked["busy"], true);
     assert_eq!(blocked["active_run_id"], run_id);
     assert_eq!(inspect_status(dir.path(), run_id).await, "running");
@@ -1093,7 +1116,10 @@ async fn artifacts_endpoint_serves_only_recorded_digests() {
         resp.headers().get("x-content-type-options").unwrap(),
         "nosniff"
     );
-    assert_eq!(resp.bytes().await.unwrap().as_ref(), b"name,amount\nalice,10\nbob,20\n");
+    assert_eq!(
+        resp.bytes().await.unwrap().as_ref(),
+        b"name,amount\nalice,10\nbob,20\n"
+    );
 
     // Percent-encoded colon works identically.
     let encoded = digest.replace(':', "%3A");
@@ -1104,7 +1130,10 @@ async fn artifacts_endpoint_serves_only_recorded_digests() {
         .await
         .unwrap();
     assert_eq!(resp2.status(), 200);
-    assert_eq!(resp2.bytes().await.unwrap().as_ref(), b"name,amount\nalice,10\nbob,20\n");
+    assert_eq!(
+        resp2.bytes().await.unwrap().as_ref(),
+        b"name,amount\nalice,10\nbob,20\n"
+    );
 
     // Unrecorded file on disk is NOT served.
     let unrecorded = client
@@ -1117,7 +1146,10 @@ async fn artifacts_endpoint_serves_only_recorded_digests() {
 
     // Malformed / traversal paths are refused.
     let bad = client
-        .get(format!("{}/artifacts/..%2F..%2Fetc%2Fpasswd", server.base_url))
+        .get(format!(
+            "{}/artifacts/..%2F..%2Fetc%2Fpasswd",
+            server.base_url
+        ))
         .bearer_auth(&server.token)
         .send()
         .await
@@ -1196,4 +1228,178 @@ async fn refuses_non_loopback_bind_and_loose_token_permissions() {
             "expected chmod 600 error, got: {stderr}"
         );
     }
+}
+
+/// Waits until the server's run slot is free again.
+async fn wait_idle(client: &Client, server: &TestServer) {
+    tokio::time::timeout(Duration::from_secs(15), async {
+        while health(client, server).await["busy"] != false {
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("server did not become idle");
+}
+
+/// Decision 0018, slice 1: prompt runs belong to threads, record their model
+/// and preamble, and thread changes are appended only while no run is active.
+#[tokio::test]
+async fn threads_hold_prompt_runs_and_change_only_between_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut llm = MockLlm::start(true).await;
+    let server = TestServer::start(dir.path(), &llm.base_url, &[]).await;
+    let client = Client::builder().no_proxy().build().unwrap();
+    let post = |path: &str, body: Value| {
+        client
+            .post(format!("{}{path}", server.base_url))
+            .bearer_auth(&server.token)
+            .json(&body)
+            .send()
+    };
+
+    // A run without a thread starts one on the server's default model.
+    let created = post("/runs", json!({"objective": "Which committees?"}))
+        .await
+        .unwrap();
+    assert_eq!(created.status(), 201);
+    let created: Value = created.json().await.unwrap();
+    let first_run = &created["snapshot"]["run"];
+    let thread = first_run["thread_id"]
+        .as_i64()
+        .expect("run records its thread");
+    assert_eq!(first_run["model"], "test-model");
+    assert_eq!(first_run["model_override"], false);
+    assert_eq!(first_run["preamble_sha256"].as_str().unwrap().len(), 64);
+    llm.wait_for_turn2(1).await;
+
+    // While the run is active, a thread change answers busy and changes nothing.
+    let busy = post(
+        &format!("/threads/{thread}/events"),
+        json!({"add_labels": ["fec"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(busy.status(), 409);
+    let missing = post("/runs", json!({"objective": "x", "thread": 999}))
+        .await
+        .unwrap();
+    assert_eq!(missing.status(), 404);
+    llm.release_turn2();
+    wait_idle(&client, &server).await;
+
+    // Between runs: label, title, and a new profile model, appended together.
+    llm.set_hold_turn2(false);
+    let changed = post(
+        &format!("/threads/{thread}/events"),
+        json!({"title": "FEC committee labels", "add_labels": ["fec", "labels"], "model": "second-model"}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(changed.status(), 200);
+    let changed: Value = changed.json().await.unwrap();
+    assert_eq!(changed["labels"], json!(["fec", "labels"]));
+    assert_eq!(changed["profile"]["document"]["model"], "second-model");
+    let repeated = post(
+        &format!("/threads/{thread}/events"),
+        json!({"add_labels": ["fec"]}),
+    )
+    .await
+    .unwrap();
+    assert_eq!(repeated.status(), 400);
+
+    // The next prompt run joins the thread on its new profile.
+    let joined: Value = post(
+        "/runs",
+        json!({"objective": "With names", "thread": thread}),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(joined["snapshot"]["run"]["thread_id"], thread);
+    assert_eq!(joined["snapshot"]["run"]["model"], "second-model");
+    wait_idle(&client, &server).await;
+
+    // A model given with a thread is a recorded override.
+    let overridden: Value = post(
+        "/runs",
+        json!({"objective": "Again", "thread": thread, "model": "third-model"}),
+    )
+    .await
+    .unwrap()
+    .json()
+    .await
+    .unwrap();
+    assert_eq!(overridden["snapshot"]["run"]["model"], "third-model");
+    assert_eq!(overridden["snapshot"]["run"]["model_override"], true);
+    wait_idle(&client, &server).await;
+
+    // The thread shows its prompt runs in order, its history, and analytics.
+    let shown: Value = client
+        .get(format!("{}/threads/{thread}", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let prompts: Vec<_> = shown["runs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|run| run["prompt"].as_str().unwrap().to_owned())
+        .collect();
+    assert_eq!(prompts, ["Which committees?", "With names", "Again"]);
+    assert_eq!(shown["title"], "FEC committee labels");
+    assert_eq!(
+        shown["analytics"]["runs_by_model"],
+        json!({"second-model": 1, "test-model": 1, "third-model": 1})
+    );
+    assert_eq!(
+        shown["analytics"]["runs_by_status"],
+        json!({"completed": 3})
+    );
+    assert_eq!(
+        shown["analytics"]["attempts_by_tool"]["dataset_catalog"]["total"],
+        3
+    );
+    assert_eq!(shown["analytics"]["profiles"].as_array().unwrap().len(), 2);
+    assert_eq!(shown["history"]["events"].as_array().unwrap().len(), 5);
+
+    // Lists filter by label, and run_list filters by thread.
+    let listed: Value = client
+        .get(format!("{}/threads?label=labels", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(listed["threads"][0]["thread_id"], thread);
+    assert_eq!(listed["threads"][0]["runs"], 3);
+    let runs: Value = client
+        .get(format!("{}/runs?thread={thread}", server.base_url))
+        .bearer_auth(&server.token)
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(runs["runs"].as_array().unwrap().len(), 3);
+
+    // A thread created directly takes the default model unless given one.
+    let fresh = post("/threads", json!({"labels": ["empty"]}))
+        .await
+        .unwrap();
+    assert_eq!(fresh.status(), 201);
+    let fresh: Value = fresh.json().await.unwrap();
+    assert_eq!(fresh["profile"]["document"]["model"], "test-model");
+    assert_eq!(fresh["title"], Value::Null);
+
+    let status = server.stop_gracefully().await;
+    assert!(status.success(), "expected clean exit, got {status}");
 }

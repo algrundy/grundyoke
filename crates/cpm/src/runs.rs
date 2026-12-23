@@ -47,22 +47,29 @@ pub(crate) fn list(db: &Connection, args: &RunListArgs) -> Result<Value> {
         (1..=MAX_RUN_LIST).contains(&limit),
         "limit must be between 1 and {MAX_RUN_LIST}"
     );
-    let mut statement = db.prepare(
+    // A state no writer has migrated has no threads: its runs are unthreaded.
+    let (thread, model) = if crate::threads::migrated(db)? {
+        ("r.thread_id", "r.model")
+    } else {
+        ("NULL", "NULL")
+    };
+    let mut statement = db.prepare(&format!(
         "SELECT r.id, r.actor, r.status, r.objective, r.started_at, r.finished_at,
             (SELECT count(*) FROM attempts c WHERE c.run_id = r.id),
-            a.id, a.capability, a.status, a.started_at, a.finished_at
+            a.id, a.capability, a.status, a.started_at, a.finished_at, {thread}, {model}
          FROM runs r
          LEFT JOIN attempts a ON a.id = (SELECT max(id) FROM attempts WHERE run_id = r.id)
          WHERE (?1 IS NULL OR r.status = ?1) AND (?2 IS NULL OR r.actor = ?2)
-           AND (?3 IS NULL OR r.id < ?3)
-         ORDER BY r.id DESC LIMIT ?4",
-    )?;
+           AND (?3 IS NULL OR r.id < ?3) AND (?5 IS NULL OR {thread} = ?5)
+         ORDER BY r.id DESC LIMIT ?4"
+    ))?;
     let rows = statement.query_map(
         params![
             args.status.map(|status| status.name()),
             args.actor.map(|actor| actor.name()),
             args.before,
-            limit
+            limit,
+            args.thread
         ],
         |row| {
             let latest = row.get::<_, Option<i64>>(7)?.map(|id| {
@@ -76,6 +83,8 @@ pub(crate) fn list(db: &Connection, args: &RunListArgs) -> Result<Value> {
             });
             Ok(json!({
                 "run_id": row.get::<_, i64>(0)?,
+                "thread_id": row.get::<_, Option<i64>>(12)?,
+                "model": row.get::<_, Option<String>>(13)?,
                 "actor": row.get::<_, String>(1)?,
                 "status": row.get::<_, String>(2)?,
                 "objective": clip(&row.get::<_, String>(3)?, OBJECTIVE_CHARS),
@@ -96,6 +105,7 @@ pub(crate) fn list(db: &Connection, args: &RunListArgs) -> Result<Value> {
         "filters": {
             "status": args.status.map(|status| status.name()),
             "actor": args.actor.map(|actor| actor.name()),
+            "thread": args.thread,
             "before": args.before,
             "limit": limit,
         },
@@ -112,16 +122,25 @@ pub(crate) fn inspect(db: &Connection, args: &RunInspectArgs) -> Result<Value> {
         "attempt_limit must be between 1 and {MAX_RUN_ATTEMPTS}"
     );
     let as_of = now(db)?;
-    let (actor, objective, status, result, started_at, finished_at): (
+    let admission = if crate::threads::migrated(db)? {
+        "thread_id, model, model_override, profile_sha256, preamble_sha256"
+    } else {
+        "NULL, NULL, NULL, NULL, NULL"
+    };
+    let (actor, objective, status, result, started_at, finished_at, prompt): (
         String,
         String,
         String,
         Option<String>,
         String,
         Option<String>,
+        Value,
     ) = db
         .query_row(
-            "SELECT actor, objective, status, result, started_at, finished_at FROM runs WHERE id = ?1",
+            &format!(
+                "SELECT actor, objective, status, result, started_at, finished_at, {admission}
+                 FROM runs WHERE id = ?1"
+            ),
             [args.run],
             |row| {
                 Ok((
@@ -131,6 +150,13 @@ pub(crate) fn inspect(db: &Connection, args: &RunInspectArgs) -> Result<Value> {
                     row.get(3)?,
                     row.get(4)?,
                     row.get(5)?,
+                    json!({
+                        "thread_id": row.get::<_, Option<i64>>(6)?,
+                        "model": row.get::<_, Option<String>>(7)?,
+                        "model_override": row.get::<_, Option<bool>>(8)?,
+                        "profile_sha256": row.get::<_, Option<String>>(9)?,
+                        "preamble_sha256": row.get::<_, Option<String>>(10)?,
+                    }),
                 ))
             },
         )
@@ -207,6 +233,11 @@ pub(crate) fn inspect(db: &Connection, args: &RunInspectArgs) -> Result<Value> {
             "run_id": args.run,
             "actor": actor,
             "objective": clip(&objective, ANSWER_CHARS),
+            "thread_id": prompt["thread_id"],
+            "model": prompt["model"],
+            "model_override": prompt["model_override"],
+            "profile_sha256": prompt["profile_sha256"],
+            "preamble_sha256": prompt["preamble_sha256"],
             "status": status,
             "started_at": started_at,
             "finished_at": finished_at,
@@ -333,7 +364,7 @@ fn datasets(db: &Connection, run: i64) -> Result<Value> {
     Ok(json!({"revisions": revisions, "links": links}))
 }
 
-fn now(db: &Connection) -> Result<String> {
+pub(crate) fn now(db: &Connection) -> Result<String> {
     Ok(
         db.query_row("SELECT strftime('%Y-%m-%d %H:%M:%S', 'now')", [], |row| {
             row.get(0)
@@ -341,7 +372,7 @@ fn now(db: &Connection) -> Result<String> {
     )
 }
 
-fn clip(text: &str, limit: usize) -> String {
+pub(crate) fn clip(text: &str, limit: usize) -> String {
     match text.char_indices().nth(limit) {
         Some((end, _)) => format!(
             "{}… ({} more characters)",

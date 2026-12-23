@@ -158,6 +158,8 @@ pub struct RunListArgs {
     pub status: Option<RunStatus>,
     /// Only runs started by this actor.
     pub actor: Option<RunActor>,
+    /// Only prompt runs of this thread.
+    pub thread: Option<i64>,
     /// Only runs with an ID below this one, to page older runs.
     pub before: Option<i64>,
     /// Runs to return, newest first. Defaults to 10, maximum 50.

@@ -53,6 +53,6 @@ What becomes easier, what becomes harder, what follow-up is required.
 | [0015](0015-temperament.md) | Temperament: Wallace's behavioral parameters, held outside the model | Proposed |
 | [0016](0016-retire-external-sact-services.md) | Retire the external Sact service path | Proposed (direction set by the human lead) |
 | [0017](0017-decisions-before-implementation.md) | Decisions before implementation: how humans and agents contribute | Proposed (direction set by the human lead) |
-| [0018](0018-thread-centric-analytics.md) | Investigation threads and their timelines | Proposed (direction set by the human lead) |
+| [0018](0018-thread-centric-analytics.md) | Threads: prompt runs, rolling context, a notepad, and isolation | Proposed (direction set by the human lead, revised 2026-12-23) |
 | [0019](0019-pinned-links-as-query-sources.md) | Pinned links as query sources | Accepted |
 | [0020](0020-transient-data-configurable-tools.md) | Transient data: configurable, reusable tools over hard-coding (invariant 25) | Accepted |

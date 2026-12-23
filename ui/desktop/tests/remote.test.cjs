@@ -24,6 +24,7 @@ function createFakeServer() {
     cancelRequests: [],
     runs: new Map(),
     sseClients: new Set(),
+    bodies: [],
     nextId: 1
   };
 
@@ -95,6 +96,7 @@ function createFakeServer() {
           return;
         }
         const body = JSON.parse(raw);
+        state.bodies.push(body);
         const id = state.nextId++;
         const report = {
           run: {
@@ -105,7 +107,9 @@ function createFakeServer() {
             status: 'running',
             result: null,
             started_at: '2026-12-22 21:00:00',
-            finished_at: null
+            finished_at: null,
+            thread_id: body.thread ?? 5,
+            model: body.model ?? 'qwen3.5:9b'
           },
           attempts: [],
           datasets: { revisions: [], links: [] }
@@ -359,4 +363,47 @@ test('receipt extracts component errors when output.error is a structured object
     datasets: {}
   });
   assert.equal(rec.attempts[0].error, 'fuel_exhausted: out of fuel');
+});
+
+test('remote questions from one window join the thread the first one started', async () => {
+  const fake = await createFakeServer();
+  const tokenFile = makeTokenFile(0o600);
+  try {
+    const events = [];
+    const client = new RemoteGrundyokeRuns(
+      { mode: 'remote', remoteUrl: fake.url, remoteTokenFile: tokenFile, model: 'chosen-model' },
+      (event) => events.push(event),
+      { reconnectMs: 50 }
+    );
+    await client.ask('first');
+    assert.deepEqual(fake.state.bodies[0], { objective: 'first', model: 'chosen-model' });
+    assert.ok(events.some((event) => event.type === 'thread' && event.threadId === 5));
+    assert.equal((await client.status()).thread, 5);
+    // Finish run 1 the way the server does, then ask again.
+    const report = fake.state.runs.get(1);
+    report.run.status = 'completed';
+    report.run.result = JSON.stringify({ answer: 'done' });
+    report.run.finished_at = '2026-12-22 21:00:03';
+    fake.state.activeRunId = null;
+    fake.state.activeState = null;
+    await new Promise((r) => setTimeout(r, 40));
+    const finished = new Promise((resolve) => {
+      const check = setInterval(() => {
+        if (events.some((event) => event.type === 'finished')) { clearInterval(check); resolve(); }
+      }, 10);
+    });
+    fake.broadcast('terminal', { run_id: 1, status: 'completed', cancelling: false, active_attempt: null, attempt_count: 0, report });
+    await finished;
+    await client.ask('second');
+    assert.deepEqual(fake.state.bodies[1], { objective: 'second', thread: 5 });
+    const second = fake.state.runs.get(2);
+    second.run.status = 'completed';
+    second.run.finished_at = '2026-12-22 21:00:05';
+    fake.state.activeRunId = null;
+    await new Promise((r) => setTimeout(r, 40));
+    fake.broadcast('terminal', { run_id: 2, status: 'completed', cancelling: false, active_attempt: null, attempt_count: 0, report: second });
+    await client.shutdown();
+  } finally {
+    await fake.close();
+  }
 });

@@ -72,8 +72,8 @@ pub(crate) fn database_path(state: &Path) -> Result<PathBuf> {
     Ok(current)
 }
 
-struct PreparedState {
-    db: Connection,
+pub(crate) struct PreparedState {
+    pub(crate) db: Connection,
     state_lock: File,
     policy_sha256: String,
     component_policy_sha256: String,
@@ -81,7 +81,7 @@ struct PreparedState {
     query_policy_sha256: String,
 }
 
-fn prepare_state(state: &Path) -> Result<PreparedState> {
+pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
     fs::create_dir_all(state)?;
     let state_lock = OpenOptions::new()
         .write(true)
@@ -98,6 +98,7 @@ fn prepare_state(state: &Path) -> Result<PreparedState> {
     let tx = db.transaction()?;
     tx.execute_batch(include_str!("schema.sql"))?;
     crate::results::migrate(&tx)?;
+    crate::threads::migrate(&tx)?;
     cruntime::fec::migrate(&tx)?;
     tx.execute_batch(
         "UPDATE attempts SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status IN ('queued', 'running');
@@ -200,6 +201,31 @@ impl Coordinator {
             actor,
             full_granted,
         })
+    }
+
+    /// Starts a prompt run (decision 0018): records the prompt, its thread
+    /// (creating one when none is given), the profile and model it is
+    /// admitted under, and the preamble digest, in one transaction.
+    pub fn begin_prompt(
+        &self,
+        actor: Actor,
+        objective: &str,
+        full_granted: bool,
+        prompt: &crate::threads::Prompt<'_>,
+    ) -> Result<(Run, crate::threads::Admission)> {
+        let mut db = self.lock()?;
+        let tx = db.transaction()?;
+        let (id, admission) =
+            crate::threads::admit(&tx, actor.name(), objective, full_granted, prompt)?;
+        tx.commit()?;
+        Ok((
+            Run {
+                id,
+                actor,
+                full_granted,
+            },
+            admission,
+        ))
     }
 
     pub fn finish(&self, run: &Run, success: bool, output: &str) -> Result<()> {
@@ -788,12 +814,19 @@ pub fn try_inspect(state: &Path, run_id: i64) -> Result<Option<Value>> {
         Connection::open_with_flags(database_path(state)?, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
     db.busy_timeout(Duration::from_secs(5))?;
     let tx = db.transaction()?;
+    let admission = if crate::threads::migrated(&tx)? {
+        ",'thread_id',thread_id,'model',model,'model_override',
+            CASE model_override WHEN 1 THEN json('true') WHEN 0 THEN json('false') END,
+            'profile_sha256',profile_sha256,'preamble_sha256',preamble_sha256"
+    } else {
+        ",'thread_id',NULL,'model',NULL,'model_override',NULL,'profile_sha256',NULL,'preamble_sha256',NULL"
+    };
     let Some(run) = tx
         .query_row(
-            "SELECT json_object('id',id,'actor',actor,'objective',objective,'full_granted',
+            &format!("SELECT json_object('id',id,'actor',actor,'objective',objective,'full_granted',
             CASE WHEN full_granted THEN json('true') ELSE json('false') END,
-            'status',status,'result',result,'started_at',started_at,'finished_at',finished_at)
-         FROM runs WHERE id=?1",
+            'status',status,'result',result,'started_at',started_at,'finished_at',finished_at{admission})
+         FROM runs WHERE id=?1"),
             [run_id],
             |row| row.get::<_, String>(0),
         )
