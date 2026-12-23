@@ -177,16 +177,26 @@ pub fn result_page(state: &Path, args: &ResultPageArgs) -> Result<Value> {
     page(state, &read_only(state)?, args)
 }
 
-/// `dataset_catalog` through a read-only connection, for the observer.
+/// `dataset_catalog` through a read-only connection, for the observer. The
+/// observer is an operator surface, so its lists are not scoped to a thread.
 pub fn dataset_catalog(state: &Path, args: &sact::DatasetCatalogArgs) -> Result<Value> {
-    catalog(state, &read_only(state)?, args)
+    catalog(state, &read_only(state)?, args, None)
 }
 
 /// Dispatches the catalog's list and detail views.
+///
+/// `scope` is the calling run's thread from
+/// [`crate::threads::discovery_scope`]. Revisions and links are the state's
+/// shared data and are always listed. Saved results and saved queries are
+/// listed only when made in the scope's thread, and the filter runs before
+/// ordering and paging, so `offset` pages through that thread's work alone.
+/// The detail views take an explicit ID and are not scoped: decision 0018
+/// §4 lets a thread use another thread's result when its ID is given.
 pub(crate) fn catalog(
     state: &Path,
     db: &Connection,
     args: &sact::DatasetCatalogArgs,
+    scope: Option<i64>,
 ) -> Result<Value> {
     match (args.revision, args.result, args.link) {
         (Some(revision), None, None) => crate::datasets::revision_detail(db, revision),
@@ -211,16 +221,22 @@ pub(crate) fn catalog(
                     );
                 }
             }
-            listed["results"] = list(db, offset)?;
-            listed["saved_queries"] = saved_queries(db, offset)?;
+            listed["results"] = list(db, offset, scope)?;
+            listed["saved_queries"] = saved_queries(db, offset, scope)?;
             listed["dialects"] = json!(query::installed().descriptors());
+            if let Some(thread) = scope {
+                listed["scope"] = json!({
+                    "thread_id": thread,
+                    "note": "results and saved queries are those made in this thread; revisions and links are shared by every thread",
+                });
+            }
             Ok(listed)
         }
         _ => bail!("give at most one of revision, result, and link"),
     }
 }
 
-fn list(db: &Connection, offset: u32) -> Result<Value> {
+fn list(db: &Connection, offset: u32, scope: Option<i64>) -> Result<Value> {
     let text: String = db.query_row(
         &format!(
             "SELECT json_group_array(json_object('result_id', id, 'label', label, 'rows', rows,
@@ -230,9 +246,10 @@ fn list(db: &Connection, offset: u32) -> Result<Value> {
                  'columns', (SELECT json_group_array(json_extract(c.value, '$.name'))
                              FROM json_each(columns) c),
                  'created_at', created_at))
-             FROM (SELECT * FROM query_results ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+             FROM (SELECT * FROM query_results WHERE {} ORDER BY id DESC LIMIT 20 OFFSET ?1)",
             source_link(db)?,
-            snapshot_fields(db)?
+            snapshot_fields(db)?,
+            crate::threads::made_in("attempt_id", scope)
         ),
         [offset],
         |row| row.get(0),
@@ -240,14 +257,19 @@ fn list(db: &Connection, offset: u32) -> Result<Value> {
     Ok(serde_json::from_str(&text)?)
 }
 
-fn saved_queries(db: &Connection, offset: u32) -> Result<Value> {
-    // The latest version of each name, newest first.
+fn saved_queries(db: &Connection, offset: u32, scope: Option<i64>) -> Result<Value> {
+    // The latest version of each name within the scope, newest first.
     let text: String = db.query_row(
-        "SELECT json_group_array(json_object('saved_query_id', id, 'name', name,
-             'version', version, 'dialect', dialect, 'description', description, 'sql', sql))
-         FROM (SELECT * FROM saved_queries s
-               WHERE version = (SELECT max(version) FROM saved_queries WHERE name = s.name)
-               ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+        &format!(
+            "SELECT json_group_array(json_object('saved_query_id', id, 'name', name,
+                 'version', version, 'dialect', dialect, 'description', description, 'sql', sql))
+             FROM (SELECT * FROM saved_queries s
+                   WHERE {} AND version = (SELECT max(version) FROM saved_queries
+                                          WHERE name = s.name AND {})
+                   ORDER BY id DESC LIMIT 20 OFFSET ?1)",
+            crate::threads::made_in("s.saved_by_attempt", scope),
+            crate::threads::made_in("saved_by_attempt", scope)
+        ),
         [offset],
         |row| row.get(0),
     )?;
@@ -321,7 +343,14 @@ pub(crate) fn page(state: &Path, db: &Connection, args: &ResultPageArgs) -> Resu
 }
 
 /// Records the statement of a completed `dataset_query` attempt under a name.
-pub(crate) fn save_query(db: &Connection, args: &QuerySaveArgs, saved_by: i64) -> Result<Value> {
+/// A scoped caller saves only statements run in its own thread: attempts are
+/// part of runs, which `run_inspect` already keeps within the thread.
+pub(crate) fn save_query(
+    db: &Connection,
+    args: &QuerySaveArgs,
+    saved_by: i64,
+    scope: Option<i64>,
+) -> Result<Value> {
     let name = args.name.trim();
     ensure!(
         !name.is_empty() && name.chars().count() <= MAX_NAME_CHARS,
@@ -329,12 +358,18 @@ pub(crate) fn save_query(db: &Connection, args: &QuerySaveArgs, saved_by: i64) -
     );
     let (capability, status, output): (String, String, Option<String>) = db
         .query_row(
-            "SELECT capability, status, output FROM attempts WHERE id=?1",
+            &format!(
+                "SELECT capability, status, output FROM attempts WHERE id=?1 AND {}",
+                crate::threads::made_in("id", scope)
+            ),
             [args.attempt],
             |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
         )
         .optional()?
-        .with_context(|| format!("no attempt {}", args.attempt))?;
+        .with_context(|| match scope {
+            Some(_) => format!("no attempt {} in this thread", args.attempt),
+            None => format!("no attempt {}", args.attempt),
+        })?;
     ensure!(
         capability == sact::Capability::DatasetQuery.name() && status == "completed",
         "attempt {} is a {status} {capability} attempt; save the statement of a completed dataset_query",
@@ -345,6 +380,7 @@ pub(crate) fn save_query(db: &Connection, args: &QuerySaveArgs, saved_by: i64) -
     let (Some(sql), Some(dialect)) = (pinned["sql"].as_str(), pinned["dialect"].as_str()) else {
         bail!("attempt {} recorded no statement", args.attempt);
     };
+    // Versions are numbered per name across the state (UNIQUE(name, version)).
     let version: i64 = db.query_row(
         "SELECT coalesce(max(version), 0) + 1 FROM saved_queries WHERE name=?1",
         [name],
@@ -367,7 +403,7 @@ pub(crate) fn save_query(db: &Connection, args: &QuerySaveArgs, saved_by: i64) -
     }))
 }
 
-/// A saved query's latest version.
+/// A saved query's latest version, within the caller's thread when scoped.
 pub(crate) struct SavedQuery {
     pub id: i64,
     pub name: String,
@@ -377,10 +413,16 @@ pub(crate) struct SavedQuery {
 }
 
 impl SavedQuery {
-    pub(crate) fn latest(db: &Connection, name: &str) -> Result<Self> {
+    /// A scoped caller resolves a name to the latest version saved in its
+    /// own thread, so another thread saving the same name never changes the
+    /// statement this thread runs.
+    pub(crate) fn latest(db: &Connection, name: &str, scope: Option<i64>) -> Result<Self> {
         db.query_row(
-            "SELECT id, name, version, dialect, sql FROM saved_queries WHERE name=?1
-             ORDER BY version DESC LIMIT 1",
+            &format!(
+                "SELECT id, name, version, dialect, sql FROM saved_queries WHERE name=?1 AND {}
+                 ORDER BY version DESC LIMIT 1",
+                crate::threads::made_in("saved_by_attempt", scope)
+            ),
             [name.trim()],
             |row| {
                 Ok(Self {
@@ -394,7 +436,12 @@ impl SavedQuery {
         )
         .optional()?
         .with_context(|| {
-            format!("no saved query named {name}; dataset_catalog lists saved queries")
+            let place = if scope.is_some() {
+                " in this thread"
+            } else {
+                ""
+            };
+            format!("no saved query named {name}{place}; dataset_catalog lists saved queries")
         })
     }
 }

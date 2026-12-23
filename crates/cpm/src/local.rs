@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::components::{put_reader, read_recorded};
 use crate::datasets::{self, Denied};
-use crate::{results, runs, views};
+use crate::{results, runs, threads, views};
 
 #[derive(Clone, Copy)]
 pub enum Actor {
@@ -452,7 +452,10 @@ impl Coordinator {
             }
             Capability::DatasetCatalog => {
                 let args: DatasetCatalogArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| results::catalog(&self.state, tx, &args))
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                complete(db, attempt, |tx| {
+                    results::catalog(&self.state, tx, &args, scope)
+                })
             }
             Capability::RunList => {
                 let mut args: RunListArgs = serde_json::from_value(arguments)?;
@@ -479,7 +482,10 @@ impl Coordinator {
             }
             Capability::QuerySave => {
                 let args: QuerySaveArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| results::save_query(tx, &args, attempt))
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                complete(db, attempt, |tx| {
+                    results::save_query(tx, &args, attempt, scope)
+                })
             }
             Capability::ResultPage => {
                 let args: ResultPageArgs = serde_json::from_value(arguments)?;
@@ -494,7 +500,8 @@ impl Coordinator {
             }
             Capability::ViewCatalog => {
                 let args: ViewCatalogArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| views::catalog(tx, &args))
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                complete(db, attempt, |tx| views::catalog(tx, &args, scope))
             }
             Capability::DatasetQuery => unreachable!("refused at the start of call"),
             Capability::SecCompanyConcept => {

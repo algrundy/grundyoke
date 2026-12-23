@@ -34,6 +34,7 @@ pub enum ViewKind {
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViewCatalogArgs {
+    /// Only views saved by runs of this thread. Inside a thread it can only be that thread.
     pub thread: Option<i64>,
     /// Open one saved view by ID.
     pub view: Option<i64>,

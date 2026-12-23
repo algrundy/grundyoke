@@ -1,10 +1,10 @@
 # Threads and prompt runs
 
-Decision [0018](../../decisions/0018-thread-centric-analytics.md), slices 1 and 5 ([viewer](../../plans/completed/0016-thread-viewer.md)). Work item [0015](../../plans/active/0015-threads.md).
+Decision [0018](../../decisions/0018-thread-centric-analytics.md), slices 1–5 ([viewer](../../plans/completed/0016-thread-viewer.md), [isolation](../../plans/active/0020-claude-handoff.md)). Work item [0015](../../plans/active/0015-threads.md).
 
 A **prompt run** is one prompt given to Wallace and the run that answers it. A **thread** is a circuit of prompt runs: an investigation that orders its runs over time. Each Wallace run belongs to a thread. A thread can be labeled, and its profile, which today holds the model, can change between runs. Every run records the model it actually ran on.
 
-A thread carries bounded history and notes across prompt runs. Catalog isolation remains separate. See [plan 0018](../../plans/active/0018-context-notes-temperament.md).
+A thread carries bounded history and notes across prompt runs ([plan 0018](../../plans/active/0018-context-notes-temperament.md)). Wallace discovers only its own thread's saved work (see "Isolation" below).
 
 ## Continue, correct and replay
 
@@ -80,6 +80,29 @@ A window starts with no selection. Before the first local writer, an existing em
 
 Back up the state before the first writer. `results::migrate` rebuilds the result table inside startup's transaction, copies IDs and lineage, restores the triggers and checks foreign keys. Restore the backup to go back to an older writer. Removing the save routes and command leaves existing views readable.
 
+## Isolation
+
+Decision 0018 §4, slice 4. A Wallace run discovers the saved work of its own thread and the state's shared data, and nothing else:
+
+| Tool | Inside a Wallace thread | Operator (`grundyoke call`, `grundyoke mcp`, `observe`, `serve`, desktop) |
+|---|---|---|
+| `dataset_catalog {}` | Published revisions and links (shared), plus the results and saved queries made by runs of this thread. The response carries `scope.thread_id`. `offset` pages through the thread's own entries. | Everything, including unthreaded work from before threads. |
+| `dataset_catalog {result}`, `result_page`, `dataset_query {result}`, `view_save {result}` | Any result by explicit ID, under normal policy (§4: "used only when its ID is given explicitly"). Using it does not make it listed. | Any result. |
+| `view_catalog` | Lists and opens only views saved by runs of this thread. `thread` may only name this thread. Another thread's view ID answers "no saved view N", as a missing one does. | Lists every view, or one thread's views with `thread` (the desktop's grouping). |
+| `query_save {attempt}` | Only attempts of this thread's runs. | Any completed `dataset_query` attempt. |
+| `dataset_query {saved_query}` | The latest version of the name saved in this thread. | The latest version saved anywhere. |
+| `run_list`, `run_inspect`, `note_*` | Already scoped to the thread (slices 1 and 3). | Unchanged. |
+
+Saved work belongs to the thread of the run whose attempt saved it. A human summary view (`thread save-view`) belongs to the thread it summarizes, because its human run is recorded in that thread. Unthreaded work is listed to no thread. Wallace can still read it by ID.
+
+The scope is derived inside CPM from the calling run's `runs.thread_id` (`cpm::threads::discovery_scope`), never from a tool argument. The filter (`cpm::threads::made_in`) is in the SQL `WHERE` clause, before `ORDER BY`, `LIMIT` and `OFFSET`, so a page is never short or padded by another thread's entries. A Wallace run with no thread is refused rather than shown everything. The observer path passes no scope.
+
+What isolation does not hide:
+
+- IDs are global sequences. A gap between a thread's own result, view or attempt IDs shows that other work exists, but not what it is.
+- Saved-query versions are numbered per name across the state (`UNIQUE(name, version)`). A thread that saves `counts` as version 3 can infer two earlier saves of that name elsewhere. Per-thread numbering would change the table, so it needs its own decision.
+- A result's detail shows its lineage (`source.result`), which may name a result of another thread. That is part of the explicitly requested result's provenance (invariant 15).
+
 ## How it works
 
 | Part | File | Role |
@@ -90,6 +113,7 @@ Back up the state before the first writer. `results::migrate` rebuilds the resul
 | Admission | `cpm::threads::admit` through `Coordinator::begin_prompt` | In one transaction: resolves the thread's current profile (or creates a thread on the given model), applies an override, stores the preamble by digest, and inserts the run. `grundyoke wallace` then runs Wallace on the recorded model. |
 | Human changes | `cpm::thread_new`, `cpm::thread_change` | Take the state's writer lock like `cpm::recover`. `serve` holds its run slot during the change, so a change and a run never race for the lock. |
 | Views | `cpm::thread_list`, `cpm::thread_inspect` | Read-only. They compute the analytics in SQL, so every surface reports the same numbers. |
+| Isolation | `cpm::threads::discovery_scope`, `made_in`; applied in `results::catalog`, `results::save_query`, `SavedQuery::latest`, `views::catalog` | Scopes Wallace's discovery to its thread. Tests: `thread_isolation.rs`. |
 | CLI | `crates/grundyoke/src/main.rs` | `wallace --thread/--model`, `thread new / change / list / show / save-view`, `runs --thread`. The worker prints `Grundyoke run N`, then `Grundyoke thread T (new|continued), model M[ (override)]`. |
 | HTTP | `crates/grundyoke/src/serve.rs` | The routes above. |
 | Desktop | `ui/desktop/electron/grundyoke.cjs`, `remote.cjs`, `src/WallacePane.svelte` | Keep the window's thread, pass it on later questions, and show it. |
@@ -121,4 +145,5 @@ Each count can be followed to its records. `run_list` with the thread and a stat
 
 - New profile fields, such as 0015's temperament and 0018's context budgets, go into `sact::Profile`. A new field changes the digest, so the same model with different settings is a different profile.
 - New thread event kinds need the `CHECK` in `schema.sql` widened and a reader in `threads.rs`. Changing a `CHECK` on an existing table needs a table rebuild, so add kinds with that in mind.
+- To remove isolation, make `discovery_scope` return `None`. Every catalog is then global again, and no state changes.
 - To remove threads, drop the routes, the CLI commands, and the `begin_prompt` call (`begin` still exists). The columns and tables can stay, because they are nullable and unused.

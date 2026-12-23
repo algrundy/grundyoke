@@ -18,7 +18,7 @@ Last updated 2026-12-23.
 
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) have local evidence. Run the handoff and model-comparison trials on an isolated state when Smackstation returns. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
-- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md) covers catalog isolation followed by capability registry design review. Resolve trust and naming before implementation.
+- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified locally on branch `claude-catalog-registry` and awaits review of its readings of 0018 §4. The capability-source design review (7) follows. Resolve trust and naming before implementation.
 - [Gemini, 4 then 5](../plans/active/0019-gemini-handoff.md) covers 0020 hard-coding review followed by 0016 service removal. Coordinate shared registration changes before registry work.
 
 ## Backlog

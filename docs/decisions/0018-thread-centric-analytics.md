@@ -202,3 +202,15 @@ The first thread should then show its prompt runs in time order with each run's 
 The lead directed slices 2 and 3 and accepted [0015](0015-temperament.md) as written. Store exact serialized context with its digest in an immutable per-run record. Replay requires that record, uses its original objective and context in the original thread, and records today's profile, model and grants independently. Pre-snapshot runs cannot be replayed exactly. Treat context as quoted history. Budget the serialized tiers in characters. Forecast pressure using the known prompt and the previous full tier, mark uncertainty about the next answer and record actual evictions. A missed required handoff is a visible failure. Append notes with same-thread citations and author lineage. Only human operations change profiles. The CLI and HTTP expose the same operations.
 
 Use versioned TOML for human temperament files. Keep the default neutral. The application composition root connects preference to Wallace, keeping policy enforcement in CPM, without a new dependency from Wallace to CPM. Leave experiments and unsupported behavioral traits explicit. See [plan 0018](../plans/active/0018-context-notes-temperament.md).
+
+## Slice 4: catalog isolation (directed 2026-12-23 through plan 0020)
+
+The lead directed slice 4 in the [Claude assignment](../plans/active/0020-claude-handoff.md). A development agent implemented it as section 4 reads, without changing the explicit-ID rule. These readings need the lead's confirmation:
+
+- **Ownership.** Saved work belongs to the thread of the run whose attempt saved it. A human summary view therefore belongs to the thread it summarizes.
+- **Results by explicit ID** stay usable across threads under normal policy, as section 4 says. That covers `dataset_catalog {result}`, `result_page`, `dataset_query {result}`, and `view_save` over such a result.
+- **Views are not opened across threads.** Section 4 grants the exception to results only, so `view_catalog {view}` from another thread answers as if the view were missing.
+- **Saved queries are saved work of their thread.** Section 4 lists only revisions and links as shared. A thread lists its own saved queries, resolves a name to its own latest version, and saves only its own attempts. The last rule matches the existing `run_inspect` scope.
+- **What remains visible.** Global ID sequences and per-name saved-query versions show that other work exists, but not its content. Numbering versions per thread would change `saved_queries` and needs its own record.
+
+A blanket ban on explicit cross-thread IDs would amend section 4 and needs a new record. See the [threads runbook](../runbooks/components/threads.md#isolation).

@@ -52,6 +52,8 @@ mod queries;
 mod results;
 mod runs;
 mod services;
+#[cfg(test)]
+mod thread_isolation;
 mod threads;
 mod views;
 
@@ -82,9 +84,11 @@ pub fn observe(
         None if name == "thread_inspect" => {
             thread_inspect(state, &serde_json::from_value(arguments)?)
         }
+        // The observer is an operator surface: its catalogs are not scoped.
         Some(Capability::ViewCatalog) => views::catalog(
             &components::read_only(state)?,
             &serde_json::from_value(arguments)?,
+            None,
         ),
         _ => anyhow::bail!(
             "this read-only observer serves only {}, thread_list, and thread_inspect",

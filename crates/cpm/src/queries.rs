@@ -194,7 +194,8 @@ impl Coordinator {
             let (sql, saved_query, recorded_dialect) = match (&args.sql, &args.saved_query) {
                 (Some(sql), None) => (sql.clone(), None, None),
                 (None, Some(name)) => {
-                    let saved = SavedQuery::latest(&tx, name)?;
+                    let scope = crate::threads::discovery_scope(&tx, run_id, actor)?;
+                    let saved = SavedQuery::latest(&tx, name, scope)?;
                     let dialect = saved.dialect.clone();
                     (saved.sql.clone(), Some(saved), Some(dialect))
                 }

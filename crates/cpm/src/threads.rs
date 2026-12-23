@@ -18,8 +18,10 @@
 //!   writer lock. Analytics are computed here, not in a client, so every
 //!   surface reports the same numbers from the same records.
 //!
-//! Threads carry no context, notes, or isolation yet: those are later slices
-//! of decision 0018. Thread membership grants no permission.
+//! Context and notes live in `memory.rs`. Discovery isolation (decision 0018
+//! §4) is [`discovery_scope`] and [`made_in`], applied by `dataset_catalog`,
+//! `view_catalog`, `query_save`, and saved-query resolution. Thread
+//! membership grants no permission.
 
 use std::path::Path;
 
@@ -83,6 +85,47 @@ fn has_column(db: &Connection, column: &str) -> Result<bool> {
 /// unthreaded rather than failing.
 pub(crate) fn migrated(db: &Connection) -> Result<bool> {
     has_column(db, "thread_id")
+}
+
+/// The thread whose saved work a run may discover (decision 0018 §4).
+///
+/// A Wallace run discovers only the saved results, views, and saved queries
+/// made in its own thread. `None` means discovery is not scoped: operator
+/// runs (`human`, `mcp_client`) and the read-only observer are not in a
+/// thread and see every thread's work and the unthreaded work recorded
+/// before threads. Every Wallace prompt run is admitted into a thread, so a
+/// Wallace run without one is refused rather than shown everything.
+pub(crate) fn discovery_scope(
+    db: &Connection,
+    run: i64,
+    actor: crate::Actor,
+) -> Result<Option<i64>> {
+    if !matches!(actor, crate::Actor::Wallace) {
+        return Ok(None);
+    }
+    let thread: Option<i64> =
+        db.query_row("SELECT thread_id FROM runs WHERE id=?1", [run], |row| {
+            row.get(0)
+        })?;
+    thread
+        .map(Some)
+        .context("a Wallace run without a thread cannot discover saved work")
+}
+
+/// An SQL condition: the attempt in `attempt_column` belongs to a run of
+/// `scope`'s thread. Saved work belongs to the thread of the run whose
+/// attempt saved it, including a human summary run's `view_save`. With no
+/// scope the condition is always true, so a state that predates threads
+/// still lists everything to an operator. The thread is an integer, so it
+/// is written into the statement directly.
+pub(crate) fn made_in(attempt_column: &str, scope: Option<i64>) -> String {
+    match scope {
+        None => "1".to_owned(),
+        Some(thread) => format!(
+            "{attempt_column} IN (SELECT scoped.id FROM attempts scoped
+                 JOIN runs owner ON owner.id=scoped.run_id WHERE owner.thread_id={thread})"
+        ),
+    }
 }
 
 /// What a submitter asks for when it starts a prompt run.

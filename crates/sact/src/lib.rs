@@ -183,7 +183,7 @@ impl Capability {
                 "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
             }
             Self::DatasetCatalog => {
-                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Each link resolves a field of one revision to the key of a reference revision of the same cycle. Pass revision or result to get that source's columns with SQL types, its coverage, the links that can join it, and the relation dataset_query reads it as; pass link to get the columns of the joined relation."
+                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. In a thread, saved results and saved queries are those made in this thread; revisions and links are shared. Each link resolves a field of one revision to the key of a reference revision of the same cycle. Pass revision or result to get that source's columns with SQL types, its coverage, the links that can join it, and the relation dataset_query reads it as; pass link to get the columns of the joined relation."
             }
             Self::Link => {
                 "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
@@ -207,7 +207,7 @@ impl Capability {
                 "Read one run's durable receipts: the run's objective, status, timestamps, and result, and each tool attempt's ID, tool, status, timestamps, error, and output references (IDs and digests). recorded_state says what the latest receipt shows. A running attempt has no outcome recorded yet."
             }
             Self::QuerySave => {
-                "Save the statement of a completed dataset_query attempt under a name, so it can be rerun with dataset_query saved_query against any revision or result. Saving a name again adds a version; earlier versions are kept. Returns the saved query ID and version."
+                "Save the statement of a completed dataset_query attempt under a name, so it can be rerun with dataset_query saved_query against any revision or result. In a thread, only this thread's attempts can be saved, and a name resolves to the latest version saved in this thread. Saving a name again adds a version; earlier versions are kept. Returns the saved query ID and version."
             }
             Self::ResultPage => {
                 "Read a page of a saved query result in its saved order, without SQL: columns, rows (decimals exact as strings), the result's lineage and coverage. Use dataset_query with result to filter or aggregate it instead."
@@ -222,7 +222,7 @@ impl Capability {
                 "Create a desktop view over a saved query result of 1 to 40 rows. Set kind to bar and pass the label and numeric value column names. Set kind to connections and pass the source, target, and optional detail column names. Each graph row is a connection. Prepare the rows with dataset_query and save enabled. Returns the view ID, title, and the pinned result."
             }
             Self::ViewCatalog => {
-                "List the latest saved charts and connection graphs, or pass view to open a specific view. Each view pins its result ID and includes the title, column mapping and coverage. Use before to page back."
+                "List the latest saved charts and connection graphs, or pass view to open a specific view. In a thread, only views saved in this thread are listed or opened. Each view pins its result ID and includes the title, column mapping and coverage. Use before to page back."
             }
         }
     }
