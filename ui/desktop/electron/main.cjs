@@ -13,6 +13,7 @@ const { graphicsMode } = require('./graphics.cjs');
 const { GrundyokeRuns, validRunId, configFromEnvironment } = require('./grundyoke.cjs');
 const { RemoteGrundyokeRuns } = require('./remote.cjs');
 
+const { validateChange } = require('./thread-change.cjs');
 const bundleRoot = path.join(__dirname, '..', 'dist');
 const appUrl = 'grundyoke://app/';
 let mainWindow = null;
@@ -131,6 +132,12 @@ app.whenReady().then(() => {
   ipcMain.handle('grundyoke:select-thread', (event, id) => {
     fromWindow(event);
     return runs.selectThread(id === null ? null : threadId(id));
+  });
+  ipcMain.handle('grundyoke:change-thread', (event, id, changes) => {
+    fromWindow(event);
+    if (runs.active) throw new Error('Wait for the active run to finish');
+    if (threadId(id) !== runs.thread) throw new Error('Select the thread before editing');
+    return runs.changeThread(runs.thread, validateChange(changes));
   });
   ipcMain.handle('grundyoke:save-thread-view', (event, id, chart, title) => {
     fromWindow(event);

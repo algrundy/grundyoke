@@ -45,6 +45,7 @@
   let transcript;
 
   const isRemote = $derived(status?.mode === 'remote');
+  import ThreadSettings from './ThreadSettings.svelte';
   import ThreadsSidebar from './ThreadsSidebar.svelte';
   import { directory, timeline, conversation } from './threads.js';
 
@@ -126,6 +127,17 @@
       await loadRuns(true);
     } catch (cause) { error = message(cause); }
     finally { changing = false; }
+  }
+
+  async function updateThread(changes) {
+    changing = true;
+    try {
+      const header = await bridge.changeThread(report.thread_id, changes);
+      report = { ...report, ...header };
+      await loadRuns();
+    } catch (cause) {
+      throw new Error(message(cause));
+    } finally { changing = false; }
   }
 
   async function save(chart, title) {
@@ -362,6 +374,7 @@
       {#if runsError}<p class="open-error" role="alert">{runsError}</p>{/if}
       {#if report}
         {#key report.thread_id}
+          <ThreadSettings {report} {busy} update={updateThread} />
           <TimelinePane {report} {busy} onReceipt={showReceipt} onView={showViews} {save} />
         {/key}
       {/if}

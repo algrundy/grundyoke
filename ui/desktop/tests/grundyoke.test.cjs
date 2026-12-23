@@ -178,3 +178,18 @@ test('directory and timeline follow cursors, restore failures and group by owner
   assert.equal(messages[1].error, 'failure');
   assert.deepEqual(groupedViews([{ thread_id: null }, { thread_id: 2 }], 2).map(([id]) => id), [2, null]);
 });
+
+test('edit only changed profile fields and labels with literal CLI arguments', async () => {
+  const { threadChanges } = await import('../src/threads.js');
+  const { validateChange } = require('../electron/thread-change.cjs');
+  const report = { title: 'Title', profile: { document: { model: 'old' } }, labels: ['one, two', 'remove'] };
+  assert.deepEqual(threadChanges(report, 'Title', 'old', 'one, two\nremove'), {});
+  const changes = threadChanges(report, '-title', 'qwen3:32b-8k', 'one, two\n-label\n-label');
+  const { runs } = harness();
+  assert.deepEqual(await runs.changeThread(8, validateChange(changes)), [
+    '8', '--title=-title', '--model=qwen3:32b-8k', '--add-label=-label', '--remove-label=remove'
+  ]);
+  for (const bad of [{}, { model: '--help' }, { model: 'x y' }, { title: '' }, { add_labels: 'x' }, { actor: 'wallace' }]) {
+    assert.throws(() => validateChange(bad));
+  }
+});

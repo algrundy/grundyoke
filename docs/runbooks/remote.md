@@ -2,6 +2,8 @@
 
 Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `192.168.0.73`, Fedora, RTX 4090) hosts Ollama, Wallace, SQLite operational receipts, DuckDB datasets, and retained artifacts. Decision [0014](../decisions/0014-remote-wallace-execution.md) records the architecture.
 
+For the usual Mac workflow, run `python3 run-smackstation.py`. The launcher starts an absent server with `qwen3:32b-8k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
+
 ## 1. Launch `grundyoke serve` on Smackstation (Fedora)
 
 `grundyoke serve` binds **only** to loopback (`127.0.0.1:4810` by default) and creates a private `0600` bearer token at `<state>/serve.token` on first launch.
@@ -23,7 +25,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:11434/v1   # Ollama
 export OPENAI_API_KEY=ollama
 ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve \
   --bind 127.0.0.1:4810 \
-  --model qwen3.5:9b
+  --model qwen3:32b-8k
 ```
 
 ### Keep it running in `tmux`
@@ -33,7 +35,7 @@ Run the same commands inside a detached `tmux` session so the server outlives th
 ```bash
 tmux new-session -d -s grundyoke-serve -c ~/grundycraft/grundyoke \
   'export LD_LIBRARY_PATH="$PWD/target/debug/deps" OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama;
-   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3.5:9b;
+   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3:32b-8k;
    echo "grundyoke serve exited with $?"; read -r'
 ```
 

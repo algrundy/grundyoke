@@ -394,6 +394,15 @@ fn header(db: &Connection, thread: i64) -> Result<Value> {
 /// Lists threads, newest first, with their current state and a summary of
 /// their prompt runs (read-only).
 pub fn thread_list(state: &Path, args: &ThreadListArgs) -> Result<Value> {
+    // A newly launched desktop has a state directory before its first writer.
+    // Preserve errors for missing directories, inaccessible files and bad filters.
+    if state.is_dir() && !crate::local::database_path(state)?.try_exists()? {
+        validate_list(args)?;
+        return Ok(
+            json!({"threads": [], "next_before": null, "unthreaded_runs": 0,
+            "unthreaded": {"runs": 0}, "note": "no runs have been recorded yet"}),
+        );
+    }
     list(&crate::components::read_only(state)?, args)
 }
 
@@ -403,7 +412,7 @@ pub fn thread_inspect(state: &Path, args: &ThreadInspectArgs) -> Result<Value> {
     inspect(&crate::components::read_only(state)?, args)
 }
 
-pub(crate) fn list(db: &Connection, args: &ThreadListArgs) -> Result<Value> {
+fn validate_list(args: &ThreadListArgs) -> Result<(u32, Option<String>)> {
     let limit = args.limit.unwrap_or(DEFAULT_THREAD_LIST);
     ensure!(
         (1..=MAX_THREAD_LIST).contains(&limit),
@@ -415,6 +424,11 @@ pub(crate) fn list(db: &Connection, args: &ThreadListArgs) -> Result<Value> {
         .map(clean_label)
         .transpose()
         .map_err(anyhow::Error::msg)?;
+    Ok((limit, label))
+}
+
+pub(crate) fn list(db: &Connection, args: &ThreadListArgs) -> Result<Value> {
+    let (limit, label) = validate_list(args)?;
     if !migrated(db)? {
         let count: i64 = db.query_row("SELECT count(*) FROM runs", [], |r| r.get(0))?;
         return Ok(json!({
@@ -979,6 +993,26 @@ mod tests {
         )?;
         assert_eq!(report["history"]["events"].as_array().unwrap().len(), 8);
         assert_eq!(report["analytics"]["profiles"][1]["profile"]["model"], "m2");
+        Ok(())
+    }
+
+    #[test]
+    fn fresh_directory_lists_no_threads_without_creating_state() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let report = thread_list(dir.path(), &ThreadListArgs::default())?;
+        assert_eq!(report["unthreaded"]["runs"], 0);
+        assert_eq!(report["threads"], json!([]));
+        assert!(dir.path().read_dir()?.next().is_none());
+        assert!(
+            thread_list(
+                dir.path(),
+                &ThreadListArgs {
+                    limit: Some(0),
+                    ..Default::default()
+                }
+            )
+            .is_err()
+        );
         Ok(())
     }
 

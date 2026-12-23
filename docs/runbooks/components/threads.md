@@ -50,7 +50,7 @@ Each run record (`GET /runs/{id}`, `grundyoke inspect`, `run_inspect`) gains `th
 
 ### Desktop
 
-A window starts with no selection. Choose a thread to restore its conversation and continue on its profile, or choose New thread. The directory sorts all ID pages by last activity. The runs column filters by status, model or tool. See [desktop](../desktop.md).
+A window starts with no selection. Before the first local writer, an existing empty state directory lists zero threads without creating a database. Choose a thread to restore its conversation and continue on its profile, or choose New thread. Use **Edit thread & model** in Runs to append a new title, labels or model through the same event path as `thread change`. The directory sorts all ID pages by last activity. The runs column filters by status, model or tool. See [desktop](../desktop.md).
 
 ### Summary snapshots
 

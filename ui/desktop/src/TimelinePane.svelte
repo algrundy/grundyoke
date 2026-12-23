@@ -18,7 +18,7 @@
   }
 </script>
 
-<h2>Thread {report.thread_id} · {report.analytics.runs} runs</h2>
+<h2>Thread {report.thread_id} · {report.analytics.runs} {report.analytics.runs === 1 ? 'run' : 'runs'}</h2>
 <RunAnalytics analytics={report.analytics} {filter} {toggle} />
 <p>{report.analytics.recorded_tool_seconds}s recorded tool time</p>
 {#if editing}

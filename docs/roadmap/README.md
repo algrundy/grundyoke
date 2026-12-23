@@ -8,6 +8,7 @@ Last updated 2026-12-23.
 
 | Item | What is needed |
 |---|---|
+| [Desktop controls and model default](../plans/active/0017-thread-controls.md) | Tested locally. Verify a successful 32B request on Smackstation when reachable. |
 | [Desktop viewer](../plans/completed/0016-thread-viewer.md#verification) | Verified on Smackstation 4810. Review the Fifth review amendment and branch `thread-viewer`. |
 | [0018](../decisions/0018-thread-centric-analytics.md) slice 1 ([plan 0015](../plans/active/0015-threads.md)) | Review the implementation; accept 0018 or change it. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
@@ -15,14 +16,15 @@ Last updated 2026-12-23.
 
 ## Next, in proposed order
 
+Keep each item independently reviewable. For slice 2, first verify deterministic context assembly and exact replay with the recorded profile and preamble. Exercise same-thread follow-ups, an unrelated thread, failures and budget exhaustion before adding notes. For slice 3, distinguish a leaving notice from a successfully recorded note. For slice 4, test both catalog lists and explicit IDs against 0018 §4. Keep temperament implementation and experimental evaluation separate.
+
 1. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
 2. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
 3. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
-4. **0018 slice 5, rest: profile controls, labels and renaming in the desktop.**
-5. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
-6. **0016: remove the external Sact service path.**
-7. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
-8. **0013 capability registry** (design only so far).
+4. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
+5. **0016: remove the external Sact service path.**
+6. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
+7. **0013 capability registry** (design only so far).
 
 ## Backlog
 

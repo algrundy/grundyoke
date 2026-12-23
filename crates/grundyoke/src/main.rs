@@ -96,7 +96,7 @@ enum Command {
         bind: SocketAddr,
         /// Model of the profile of a thread a submission starts without naming
         /// a model (a run without a thread, or `POST /threads`).
-        #[arg(long, default_value = "qwen3.5:9b")]
+        #[arg(long, default_value = "qwen3:32b-8k")]
         model: String,
         /// Path to the private bearer token file (mode 0600; default <state>/serve.token).
         #[arg(long)]

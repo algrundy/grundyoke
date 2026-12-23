@@ -39,3 +39,16 @@ export function groupedViews(views, current) {
   }
   return [...groups];
 }
+
+// Send only differences. CPM rejects redundant events and commits all changes together.
+export function threadChanges(report, title, model, labels) {
+  const changes = {};
+  const next = [...new Set(labels.split('\n').map(label => label.trim()).filter(Boolean))];
+  const add = next.filter(label => !report.labels.includes(label));
+  const remove = report.labels.filter(label => !next.includes(label));
+  if (add.length) changes.add_labels = add;
+  if (remove.length) changes.remove_labels = remove;
+  if (title.trim() !== (report.title ?? '')) changes.title = title.trim();
+  if (model.trim() !== report.profile.document.model) changes.model = model.trim();
+  return changes;
+}

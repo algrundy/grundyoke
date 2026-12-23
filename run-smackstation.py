@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -14,6 +15,7 @@ import tempfile
 
 HOST = "smackman@192.168.0.73"
 REMOTE_PORT = 4810
+DEFAULT_MODEL = "qwen3:32b-8k"
 SSH = [
     "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
     "-o", "ConnectTimeout=8", "-o", "ForwardAgent=no",
@@ -38,7 +40,7 @@ if ! listening; then
             export LD_LIBRARY_PATH="$PWD/target/debug/deps"
             export OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama
             exec ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" \
-                serve --bind 127.0.0.1:{REMOTE_PORT} --model qwen3.5:9b
+                serve --bind 127.0.0.1:{REMOTE_PORT} --model {DEFAULT_MODEL}
         ' || tmux has-session -t =grundyoke-remote
     fi
 
@@ -94,13 +96,37 @@ def check_runtime(port, token):
 
 
 def main():
-    argparse.ArgumentParser(description=__doc__).parse_args()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--model", metavar="TAG",
+        help=f"model for new threads (default: {DEFAULT_MODEL})",
+    )
+    parser.add_argument(
+        "--pull", action="store_true",
+        help="pull the requested model on Smackstation before opening the desktop",
+    )
+    args = parser.parse_args()
+    if args.model is not None and (
+        args.model.startswith("-") or not re.fullmatch(r"[!-~]{1,256}", args.model)
+    ):
+        parser.error("--model must be a printable model tag without spaces or a leading hyphen")
+    if args.pull and args.model is None:
+        parser.error("--pull requires --model TAG")
+
     checkout = Path(__file__).resolve().parent
     if not (checkout / "run-grundyoke.py").is_file():
         checkout = Path.home() / "grundycraft" / "grundyoke"
     launcher = checkout / "run-grundyoke.py"
     if not launcher.is_file():
         raise RuntimeError(f"Could not find the desktop launcher at {launcher}")
+
+    if args.pull:
+        print(f"Pulling {args.model} on Smackstation", flush=True)
+        pull_command = shlex.join(["ollama", "pull", args.model])
+        subprocess.run(
+            [*SSH, "-nT", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", HOST, pull_command],
+            check=True,
+        )
 
     print("Connecting to Smackstation", flush=True)
     token = fetch_token()
@@ -125,11 +151,13 @@ def main():
                 check=True, timeout=15,
             )
             check_runtime(local_port, token)
-            return subprocess.call(
-                [sys.executable, str(launcher), "--remote", f"http://127.0.0.1:{local_port}",
-                 "--token-file", str(token_file)],
-                cwd=checkout,
-            )
+            command = [
+                sys.executable, str(launcher), "--remote", f"http://127.0.0.1:{local_port}",
+                "--token-file", str(token_file),
+            ]
+            # An already-running server may still have an older default.
+            command.extend(["--model", args.model or DEFAULT_MODEL])
+            return subprocess.call(command, cwd=checkout)
         finally:
             if control.exists():
                 subprocess.run(

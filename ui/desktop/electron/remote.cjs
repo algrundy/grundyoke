@@ -417,6 +417,10 @@ class RemoteGrundyokeRuns {
     return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}?run_offset=${offset}`)).body;
   }
 
+  async changeThread(thread, changes) {
+    return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/events`, changes)).body;
+  }
+
   async saveThreadView(thread, chart, title) {
     return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/views`, { chart, title })).body;
   }

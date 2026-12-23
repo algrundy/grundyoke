@@ -51,7 +51,7 @@ def main():
     parser.add_argument("--state", type=Path, default=default_state_path(),
                         help="Grundyoke state directory (local mode) or Electron profile root (remote mode)")
     parser.add_argument("--model", default=None,
-                        help="tool-capable model (local default: qwen3.5:9b; remote default: server's --model)")
+                        help="tool-capable model (local default: qwen3:32b-8k; remote default: server's --model)")
     parser.add_argument("--allow-full-import", action="store_true",
                         help="authorize full imports requested from this window (local mode only)")
     parser.add_argument("--remote", default=None,
@@ -86,7 +86,7 @@ def main():
     else:
         binary, _ = build_grundyoke(env)
         electron = prepare_desktop(env)
-        model = args.model or "qwen3.5:9b"
+        model = args.model or "qwen3:32b-8k"
         env.pop("GRUNDYOKE_DESKTOP_REMOTE_URL", None)
         env.pop("GRUNDYOKE_DESKTOP_REMOTE_TOKEN_FILE", None)
         env.pop("GRUNDYOKE_DESKTOP_REMOTE_TOKEN", None)

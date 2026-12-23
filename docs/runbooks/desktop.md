@@ -4,7 +4,7 @@ The desktop is an Electron window for asking Wallace questions over a local Grun
 
 ## Running it
 
-Run from the Grundyoke checkout with Python 3, Rust, Node.js 22 or newer with npm, and a running Ollama with `qwen3.5:9b`.
+Run from the Grundyoke checkout with Python 3, Rust, Node.js 22 or newer with npm, and a running Ollama with `qwen3:32b-8k` or another tool-capable model selected with `--model`.
 
 ```bash
 ./run-grundyoke.py
@@ -37,7 +37,8 @@ The launcher stays in the terminal until the window closes. The app shows its wi
 - **Cancel.** **Cancel** stops the run. Grundyoke records the run and any unfinished attempt as `cancelled`. Anything an attempt had already committed stays committed.
 - **Outcome.** A completed run shows Wallace's answer as Markdown, with a receipt line: run ID, status, tool-call count, and elapsed time. A failed, cancelled, or interrupted run shows the error CPM recorded, every failed attempt with its error, and the run ID.
 - **Activity.** **Open receipt** shows the run's attempts in the Activity panel, with their arguments and errors and any revisions or links the run created.
-- **Threads.** Choose a thread to restore its prompts, answers, failures and view links. New thread clears the selection. The next prompt creates a thread. Labels are read-only. Unthreaded lists older and operator runs. At narrow widths, use Threads and Runs in the header.
+- **Threads.** Choose a thread to restore its prompts, answers, failures and view links. New thread clears the selection. The next prompt creates a thread. Unthreaded lists older and operator runs. At narrow widths, use Threads and Runs in the header.
+- **Edit thread & model.** Select a thread and open this control above the summary in Runs. Enter a name, an installed model tag, and one label per line. Delete a label line to remove it. Save changes applies the edit to future prompts. Old receipts retain their original models. Selecting a model does not install it. A missing model or unreachable endpoint produces a recorded failure when you ask.
 - **Runs.** In the right column, click a status, model or tool to filter the timeline. Click again to clear. Open a run for Activity. Save as view records a human run and freezes one chart. Choose the chart and confirm its title. CPM appends the UTC time.
 - **Views.** The center lists saved views by thread with the current group expanded. Open a chart or graph and follow it back to its run. Conversation returns to the prompts.
 - **Reopen.** Enter a run ID in the right column for its receipt. Select its thread on the left to restore the full conversation.
@@ -47,6 +48,10 @@ Each question is a prompt run of the window's thread ([threads](components/threa
 Each run is still its own model context: a thread does not yet carry earlier answers into the next run. Include an earlier dataset, link, or run ID when it matters to a follow-up. Reopen a thread after restart to read the full receipts again.
 
 ## How it works
+
+In local mode the Mac runs the CLI and owns the state. In remote mode Smackstation runs the CLI and owns the state. The Mac renders both. Below 1001 CSS pixels wide the two sidebars become header toggles.
+
+`ThreadSettings.svelte` compares the form with the current profile, title and labels through `threads.js`. Main checks the sender, selection, active run and field types. The local bridge calls `thread change`, the remote bridge posts to the thread events endpoint. CPM owns validation and appends the events together. On failure the form stays open. Remove the editor and changeThread bridge calls to remove the controls without changing the stored history.
 
 | Part | File | Role |
 | --- | --- | --- |
@@ -77,6 +82,12 @@ Only one question runs at a time. Grundyoke's writer lock allows one writer per 
 
 ```bash
 cd ui/desktop && npm test
+```
+
+For the Mac Rust tests, use the downloaded DuckDB library at link time and runtime. The local Python launcher sets both paths for its own build.
+
+```bash
+LIBRARY_PATH="$PWD/target/debug/deps" DYLD_LIBRARY_PATH="$PWD/target/debug/deps" DUCKDB_DOWNLOAD_LIB=1 cargo test --workspace
 ```
 
 The tests run `grundyoke.cjs` against a fake `grundyoke` executable. They cover progress, answers, cancellation, failures, a process that never starts a run, a run that ignores SIGTERM, reopening, input validation, and the bundle protocol.

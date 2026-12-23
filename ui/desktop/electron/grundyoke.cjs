@@ -28,7 +28,7 @@ function configFromEnvironment(env) {
     remoteToken: (env.GRUNDYOKE_DESKTOP_REMOTE_TOKEN || '').trim(),
     binary: env.GRUNDYOKE_DESKTOP_BINARY || '',
     state: env.GRUNDYOKE_DESKTOP_STATE || '',
-    model: env.GRUNDYOKE_DESKTOP_MODEL || (remoteUrl ? '' : 'qwen3.5:9b'),
+    model: env.GRUNDYOKE_DESKTOP_MODEL || (remoteUrl ? '' : 'qwen3:32b-8k'),
     fullImport: env.GRUNDYOKE_DESKTOP_FULL_IMPORT === '1'
   };
 }
@@ -456,6 +456,15 @@ class GrundyokeRuns {
 
   openThread(thread, offset = 0) {
     return this.readJson([...this.stateArgs(), 'thread', 'show', String(validRunId(thread, 'thread')), '--run-offset', String(offset)]);
+  }
+
+  changeThread(thread, changes) {
+    const args = [...this.stateArgs(), 'thread', 'change', String(validRunId(thread, 'thread'))];
+    if (changes.title) args.push('--title=' + changes.title);
+    if (changes.model) args.push('--model=' + changes.model);
+    for (const label of changes.add_labels ?? []) args.push('--add-label=' + label);
+    for (const label of changes.remove_labels ?? []) args.push('--remove-label=' + label);
+    return this.readJson(args);
   }
 
   saveThreadView(thread, chart, title) {
