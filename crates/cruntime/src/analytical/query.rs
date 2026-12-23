@@ -8,12 +8,15 @@
 //! dialects may run.
 //!
 //! CPM has already resolved and authorized the [`Source`] when it calls
-//! [`QueryExecutor::run`]. The executor alone confines the statement to that
+//! [`QueryExecutor::run`]. A [`Linked`] source is still one relation: the
+//! executor defines the join from CPM's resolved names, and the statement
+//! sees only the result. The executor alone confines the statement to that
 //! source: it must refuse anything that reaches other tables, files, the
 //! network, or settings, enforce the [`Limits`], stop at the deadline, and
 //! return exact values. When the request asks to save, it writes the whole
 //! result to the given Parquet path within the saved-result bounds in
-//! [`Limits`], or fails without leaving a file.
+//! [`Limits`], or fails without leaving a file. For a linked saved result it
+//! also reports [`Matches`].
 //!
 //! [`installed`] is the registry for this build. Executors are compiled in;
 //! one that runs out of process would be registered here the same way,
@@ -73,16 +76,85 @@ pub enum Source {
     Table(String),
     /// A saved result's Parquet file in the artifact store.
     Parquet(PathBuf),
+    /// A table or result left-joined through a recorded link to the
+    /// reference revision's table. See [`Linked`].
+    Linked(Box<Linked>),
+}
+
+/// A source joined through a validated many-to-one link (decision 0019).
+///
+/// CPM resolves every name here from its records; the caller supplies
+/// none of them. The relation holds every row of `base`, unchanged, then
+/// each of `reference_columns` as `ref_<name>` ([`sact::LINKED_PREFIX`]),
+/// null where the key has no match. A Parquet base also gains
+/// [`sact::RESULT_ROW`], its 1-based saved position, and the relation is in
+/// that order. The link guarantees `reference_key` is unique in the
+/// reference table, so the join never adds rows.
+#[derive(Debug, Clone)]
+pub struct Linked {
+    /// A [`Source::Table`] or [`Source::Parquet`].
+    pub base: Source,
+    /// The base column holding the link's left-field values.
+    pub on: String,
+    pub reference_table: String,
+    pub reference_key: String,
+    /// The reference table's columns, including `source_line`.
+    pub reference_columns: Vec<String>,
 }
 
 impl Source {
     /// The storage name executors list in [`DialectDescriptor::reads`].
+    /// A linked source reports its base's storage; see [`Source::engines`].
     pub fn engine(&self) -> &'static str {
         match self {
             Self::Table(_) => "duckdb",
             Self::Parquet(_) => "parquet",
+            Self::Linked(linked) => linked.base.engine(),
         }
     }
+
+    /// Every storage the source reads. An executor must read all of them.
+    pub fn engines(&self) -> Vec<&'static str> {
+        match self {
+            Self::Linked(linked) => {
+                let mut engines = linked.base.engines();
+                if !engines.contains(&"duckdb") {
+                    engines.push("duckdb");
+                }
+                engines
+            }
+            _ => vec![self.engine()],
+        }
+    }
+
+    /// The Parquet file the source reads, if any.
+    pub fn parquet(&self) -> Option<&Path> {
+        match self {
+            Self::Parquet(path) => Some(path),
+            Self::Linked(linked) => linked.base.parquet(),
+            Self::Table(_) => None,
+        }
+    }
+
+    /// Whether the source reads `datasets.duckdb`.
+    pub fn reads_tables(&self) -> bool {
+        matches!(self, Self::Table(_) | Self::Linked(_))
+    }
+}
+
+/// How the rows of a linked saved result matched the reference, counted
+/// over the whole relation before the statement runs. A linked revision's
+/// counts are the link's recorded counts, so they are not recounted.
+#[derive(Debug, Clone, Serialize)]
+pub struct Matches {
+    pub rows: u64,
+    pub matched: u64,
+    /// Rows whose key is present but not in the reference.
+    pub unmatched: u64,
+    /// Rows whose key is null.
+    pub empty: u64,
+    /// Up to 20 distinct unmatched keys, as text.
+    pub unmatched_keys: Vec<String>,
 }
 
 pub struct Request<'a> {
@@ -119,6 +191,9 @@ pub struct Output {
     /// The whole result written to the request's save path.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub saved: Option<Saved>,
+    /// For a linked saved result, how its rows matched the reference.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub matches: Option<Matches>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]

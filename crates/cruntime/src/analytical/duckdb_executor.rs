@@ -7,7 +7,12 @@
 //! 1. A private in-memory DuckDB defines the relation as a temporary view of
 //!    the one source. A table is read through `datasets.duckdb` attached
 //!    read-only under a catalog that is not on the search path. A Parquet
-//!    file is read through `read_parquet`.
+//!    file is read through `read_parquet`. A linked source is the view of
+//!    its base left-joined to the reference table by the link's key, with
+//!    the reference's columns prefixed `ref_`; for a Parquet base, the view
+//!    adds `result_row` and keeps saved order. Every name in the view comes
+//!    from CPM's records, and its match counts are taken before the
+//!    statement runs.
 //! 2. `allowed_paths` then names only the files this query needs: the
 //!    Parquet source and the save path. External access is then disabled
 //!    and the configuration locked, so the statement can reach no other
@@ -49,7 +54,8 @@ use sact::DialectDescriptor;
 use serde_json::{Number, Value};
 
 use super::query::{
-    Column, Failure, FailureKind, Limits, Output, QueryExecutor, Request, Saved, Source,
+    Column, Failure, FailureKind, Limits, Linked, Matches, Output, QueryExecutor, Request, Saved,
+    Source,
 };
 use super::{FILE_NAME, STORAGE, guard, identifier};
 
@@ -125,21 +131,20 @@ fn run(request: &Request<'_>) -> Result<Output, Failure> {
     // A publication in this process writes datasets.duckdb; wait for it
     // within the deadline rather than read a file being written. Parquet
     // artifacts are immutable and need no lock.
-    let _storage = match request.source {
-        Source::Table(_) => Some(storage_read(deadline).ok_or_else(|| {
+    let _storage = if request.source.reads_tables() {
+        Some(storage_read(deadline).ok_or_else(|| {
             fail(
                 FailureKind::StorageBusy,
                 "a dataset publication held the analytical database for the whole query deadline"
                     .into(),
             )
-        })?),
-        Source::Parquet(_) => None,
+        })?)
+    } else {
+        None
     };
 
     let mut allowed = Vec::new();
-    if let Source::Parquet(path) = request.source {
-        allowed.push(path.as_path());
-    }
+    allowed.extend(request.source.parquet());
     allowed.extend(request.save);
     let db =
         sandbox(request.state, request.source, relation, limits, &allowed).map_err(|error| {
@@ -174,6 +179,30 @@ fn run(request: &Request<'_>) -> Result<Output, Failure> {
     let engine: String = db
         .query_row("SELECT version()", [], |row| row.get(0))
         .map_err(|error| fail(FailureKind::Failed, error.to_string()))?;
+
+    let matches = match request.source {
+        Source::Linked(linked) if matches!(linked.base, Source::Parquet(_)) => {
+            match with_deadline(&db, deadline, || count_matches(&db, relation, linked)) {
+                (Ok(matches), _) => Some(matches),
+                (Err(_), true) => {
+                    return Err(fail(
+                        FailureKind::Timeout,
+                        format!(
+                            "counting the linked rows ran past the {} ms limit",
+                            limits.timeout_ms
+                        ),
+                    ));
+                }
+                (Err(error), false) => {
+                    return Err(fail(
+                        FailureKind::Failed,
+                        format!("count the linked rows: {error}"),
+                    ));
+                }
+            }
+        }
+        _ => None,
+    };
 
     let (result, fired) = with_deadline(&db, deadline, || match &copy {
         Some((copy, preview)) => {
@@ -225,6 +254,37 @@ fn run(request: &Request<'_>) -> Result<Output, Failure> {
         truncated,
         elapsed_ms: started.elapsed().as_millis() as u64,
         saved,
+        matches,
+    })
+}
+
+/// How the rows of a linked relation matched its reference.
+fn count_matches(db: &Connection, relation: &str, linked: &Linked) -> duckdb::Result<Matches> {
+    let (relation, on) = (identifier(relation), identifier(&linked.on));
+    let line = identifier(&format!("{}source_line", sact::LINKED_PREFIX));
+    let (rows, matched, unmatched, empty) = db.query_row(
+        &format!(
+            "SELECT count(*), count(*) FILTER (WHERE {line} IS NOT NULL),
+                    count(*) FILTER (WHERE {line} IS NULL AND {on} IS NOT NULL),
+                    count(*) FILTER (WHERE {on} IS NULL)
+             FROM {relation}"
+        ),
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+    )?;
+    let mut statement = db.prepare(&format!(
+        "SELECT DISTINCT CAST({on} AS VARCHAR) AS k FROM {relation}
+         WHERE {line} IS NULL AND {on} IS NOT NULL ORDER BY k LIMIT 20"
+    ))?;
+    let unmatched_keys = statement
+        .query_map([], |row| row.get(0))?
+        .collect::<duckdb::Result<Vec<String>>>()?;
+    Ok(Matches {
+        rows,
+        matched,
+        unmatched,
+        empty,
+        unmatched_keys,
     })
 }
 
@@ -259,6 +319,7 @@ pub(super) fn page(path: &Path, offset: u64, limits: &Limits) -> Result<Output, 
             truncated,
             elapsed_ms: started.elapsed().as_millis() as u64,
             saved: None,
+            matches: None,
         }),
         (Err(_), true) => Err(fail(
             FailureKind::Timeout,
@@ -351,20 +412,20 @@ fn sandbox(
         .threads(limits.threads)?
         .with("temp_directory", "")?;
     let db = Connection::open_in_memory_with_flags(config)?;
-    let view = match source {
-        Source::Table(table) => format!(
-            "ATTACH {} AS {SOURCE} (READ_ONLY);
-             CREATE TEMP VIEW {} AS SELECT * FROM {SOURCE}.main.{};",
-            literal(&state.join(FILE_NAME)),
-            identifier(relation),
-            identifier(table),
-        ),
-        Source::Parquet(path) => format!(
-            "CREATE TEMP VIEW {} AS SELECT * FROM read_parquet({});",
-            identifier(relation),
-            literal(path),
-        ),
+    let attach = if source.reads_tables() {
+        format!(
+            "ATTACH {} AS {SOURCE} (READ_ONLY);",
+            literal(&state.join(FILE_NAME))
+        )
+    } else {
+        String::new()
     };
+    let view = format!(
+        "{attach}
+         CREATE TEMP VIEW {} AS {};",
+        identifier(relation),
+        definition(source)
+    );
     let allowed = if allowed.is_empty() {
         String::new()
     } else {
@@ -384,6 +445,48 @@ fn sandbox(
          SET lock_configuration = true;"
     ))?;
     Ok(db)
+}
+
+/// The query that defines the relation over `source`.
+fn definition(source: &Source) -> String {
+    let table = |table: &str| format!("{SOURCE}.main.{}", identifier(table));
+    match source {
+        Source::Table(name) => format!("SELECT * FROM {}", table(name)),
+        Source::Parquet(path) => format!("SELECT * FROM read_parquet({})", literal(path)),
+        Source::Linked(linked) => {
+            let reference = linked
+                .reference_columns
+                .iter()
+                .map(|column| {
+                    format!(
+                        "k.{} AS {}",
+                        identifier(column),
+                        identifier(&format!("{}{column}", sact::LINKED_PREFIX))
+                    )
+                })
+                .collect::<Vec<_>>()
+                .join(", ");
+            let join = format!(
+                "LEFT JOIN {} AS k ON k.{} = b.{}",
+                table(&linked.reference_table),
+                identifier(&linked.reference_key),
+                identifier(&linked.on)
+            );
+            match &linked.base {
+                Source::Parquet(path) => format!(
+                    "SELECT b.* EXCLUDE (file_row_number), b.file_row_number + 1 AS {}, {reference}
+                     FROM read_parquet({}, file_row_number = true) AS b {join}
+                     ORDER BY b.file_row_number",
+                    identifier(sact::RESULT_ROW),
+                    literal(path)
+                ),
+                base => format!(
+                    "SELECT b.*, {reference} FROM ({}) AS b {join}",
+                    definition(base)
+                ),
+            }
+        }
+    }
 }
 
 type Rows = (Vec<Column>, Vec<Vec<Value>>, Option<&'static str>);
@@ -491,7 +594,9 @@ mod tests {
             "CREATE TABLE t_r1 (source_line BIGINT, NAME VARCHAR, AMT DECIMAL(14,2), DT DATE);
              INSERT INTO t_r1 VALUES (1, 'A', 0.10, DATE '2025-01-02'), (2, 'A', 0.10, NULL),
                                      (3, 'B', 0.10, DATE '2025-03-04'), (4, NULL, -5.25, NULL);
-             CREATE TABLE secret_r2 AS SELECT 42 AS x;",
+             CREATE TABLE secret_r2 AS SELECT 42 AS x;
+             CREATE TABLE ref_r3 (source_line BIGINT, KEY VARCHAR, LABEL VARCHAR);
+             INSERT INTO ref_r3 VALUES (1, 'A', 'Alpha'), (2, 'B', 'Alpha'), (3, 'C', 'Gamma');",
         )
         .unwrap();
         directory
@@ -791,6 +896,133 @@ mod tests {
         )
         .unwrap_err();
         assert_eq!(failure.kind, FailureKind::Refused);
+    }
+
+    fn linked(base: Source, on: &str) -> Source {
+        Source::Linked(Box::new(Linked {
+            base,
+            on: on.to_owned(),
+            reference_table: "ref_r3".to_owned(),
+            reference_key: "KEY".to_owned(),
+            reference_columns: vec!["source_line".into(), "KEY".into(), "LABEL".into()],
+        }))
+    }
+
+    #[test]
+    fn a_linked_revision_is_every_row_with_its_reference_columns() {
+        let state = state();
+        let source = linked(table(), "NAME");
+        let output = run_on(
+            state.path(),
+            &source,
+            "SELECT source_line, NAME, ref_LABEL, ref_source_line FROM dataset ORDER BY source_line",
+            &limits(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            output.rows,
+            [
+                vec![1.into(), "A".into(), "Alpha".into(), 1.into()],
+                vec![2.into(), "A".into(), "Alpha".into(), 1.into()],
+                vec![3.into(), "B".into(), "Alpha".into(), 2.into()],
+                vec![4.into(), Value::Null, Value::Null, Value::Null],
+            ]
+        );
+        // A linked revision's counts are the link's recorded counts.
+        assert!(output.matches.is_none());
+        // The reference table is still not a relation the statement may name.
+        for sql in [
+            "SELECT * FROM ref_r3",
+            "SELECT * FROM grundyoke_source.main.ref_r3",
+        ] {
+            let failure = run_on(state.path(), &source, sql, &limits(), None).unwrap_err();
+            assert_eq!(failure.kind, FailureKind::Refused, "{sql}");
+        }
+    }
+
+    #[test]
+    fn a_linked_result_keeps_its_rows_order_and_unmatched_keys() {
+        let state = state();
+        let saved = state.path().join("pairs.parquet");
+        run_on(
+            state.path(),
+            &table(),
+            "SELECT * FROM (VALUES ('B', 1), ('Z', 7), ('A', 2), (NULL, 1)) AS v(who, n)",
+            &limits(),
+            Some(&saved),
+        )
+        .unwrap();
+        let source = linked(Source::Parquet(saved.clone()), "who");
+        let labels = state.path().join("labels.parquet");
+        let output = run_on(
+            state.path(),
+            &source,
+            "SELECT result_row, who, n, ref_LABEL,
+                    coalesce(ref_LABEL || ' (' || who || ')', who || ' (unmatched)') AS label
+             FROM dataset ORDER BY result_row",
+            &limits(),
+            Some(&labels),
+        )
+        .unwrap();
+        assert_eq!(output.saved.as_ref().unwrap().rows, 4);
+        assert_eq!(
+            output.rows,
+            [
+                vec![
+                    1.into(),
+                    "B".into(),
+                    1.into(),
+                    "Alpha".into(),
+                    "Alpha (B)".into()
+                ],
+                vec![
+                    2.into(),
+                    "Z".into(),
+                    7.into(),
+                    Value::Null,
+                    "Z (unmatched)".into()
+                ],
+                vec![
+                    3.into(),
+                    "A".into(),
+                    2.into(),
+                    "Alpha".into(),
+                    "Alpha (A)".into()
+                ],
+                vec![4.into(), Value::Null, 1.into(), Value::Null, Value::Null],
+            ]
+        );
+        let matches = output.matches.unwrap();
+        assert_eq!(
+            (
+                matches.rows,
+                matches.matched,
+                matches.unmatched,
+                matches.empty
+            ),
+            (4, 2, 1, 1)
+        );
+        assert_eq!(matches.unmatched_keys, ["Z"]);
+
+        // Without ORDER BY the relation is still in saved order.
+        let plain = run_on(
+            state.path(),
+            &source,
+            "SELECT who FROM dataset",
+            &limits(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            plain.rows,
+            [
+                vec!["B".into()],
+                vec!["Z".into()],
+                vec!["A".into()],
+                vec![Value::Null]
+            ]
+        );
     }
 
     #[test]

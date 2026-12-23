@@ -36,4 +36,4 @@ The formats themselves are not Grundyoke's to change. `vactl publish` (Vact) pro
   - The Valle-free binary opens a state directory written by the old binary, and reads its stored release JSON.
   - Wallace discovers and calls the component.
   - Five tampered releases are refused: an unparsed catalog field, a parsed field, the signature, schema version 2, and an added database capability.
-- **Not verified end to end:** a live Sact service call. That needs MinIO and a running service (see [native-services](../components/native-services.md)). The protocol's wire shapes are covered only by the golden tests.
+- **Not verified end to end:** a live Sact service call. That needs MinIO and a running service (see [native-services](../runbooks/components/native-services.md)). The protocol's wire shapes are covered only by the golden tests.

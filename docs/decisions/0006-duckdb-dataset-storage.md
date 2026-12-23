@@ -20,4 +20,4 @@ The FEC proof validated a schema and pinned the right Committee Master revision.
 
 An auditor can read the names from SQLite receipts and run ordinary SQL against DuckDB. The Grundyoke state directory owns both database files and the retained artifacts, so back up the whole directory with the writer stopped. Open DuckDB read-only for audit. The reviewed local FEC path uses typed columns and one writer process. Full contemporary-cycle performance remains a separate measurement.
 
-[DuckDB Rust client](https://duckdb.org/docs/stable/clients/rust/overview) · [FEC runbook](../components/fec-tables.md)
+[DuckDB Rust client](https://duckdb.org/docs/stable/clients/rust/overview) · [FEC runbook](../runbooks/components/fec-tables.md)

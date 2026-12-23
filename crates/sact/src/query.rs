@@ -10,9 +10,15 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-/// The relation a query statement reads. It is the selected revision and
+/// The relation a query statement reads. It is the selected revision or
+/// result, joined to a link's reference revision when a link is given, and
 /// nothing else.
 pub const QUERY_RELATION: &str = "dataset";
+
+/// Prefix of the reference revision's columns in a linked relation.
+pub const LINKED_PREFIX: &str = "ref_";
+/// A linked result's 1-based position in saved order.
+pub const RESULT_ROW: &str = "result_row";
 
 pub const DEFAULT_QUERY_ROWS: u32 = 100;
 /// Rows returned with a saved result unless the caller asks for more: the
@@ -59,6 +65,10 @@ pub struct DatasetQueryArgs {
     pub revision: Option<i64>,
     /// Saved result ID from dataset_catalog or an earlier dataset_query with save. The statement reads it as the relation `dataset`.
     pub result: Option<i64>,
+    /// A recorded link ID (dataset_catalog lists links). The relation `dataset` then holds every row of the revision or result, left-joined to the link's reference revision, whose columns appear prefixed `ref_` (null where a key has no match). A revision must be the link's left revision; a result must derive from it.
+    pub link: Option<i64>,
+    /// With result and link: the result column holding the link's left-field values. Defaults to the left field's name.
+    pub on: Option<String>,
     /// One read-only statement over the relation `dataset`, in the chosen dialect. Give sql or saved_query, not both.
     pub sql: Option<String>,
     /// Name of a saved query (query_save) to run instead of sql. Its latest version runs in its recorded dialect.
@@ -148,6 +158,8 @@ pub struct RunListArgs {
     pub status: Option<RunStatus>,
     /// Only runs started by this actor.
     pub actor: Option<RunActor>,
+    /// Only prompt runs of this thread.
+    pub thread: Option<i64>,
     /// Only runs with an ID below this one, to page older runs.
     pub before: Option<i64>,
     /// Runs to return, newest first. Defaults to 10, maximum 50.

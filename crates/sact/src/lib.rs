@@ -41,6 +41,7 @@
 pub mod contract;
 pub mod query;
 pub mod table;
+pub mod thread;
 pub mod view;
 
 use schemars::{JsonSchema, schema_for};
@@ -54,12 +55,16 @@ use contract::{
 pub use query::{
     DEFAULT_DIALECT, DEFAULT_QUERY_ROWS, DEFAULT_QUERY_TIMEOUT_SECONDS, DEFAULT_RESULT_PAGE,
     DEFAULT_RUN_ATTEMPTS, DEFAULT_RUN_LIST, DEFAULT_SAVE_PREVIEW_ROWS, DatasetQueryArgs,
-    DialectDescriptor, MAX_LABEL_CHARS, MAX_QUERY_ROWS, MAX_QUERY_SQL_BYTES,
+    DialectDescriptor, LINKED_PREFIX, MAX_LABEL_CHARS, MAX_QUERY_ROWS, MAX_QUERY_SQL_BYTES,
     MAX_QUERY_TIMEOUT_SECONDS, MAX_RESULT_PAGE, MAX_RUN_ATTEMPTS, MAX_RUN_LIST,
-    MAX_SAVED_RESULT_BYTES, MAX_SAVED_RESULT_ROWS, QUERY_RELATION, QuerySaveArgs, ResultPageArgs,
-    RunActor, RunInspectArgs, RunListArgs, RunStatus,
+    MAX_SAVED_RESULT_BYTES, MAX_SAVED_RESULT_ROWS, QUERY_RELATION, QuerySaveArgs, RESULT_ROW,
+    ResultPageArgs, RunActor, RunInspectArgs, RunListArgs, RunStatus,
 };
 pub use table::{FieldDefinition, FieldType, TableDefinition};
+pub use thread::{
+    DEFAULT_THREAD_LIST, DEFAULT_THREAD_RUNS, MAX_THREAD_LIST, MAX_THREAD_RUNS, Profile,
+    ThreadChangeArgs, ThreadInspectArgs, ThreadListArgs, ThreadNewArgs,
+};
 pub use view::{MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -172,7 +177,7 @@ impl Capability {
                 "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
             }
             Self::DatasetCatalog => {
-                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Pass revision or result to get that source's columns with SQL types, its coverage, and the relation dataset_query reads it as."
+                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Each link resolves a field of one revision to the key of a reference revision of the same cycle. Pass revision or result to get that source's columns with SQL types, its coverage, the links that can join it, and the relation dataset_query reads it as; pass link to get the columns of the joined relation."
             }
             Self::Link => {
                 "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
@@ -187,7 +192,7 @@ impl Capability {
                 "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations."
             }
             Self::DatasetQuery => {
-                "Query one published revision or saved result, which the statement reads as the relation dataset, in any dialect dataset_catalog lists (duckdb: the full DuckDB SELECT grammar, including CTEs, window functions, QUALIFY, GROUP BY ALL, UNPIVOT, list and struct functions). Anything outside that one source (other tables, files, the network) is refused with the reason. Decimals are returned exactly as strings. Set save to keep the whole result for later queries, result_page, and the desktop: the response then carries its result ID and the first rows. The receipt records the statement, the source, its coverage, and its digests. A prefix revision, and any result derived from one, covers only its first rows: state the coverage_note with the answer."
+                "Query one published revision or saved result, which the statement reads as the relation dataset, in any dialect dataset_catalog lists (duckdb: the full DuckDB SELECT grammar, including CTEs, window functions, QUALIFY, GROUP BY ALL, UNPIVOT, list and struct functions). Give link to read the source joined through a recorded link: every row of the source, with the reference revision's columns prefixed ref_ (null where unmatched), and for a result its saved position as result_row. Anything outside that one source (other tables, files, the network) is refused with the reason. Decimals are returned exactly as strings. Set save to keep the whole result for later queries, result_page, and the desktop: the response then carries its result ID and the first rows. The receipt records the statement, the source, its coverage, and its digests. A prefix revision, and any result derived from one, covers only its first rows: state the coverage_note with the answer."
             }
             Self::RunList => {
                 "List recent Grundyoke runs, newest first, with each run's status, actor, objective, timestamps, attempt count, and latest recorded tool attempt. Filter by status (for example running), actor, or before a run ID."
@@ -312,6 +317,7 @@ impl Capability {
                 vec![
                     Accepts::new(T::DatasetRevision, "revision"),
                     Accepts::new(T::QueryResult, "result"),
+                    Accepts::new(T::TableLink, "link"),
                 ],
                 vec![
                     reference(R::RevisionId, "/result/revisions/*/revision_id"),
@@ -320,6 +326,7 @@ impl Capability {
                     reference(R::SavedQueryId, "/result/saved_queries/*/saved_query_id"),
                     reference(R::RevisionId, "/result/revision/revision_id"),
                     reference(R::ResultId, "/result/saved_result/result_id"),
+                    reference(R::LinkId, "/result/link/link_id"),
                 ],
                 None,
             ),
@@ -364,11 +371,14 @@ impl Capability {
                 vec![
                     Accepts::new(T::DatasetRevision, "revision"),
                     Accepts::new(T::QueryResult, "result"),
+                    Accepts::new(T::TableLink, "link"),
                     Accepts::new(T::SavedQuery, "saved_query"),
                 ],
                 vec![
                     reference(R::RevisionId, "/result/source/revision/revision_id"),
                     reference(R::ResultId, "/result/source/result/result_id"),
+                    reference(R::LinkId, "/result/source/link/link_id"),
+                    reference(R::RevisionId, "/result/source/reference/revision_id"),
                     reference(R::ArchiveSha256, "/result/source/revision/source/sha256"),
                     reference(R::SavedQueryId, "/result/query/saved_query/saved_query_id"),
                     reference(R::ResultId, "/result/saved/result_id"),
@@ -459,6 +469,8 @@ pub struct DatasetCatalogArgs {
     pub revision: Option<i64>,
     /// A saved result ID. Returns its columns, lineage, coverage, and digest instead of the lists.
     pub result: Option<i64>,
+    /// A recorded link ID. Returns the link's record and the columns of the relation dataset_query forms through it.
+    pub link: Option<i64>,
 }
 
 #[derive(Deserialize, JsonSchema)]

@@ -2,13 +2,30 @@
 
 Significant architectural decisions are recorded here (invariant 19). Each record states the problem, the alternatives considered, the chosen approach, and its consequences.
 
+## How to use this index
+
+Read this index, not the whole archive. Find the records whose **subsystems** or **invariants** your task touches, and open those. Before proposing a dependency, service, or mechanism, check [Rejected and removed](#rejected-and-removed). If what you want is listed there, supersede that record first; don't quietly reintroduce it. Decision [0021](0021-documentation-structure-and-completion-evidence.md) sets these conventions.
+
 ## Conventions
 
 - One file per decision: `NNNN-short-title.md`, numbered sequentially.
-- Status is one of: **Proposed** (an agent's or human's recommendation, not yet approved), **Accepted** (approved by a human), **Superseded by NNNN**, or **Rejected**.
-- Agents may write *Proposed* records. Only a human can make a decision *Accepted* (see AGENTS.md, "Human Authority").
-- Architectural changes start here, before implementation ([0017](0017-decisions-before-implementation.md), invariant 24). See [CONTRIBUTING.md](../../CONTRIBUTING.md) for the threshold.
+- **Decision status** is one of:
+  - **Proposed**: a recommendation, not yet approved;
+  - **Accepted**: approved by the human lead;
+  - **Superseded by NNNN**;
+  - **Rejected**.
+
+  Agents may write Proposed records. Only a human makes a record Accepted (AGENTS.md, "Human Authority").
+- **Implementation status** is tracked separately, in this index only:
+  - **Not started**;
+  - **Partial**: some slices are built;
+  - **Implemented**: built and tested, but not demonstrated through the user-facing path, or not recorded;
+  - **Verified**: demonstrated through the user-facing path, with the evidence linked.
+
+  A decision can be Accepted and Not started, or Proposed and Verified. Update this column in the same change as the work. Never mark Verified without an evidence link. For research features, implementation and experimental validation are separate milestones, and the summary says which one is done.
+- Architectural changes start here, before implementation ([0017](0017-decisions-before-implementation.md), invariant 24). [CONTRIBUTING.md](../../CONTRIBUTING.md) sets the threshold.
 - Do not rewrite an accepted record to reflect a new direction. Write a new record that supersedes it.
+- Every record lists the alternatives it rejected, including dependencies it removes, and why. Add lasting rejections to [Rejected and removed](#rejected-and-removed).
 
 ## Template
 
@@ -17,7 +34,10 @@ Significant architectural decisions are recorded here (invariant 19). Each recor
 
 - Status: Proposed | Accepted | Superseded by NNNN | Rejected
 - Date: YYYY-MM-DD
-- Decided by: (human name/role, or "pending")
+- Decided by: (human name/role, or "pending"; say what the lead directed)
+- Subsystems: (crates, components, documents, or processes affected)
+- Invariants: (the invariants it applies or changes)
+- Builds on / supersedes: (earlier records)
 
 ## Context
 What problem is being solved, and what forces apply.
@@ -25,32 +45,65 @@ What problem is being solved, and what forces apply.
 ## Decision
 What was decided.
 
-## Alternatives considered
-What else was considered and why it was not chosen.
+## Alternatives
+What else was considered, including options that keep or reintroduce a dependency, and why each was not chosen.
 
 ## Consequences
 What becomes easier, what becomes harder, what follow-up is required.
+Which invariant checks cover it (docs/invariant-checks.md), or which gaps remain.
 ```
+
+Then add a row to the index below, with the implementation status **Not started**.
 
 ## Index
 
-| # | Title | Status |
+Implementation statuses for records before 0021 were set by a development agent on 2026-12-23 from ARCHITECTURE.md §11 and the plan records. They await the lead's confirmation.
+
+| # | Title | Decision | Implementation | Subsystems | Invariants | Builds on | Summary |
+|---|---|---|---|---|---|---|---|
+| [0001](0001-repository-structure-and-crate-boundaries.md) | Repository structure and initial crate boundaries | Accepted (structure); Proposed (scaffold details); repository scope superseded by 0004 | Implemented | workspace, all crates | 04, 19, 20, 22 | — | A Cargo workspace of separate crates whose dependency directions ARCHITECTURE.md §4 permits. |
+| [0002](0002-fec-indiv-slice.md) | Local FEC INDIV slice | Proposed (never formally accepted) | Implemented ([runbook](../runbooks/components/fec-indiv.md)) | `cpm`, `cruntime::fec`, `wallace`, `cmcp`, CLI | 04, 07, 09 | 0001 | First runnable slice: Wallace finds, retains, and imports FEC INDIV through MCP, with a WASM line normalizer and SQLite receipts. Its `fec_import` is now legacy. |
+| [0003](0003-vact-component-hosting.md) | Hosting signed Vact releases in Grundyoke | Proposed; contract parts superseded by 0011, then 0012 | Implemented (hosting, under 0012's contract) | `cruntime::vact`, `cpm` | 04, 05 | 0001 | Verify and run signed WASM releases in-process, with fuel, memory, and input limits, a compiled cache, and execution slots. |
+| [0004](0004-external-components-and-services.md) | External components and services | Accepted; Sact part to be superseded by 0016 | Partial | `cpm`, `cruntime`, `capability` | 04, 05 | supersedes 0001's single-repo rule | Grundyoke owns policy and receipts. Capability repositories ship signed components. External native services were the second path (being retired). |
+| [0005](0005-table-definitions-and-dataset-revisions.md) | Table definitions, append-only dataset revisions, and links | Proposed | Verified ([plan 0004](../plans/active/0004-fec-committee-history.md)) | `cpm::datasets`, `crules`, policies | 07, 12, 14 | 0002 | Definitions are proposed from retained documentation and checked deterministically. Publication appends pinned revisions, and links pin both revisions. |
+| [0006](0006-duckdb-dataset-storage.md) | Typed DuckDB dataset storage and SQLite operational receipts | Proposed | Implemented | `cpm`, `cruntime::analytical`, `datasets.duckdb` | 07, 12 | revises 0005 (storage) | Published rows go to typed DuckDB tables; SQLite keeps operational receipts. **No alternatives recorded:** why not Postgres, ClickHouse, or SQLite rows is undocumented. |
+| [0007](0007-electron-desktop.md) | Electron live desktop and recorded cancellation | Proposed (move to Electron directed by the lead) | Verified ([plan 0005](../plans/completed/0005-electron-desktop.md)) | `ui/desktop`, CLI | 09, 10, 16 | — | An Electron window drives the CLI and reads receipts. Cancellation is recorded by Grundyoke, never by the window. Replaces Godot. |
+| [0008](0008-dataset-queries-and-capability-contracts.md) | Read-only dataset queries, run inspection, and capability contracts | Proposed (observer path decided by the lead); executor parts superseded by 0009 | Verified ([plan 0007](../plans/active/0007-query-and-run-inspection.md)) | `sact`, `cruntime::analytical`, `cpm`, `cmcp`, `crules` | 07, 08, 09, 13 | 0006 | Sandboxed single-source DuckDB queries behind a parser-based guard. Bounded `run_list` and `run_inspect`, capability contracts in `tools/list`, and a read-only observer. |
+| [0009](0009-saved-results-and-query-executors.md) | Saved results, saved queries, pluggable query executors, and Wallace's latitude | Proposed (direction set by the lead) | Verified ([plan 0009](../plans/active/0009-saved-results-and-query-executors.md)) | `sact`, `cruntime::analytical`, `cpm` | 04, 08, 12, 15 | 0008 | Large results are kept as immutable Parquet artifacts with lineage. Executors are a registry of dialect descriptors. Wallace chooses its SQL. |
+| [0010](0010-preference-crate.md) | `preference`: tool-transition posteriors over grundy-sim Parquet traces | Proposed (direction from the lead's spec) | Partial: library and inspector built; not reachable by Wallace; no experiment yet | `preference`, grundy-sim traces | 07, 21 | — | Learns tool-transition posteriors from Parquet traces with DuckDB and selects by argmax Thompson sampling. |
+| [0011](0011-own-vact-release-format.md) | Grundyoke owns its copy of the Vact release and Sact service wire formats | Superseded by 0012 | — (intermediate step) | `capability` | 04 | partly supersedes 0003 | Intermediate step that dropped Valle `core` by copying the formats in. |
+| [0012](0012-capability-contract-in-grundyoke.md) | Grundyoke owns the capability contract; capability repositories hold capabilities only | Proposed (direction set by the lead) | Verified ([plan 0013](../plans/active/0013-capability-contract.md)) | `capability`, `capability-sdk`, `grundyctl`, `cruntime::vact` | 04, 05, 22 | 0003, 0011 | One copy of the contract (`grundy:capability@1.0.0`), the SDK, and `grundyctl` live in Grundyoke. Capability repositories depend on the SDK. |
+| [0013](0013-capability-registry.md) | Capability sources: a registry for connecting independent capability repositories | Proposed (design only) | Not started | `cpm`, `capability`, `grundyctl` | 13, 15, 20 | 0012 | Operators connect capability repositories as sources with a static signed index, instead of registering releases one by one. |
+| [0014](0014-remote-wallace-execution.md) | Remote Wallace execution (`grundyoke serve` and remote Electron transport) | Proposed | Verified ([plan 0014](../plans/active/0014-remote-wallace.md)) | `grundyoke serve`, `ui/desktop` | 09, 13, 16 | 0007, 0008, 0009 | A loopback HTTP/SSE server over SSH forwarding supervises CLI workers. Run lifetime belongs to the server, and cancellation settles in CPM. |
+| [0015](0015-temperament.md) | Temperament: Wallace's behavioral parameters, held outside the model | Proposed | Not started | `wallace`, `crules`, `preference`, profiles (0018) | 07, 13, 20, 21 | 0010 | Versioned behavioral parameters choose among policy-permitted moves. Recorded per run and measured from traces. Research: implementation and experiment are separate milestones. |
+| [0016](0016-retire-external-sact-services.md) | Retire the external Sact service path | Proposed (direction set by the lead) | Not started (code still present) | `cpm::services`, `capability::service`, `cruntime` | 12, 17, 19, 20 | supersedes part of 0004 and 0012 | Remove external native services. Signed components become the only capability mechanism. |
+| [0017](0017-decisions-before-implementation.md) | Decisions before implementation: how humans and agents contribute | Proposed (direction set by the lead) | Implemented (invariant 24, CONTRIBUTING, AGENTS) | process | 18, 19, 24 | — | Architectural change starts as a Proposed record, reviewed before code, by the same rules for humans and agents. |
+| [0018](0018-thread-centric-analytics.md) | Threads: prompt runs, rolling context, a notepad, and isolation | Proposed (slice 1 directed by the lead) | Partial: slice 1 of 5 Verified ([plan 0015](../plans/active/0015-threads.md)) | `cpm::threads`, `sact::thread`, CLI, `serve`, `ui/desktop`, `wallace` | 01, 02, 07, 08, 09, 12, 13, 14, 15, 16, 25 | 0014, 0015, 0020 | A prompt run is the audited unit, and a thread is an isolated circuit of runs with rolling context, a notepad, profiles, and CPM-computed analytics. |
+| [0019](0019-pinned-links-as-query-sources.md) | Pinned links as query sources | Accepted | Verified ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | `sact::query`, `cruntime::analytical`, `cpm::queries`, `crules` | 08, 14, 15, 16, 23, 25 | 0005, 0009, 0020 | `dataset_query` takes a recorded link. The source is joined whole to the link's reference revision, without a new row bound. |
+| [0020](0020-transient-data-configurable-tools.md) | Transient data: configurable, reusable tools over hard-coding (invariant 25) | Accepted | Partial: invariant in force; review of existing hard-coding pending | all tools, `wallace` preamble | 13, 25 | 0009 | Code must not encode particular datasets or step sequences. What can't be inferred is configuration. Operations cover whole sources unless narrowed. |
+| [0021](0021-documentation-structure-and-completion-evidence.md) | Documentation structure, navigable index, invariant checks, completion evidence | Proposed (directed by the lead) | Implemented | `docs/`, AGENTS.md, CONTRIBUTING.md, `scripts/` | 17, 18, 19, 21, 22, 24 | 0001, 0017 | Docs are split by purpose. This index tracks implementation separately. Invariants map to checks, and completion requires evidence. |
+
+## Rejected and removed
+
+Options that a record deliberately rejected or removed. Reintroducing one needs a record that supersedes the one named here.
+
+| Option | Rejected or removed by | Why, in short |
 |---|---|---|
-| [0001](0001-repository-structure-and-crate-boundaries.md) | Repository structure and initial crate boundaries | Accepted (structure, with repository scope superseded by 0004), Proposed (scaffold details) |
-| [0002](0002-fec-indiv-slice.md) | Local FEC INDIV slice | Implemented, not yet accepted |
-| [0003](0003-vact-component-hosting.md) | Hosting signed Vact releases in Grundyoke | Proposed; its contract dependencies superseded by 0011 and 0012 |
-| [0004](0004-external-components-and-services.md) | External components and services | Accepted (Sact part proposed to be superseded by 0016) |
-| [0005](0005-table-definitions-and-dataset-revisions.md) | Table definitions, append-only dataset revisions, and links | Proposed |
-| [0006](0006-duckdb-dataset-storage.md) | Typed DuckDB dataset storage and SQLite operational receipts | Implemented |
-| [0007](0007-electron-desktop.md) | Electron live desktop and recorded cancellation | Proposed (the move to Electron directed by the human lead) |
-| [0008](0008-dataset-queries-and-capability-contracts.md) | Read-only dataset queries, run inspection, and capability contracts | Proposed (the read-only observer path decided by the human lead); executor parts superseded by 0009 |
-| [0009](0009-saved-results-and-query-executors.md) | Saved results, saved queries, pluggable query executors, and Wallace's latitude | Proposed (direction set by the human lead) |
-| [0010](0010-preference-crate.md) | `preference`: tool-transition posteriors over grundy-sim Parquet traces | Proposed (direction set by the human lead's spec) |
-| [0011](0011-own-vact-release-format.md) | Grundyoke owns its copy of the Vact release and Sact service wire formats | Superseded by 0012 |
-| [0012](0012-capability-contract-in-grundyoke.md) | Grundyoke owns the capability contract; capability repositories hold capabilities only | Proposed (direction set by the human lead) |
-| [0013](0013-capability-registry.md) | Capability sources: a registry for connecting independent capability repositories | Proposed (design only; open questions for the human lead) |
-| [0014](0014-remote-wallace-execution.md) | Remote Wallace execution (`grundyoke serve` and remote Electron transport) | Proposed |
-| [0015](0015-temperament.md) | Temperament: Wallace's behavioral parameters, held outside the model | Proposed |
-| [0016](0016-retire-external-sact-services.md) | Retire the external Sact service path | Proposed (direction set by the human lead) |
-| [0017](0017-decisions-before-implementation.md) | Decisions before implementation: how humans and agents contribute | Proposed (direction set by the human lead) |
-| [0018](0018-thread-centric-analytics.md) | Investigation threads and their timelines | Proposed (direction set by the human lead) |
+| Valle `core` and `vact-host-bindings` as dependencies | [0011](0011-own-vact-release-format.md), [0012](0012-capability-contract-in-grundyoke.md) | Grundyoke owns the one copy of the capability contract. Valle is a builder and control plane Grundyoke doesn't need. |
+| External Sact native-service path | [0016](0016-retire-external-sact-services.md) (proposed) | A second capability mechanism with no current user. |
+| `vworker` as the component host | [0003](0003-vact-component-hosting.md) | Pulls in queues, a database, and object-store clients, and keeps resident instances. |
+| A second copy of the WIT, or path dependencies on sibling checkouts | [0003](0003-vact-component-hosting.md), [0012](0012-capability-contract-in-grundyoke.md) | Two copies of a contract drift. Path dependencies encode one machine's layout. |
+| Independently deployed services per subsystem | [0001](0001-repository-structure-and-crate-boundaries.md), invariant 04 | Logical boundaries are not deployment boundaries. |
+| A central registry service | [0013](0013-capability-registry.md) | Premature, and it contradicts component-first. A static index suffices. |
+| Godot live controller | [0007](0007-electron-desktop.md) | The lead moved the desktop to Electron. |
+| Desktop writing CPM state, embedding CPM, or streaming unrecorded progress | [0007](0007-electron-desktop.md), [0014](0014-remote-wallace-execution.md) | Grundyoke is the only writer, and progress comes from committed records. |
+| A hand-written SQL parser or allowlist (sqlparser-rs), or catalog isolation without a guard | [0008](0008-dataset-queries-and-capability-contracts.md) | A second parser can disagree with DuckDB. Without a guard, other tables were reachable. |
+| Multi-source SQL written by the caller | [0019](0019-pinned-links-as-query-sources.md) | Removes the single-source guard. Joins come from recorded links. |
+| A separate capped lookup tool (`result_lookup`), or row caps by default | [0019](0019-pinned-links-as-query-sources.md), [0020](0020-transient-data-configurable-tools.md) | Operations cover whole sources unless narrowed. Fixed label formats and caps are hard-coding. |
+| Saved results stored as DuckDB tables, or silently truncated | [0009](0009-saved-results-and-query-executors.md) | Mixes derived data into the publication store, or poses as complete. |
+| Raising the response bound instead of saving results | [0009](0009-saved-results-and-query-executors.md) | Model context is the real limit. |
+| Linking to the latest snapshot instead of a pinned revision | [0005](0005-table-definitions-and-dataset-revisions.md) | New data would silently change old results (invariant 12). |
+| Prompt persona as the personality mechanism; fine-tuning per personality; temperament inside policy; Wallace adjusting its own temperament | [0015](0015-temperament.md) | Not inspectable or enforceable; ties personality to one model; mixes permission with preference; violates invariant 13. |
+| A prompt layer between threads and runs; threads without context; model-assembled context; editable notes | [0018](0018-thread-centric-analytics.md) | One prompt, one run. Threads carry context. Assembly must be deterministic. Notes are append-only. |
+| Concurrent recorded runs on one state | [0008](0008-dataset-queries-and-capability-contracts.md), [0014](0014-remote-wallace-execution.md) | Deferred, not rejected: recovery assumes one writer. |
+| An ADR for every change, ADRs written after the code, or separate rules for agents | [0017](0017-decisions-before-implementation.md) | Friction, lost reasoning, and a double standard. |

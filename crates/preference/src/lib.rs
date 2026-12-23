@@ -12,7 +12,7 @@
 //!   row per transition. This crate reads them in place with an in-memory
 //!   DuckDB (`read_parquet`). It does not import, copy or write anything, and
 //!   no Grundyoke state directory is involved. The trace schema is documented in
-//!   `docs/components/preference.md`.
+//!   `docs/runbooks/components/preference.md`.
 //! - **Owned state: none.** The Parquet corpus is the source of truth. A
 //!   [`Corpus`] is a read-only view of it that lasts as long as the value.
 //! - **Internal dependencies: none.** Nothing in Grundyoke depends on this crate

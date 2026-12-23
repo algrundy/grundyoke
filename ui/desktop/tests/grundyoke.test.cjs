@@ -43,6 +43,30 @@ test('a question reports its run, the active tool, and the recorded answer', asy
   assert.equal(runs.active, null);
 });
 
+test('a window keeps its questions in one thread', async () => {
+  const { runs, events, until } = harness();
+  const finishedCount = () => events.filter((event) => event.type === 'finished').length;
+  assert.equal(runs.status().thread, null);
+  runs.ask('answer');
+  await until(() => finishedCount() === 1);
+  let args = JSON.parse(fs.readFileSync(path.join(runs.config.state, 'last-args.json'), 'utf8'));
+  assert.deepEqual(args.slice(-4), ['--model', 'test-model', '--', 'answer']);
+  assert.ok(events.some((event) => event.type === 'thread' && event.threadId === 3));
+  assert.equal(runs.status().thread, 3);
+  const first = events.find((event) => event.type === 'finished');
+  assert.equal(first.receipt.threadId, 3);
+  assert.equal(first.receipt.model, 'test-model');
+
+  runs.ask('answer');
+  await until(() => finishedCount() === 2);
+  args = JSON.parse(fs.readFileSync(path.join(runs.config.state, 'last-args.json'), 'utf8'));
+  assert.deepEqual(args.slice(-4), ['--thread', '3', '--', 'answer']);
+  assert.equal(args.includes('--model'), false, 'a joined run uses the thread profile');
+  const second = events.filter((event) => event.type === 'finished')[1];
+  assert.equal(second.receipt.threadId, 3);
+  assert.equal(second.receipt.model, 'thread-model');
+});
+
 test('cancel stops the run and shows the outcome CPM recorded', async () => {
   const { runs, events, finished, until } = harness();
   runs.ask('hang');

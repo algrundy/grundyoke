@@ -9,17 +9,17 @@ Grundyoke is a component-oriented environment in which Wallace and human operato
 
 ## Status
 
-Run `./run-grundyoke.py` to open the live Grundyoke desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. See [Desktop setup](docs/desktop.md).
+Run `./run-grundyoke.py` to open the live Grundyoke desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. See [Desktop setup](docs/runbooks/desktop.md).
 
-The first runnable slice covers FEC individual contributions. Wallace and human operators can discover an official bulk archive, retain it, and import its rows through the same MCP tools. See the [FEC INDIV runbook](docs/components/fec-indiv.md) for setup and verification.
+The first runnable slice covers FEC individual contributions. Wallace and human operators can discover an official bulk archive, retain it, and import its rows through the same MCP tools. See the [FEC INDIV runbook](docs/runbooks/components/fec-indiv.md) for setup and verification.
 
-Wallace and operators can also retain the official FEC documentation, propose table definitions that deterministic checks validate, publish append-only snapshots of Committee Master and INDIV, and link contributions to the committee snapshot of their cycle. Inferred rows are stored in named DuckDB tables, and SQLite keeps the operational receipts. See [FEC table inference and linking](docs/components/fec-tables.md).
+Wallace and operators can also retain the official FEC documentation, propose table definitions that deterministic checks validate, publish append-only snapshots of Committee Master and INDIV, and link contributions to the committee snapshot of their cycle. Inferred rows are stored in named DuckDB tables, and SQLite keeps the operational receipts. See [FEC table inference and linking](docs/runbooks/components/fec-tables.md).
 
-Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `grundyoke runs`, `grundyoke inspect`, or `grundyoke mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/components/queries.md).
+Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `grundyoke runs`, `grundyoke inspect`, or `grundyoke mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/runbooks/components/queries.md).
 
 Run the historical workflow with `./run-fec.py`. It uses the existing local Ollama endpoint by default and prints commands to reopen the audit.
 
-An operator can also register signed [capability components](docs/components/capabilities.md), built in capability repositories such as Vact and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
+An operator can also register signed [capability components](docs/runbooks/components/capabilities.md), built in capability repositories such as Vact and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
 The external Sact service path (independently running native services) is being retired in favour of signed components only. See [decision 0016](docs/decisions/0016-retire-external-sact-services.md).
 
@@ -36,10 +36,13 @@ Use `grundyoke` as the MCP executable and `./run-grundyoke.py` to start the desk
 | [INVARIANTS.md](INVARIANTS.md) | Foundational, binding requirements. |
 | [AGENTS.md](AGENTS.md) | Protocol for development agents. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | Proposed architecture: crates, dependency boundaries, state ownership (draft). |
-| [Workflow overview](docs/workflow-overview.md) | Run Wallace from the Mac, inspect receipts, and manage the Smackstation runtime. |
+| [Workflow overview](docs/runbooks/workflow-overview.md) | Run Wallace from the Mac, inspect receipts, and manage the Smackstation runtime. |
 | [CONTRIBUTING.md](CONTRIBUTING.md) | How humans and agents contribute: decisions first. |
-| [docs/decisions/](docs/decisions/) | Architectural decision records. |
-| [work/](work/) | Active, backlog, and completed work items. |
+| [docs/](docs/README.md) | Map of the documentation. |
+| [Decision index](docs/decisions/README.md) | Architectural decisions, their implementation status, and rejected options. |
+| [Invariant checks](docs/invariant-checks.md) | What enforces each invariant. |
+| [docs/plans/](docs/plans/) | Active, backlog, and completed work items. |
+| [Roadmap](docs/roadmap/README.md) | What comes next. |
 
 ## Layout
 
@@ -51,8 +54,8 @@ services/     Independently managed services (justification required)
 recipes/      Starlark recipe definitions
 policies/     Starlark policy definitions
 ui/           User interface
-docs/         Decisions and component documentation
-work/         Development coordination
+docs/         Decisions, plans, roadmap, research, experiments, runbooks
+scripts/      Fitness checks and helpers
 tests/        Cross-crate and user-facing workflow tests
 ```
 

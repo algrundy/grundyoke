@@ -50,6 +50,7 @@ mod queries;
 mod results;
 mod runs;
 mod services;
+mod threads;
 mod views;
 
 pub use components::{ArtifactLookup, lookup_artifact, read_artifact, releases};
@@ -57,6 +58,7 @@ pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
 pub use local::{Actor, Coordinator, Run, cancel, inspect, recover, try_inspect};
 pub use results::{dataset_catalog, result_page};
 pub use runs::{run_inspect, run_list};
+pub use threads::{Admission, Prompt, thread_change, thread_inspect, thread_list, thread_new};
 
 /// Read the same bounded records from MCP and the local CLI without a writer.
 pub fn observe(
@@ -72,12 +74,17 @@ pub fn observe(
             dataset_catalog(state, &serde_json::from_value(arguments)?)
         }
         Some(Capability::ResultPage) => result_page(state, &serde_json::from_value(arguments)?),
+        // Thread views are read-only but are not Wallace tools (decision 0018).
+        None if name == "thread_list" => thread_list(state, &serde_json::from_value(arguments)?),
+        None if name == "thread_inspect" => {
+            thread_inspect(state, &serde_json::from_value(arguments)?)
+        }
         Some(Capability::ViewCatalog) => views::catalog(
             &components::read_only(state)?,
             &serde_json::from_value(arguments)?,
         ),
         _ => anyhow::bail!(
-            "this read-only observer serves only {}",
+            "this read-only observer serves only {}, thread_list, and thread_inspect",
             Capability::OBSERVE.map(Capability::name).join(", ")
         ),
     }

@@ -76,7 +76,7 @@ Behavior is also measured from traces, independently of the configured values: v
 
 **Harder / follow-up**
 - `preference` must become reachable by Wallace for `deference` to mean anything. That is a vertical slice of its own (invariant 21).
-- grundy-sim traces need a `temperament_digest` column, which is a contract change to the trace schema in `docs/components/preference.md`.
+- grundy-sim traces need a `temperament_digest` column, which is a contract change to the trace schema in `docs/runbooks/components/preference.md`.
 - Verify-class tools must be marked in capability contracts before `verify_bias` can be implemented.
 - Probability matching needs adding to `preference` as a selectable rule beside argmax.
 

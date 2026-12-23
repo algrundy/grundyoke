@@ -15,8 +15,14 @@
 //!   process. That child alone holds `<state>/writer.lock` for the run's
 //!   lifetime, reusing CPM admission, Starlark policies, Wallace's MCP path,
 //!   and `cpm::cancel`.
+//! - **Threads (decision 0018).** `POST /runs` takes an optional `thread`;
+//!   without one the worker starts a thread whose profile is the given or
+//!   default model. `POST /threads` and `POST /threads/{id}/events` are human
+//!   thread changes: they take the run slot while CPM holds the writer lock
+//!   briefly, so they answer `409 busy` while a run is active.
 //! - **Read-only observation.** `GET /runs`, `GET /runs/{id}`,
-//!   `GET /runs/{id}/events`, `GET /artifacts/{digest}`, and saved-view routes
+//!   `GET /runs/{id}/events`, `GET /threads`, `GET /threads/{id}`,
+//!   `GET /artifacts/{digest}`, and saved-view routes
 //!   read directly through CPM's read-only observer paths without taking
 //!   `writer.lock`, allowing multiple concurrent observers alongside one active
 //!   recorded run.
@@ -306,6 +312,9 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}", get(get_run))
         .route("/runs/{id}/events", get(run_events))
         .route("/runs/{id}/cancel", post(cancel_run))
+        .route("/threads", get(list_threads).post(create_thread))
+        .route("/threads/{id}", get(get_thread))
+        .route("/threads/{id}/events", post(change_thread))
         .route("/artifacts/{digest}", get(get_artifact))
         .route("/views", get(list_views))
         .route("/views/{id}", get(get_view))
@@ -376,10 +385,62 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
 }
 
 #[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct CreateRunRequest {
     objective: String,
     #[serde(default)]
     model: Option<String>,
+    /// The thread to run in. Without it, the run starts a new thread.
+    #[serde(default)]
+    thread: Option<i64>,
+}
+
+/// Takes the single run slot, or answers why it is unavailable. Thread
+/// changes take it too: they need the state's writer lock, which a running
+/// worker holds.
+fn claim_slot(state: &AppState) -> std::result::Result<(), Response> {
+    let mut slot = state.slot.lock().expect("slot lock poisoned");
+    if state.draining.load(Ordering::SeqCst) {
+        return Err(api_error(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "draining",
+            "server is shutting down and not accepting new runs",
+        ));
+    }
+    match &*slot {
+        SlotState::Idle => {
+            *slot = SlotState::Starting;
+            Ok(())
+        }
+        SlotState::Starting => Err((
+            StatusCode::CONFLICT,
+            Json(json!({
+                "code": "busy",
+                "error": "another run is currently starting on this runtime",
+                "active_run_id": Value::Null,
+                "active_state": "starting",
+            })),
+        )
+            .into_response()),
+        SlotState::Active(handle) => {
+            let active_state = if handle.cancelling {
+                "cancelling"
+            } else {
+                "running"
+            };
+            Err((
+                StatusCode::CONFLICT,
+                Json(json!({
+                    "code": "busy",
+                    "error": format!("run {} is already {active_state} on this runtime", handle.run_id),
+                    "active_run_id": handle.run_id,
+                    "active_state": active_state,
+                    "recovery_error": handle.recovery_error,
+                })),
+            )
+                .into_response())
+        }
+    }
 }
 
 struct SlotResetGuard {
@@ -418,7 +479,7 @@ async fn create_run(
     };
     let model = match body.model {
         Some(model) => match validate_model(&model) {
-            Ok(()) => model.trim().to_owned(),
+            Ok(()) => Some(model.trim().to_owned()),
             Err(error) => {
                 return api_error(
                     StatusCode::BAD_REQUEST,
@@ -427,53 +488,25 @@ async fn create_run(
                 );
             }
         },
-        None => state.config.model.clone(),
+        None => None,
     };
 
-    {
-        let mut slot = state.slot.lock().expect("slot lock poisoned");
-        if state.draining.load(Ordering::SeqCst) {
-            return api_error(
-                StatusCode::SERVICE_UNAVAILABLE,
-                "draining",
-                "server is shutting down and not accepting new runs",
-            );
-        }
-        match &*slot {
-            SlotState::Idle => *slot = SlotState::Starting,
-            SlotState::Starting => {
-                return (
-                    StatusCode::CONFLICT,
-                    Json(json!({
-                        "code": "busy",
-                        "error": "another run is currently starting on this runtime",
-                        "active_run_id": Value::Null,
-                        "active_state": "starting",
-                    })),
-                )
-                    .into_response();
+    if let Some(thread) = body.thread {
+        match thread_known(&state, thread).await {
+            Ok(true) => {}
+            Ok(false) => {
+                return api_error(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    &format!("no thread {thread}"),
+                );
             }
-            SlotState::Active(handle) => {
-                let active_state = if handle.cancelling {
-                    "cancelling"
-                } else {
-                    "running"
-                };
-                return (
-                    StatusCode::CONFLICT,
-                    Json(json!({
-                        "code": "busy",
-                        "error": format!("run {} is already {active_state} on this runtime", handle.run_id),
-                        "active_run_id": handle.run_id,
-                        "active_state": active_state,
-                        "recovery_error": handle.recovery_error,
-                    })),
-                )
-                    .into_response();
-            }
+            Err(response) => return response,
         }
     }
-
+    if let Err(response) = claim_slot(&state) {
+        return response;
+    }
     let mut guard = SlotResetGuard::new(Arc::clone(&state));
     let mut command = Command::new(&state.config.worker_exe);
     command
@@ -492,11 +525,24 @@ async fn create_run(
     if state.config.allow_full_import {
         command.arg("--allow-full-import");
     }
+    command.arg("wallace").arg("--abort-on-stdin-eof");
+    // A prompt run joins its thread and runs on the thread's profile; a model
+    // given with a thread is recorded as an override. Without a thread, the
+    // worker creates one whose profile is the given or default model.
+    match (body.thread, model) {
+        (Some(thread), model) => {
+            command.arg("--thread").arg(thread.to_string());
+            if let Some(model) = model {
+                command.arg("--model").arg(model);
+            }
+        }
+        (None, model) => {
+            command
+                .arg("--model")
+                .arg(model.unwrap_or_else(|| state.config.model.clone()));
+        }
+    }
     command
-        .arg("wallace")
-        .arg("--abort-on-stdin-eof")
-        .arg("--model")
-        .arg(&model)
         .arg("--")
         .arg(&objective)
         .stdin(Stdio::piped())
@@ -548,11 +594,8 @@ async fn create_run(
     };
 
     let mut stderr_reader = BufReader::new(stderr);
-    let startup = tokio::time::timeout(
-        STARTUP_RUN_ID_TIMEOUT,
-        wait_for_run_id(&mut stderr_reader),
-    )
-    .await;
+    let startup =
+        tokio::time::timeout(STARTUP_RUN_ID_TIMEOUT, wait_for_run_id(&mut stderr_reader)).await;
 
     let run_id = match startup {
         Ok(Ok(Some(run_id))) => run_id,
@@ -926,6 +969,7 @@ async fn send_sigterm(_pid: u32) {}
 struct RunListQuery {
     status: Option<String>,
     actor: Option<String>,
+    thread: Option<i64>,
     before: Option<i64>,
     limit: Option<u32>,
 }
@@ -968,6 +1012,7 @@ async fn list_runs(
     let args = sact::RunListArgs {
         status,
         actor,
+        thread: query.thread,
         before: query.before,
         limit: query.limit,
     };
@@ -1057,39 +1102,43 @@ async fn run_events(
     };
 
     let dir = state.config.state.clone();
-    let initial_report = match tokio::task::spawn_blocking(move || cpm::try_inspect(&dir, run_id)).await {
-        Ok(Ok(Some(report))) => report,
-        Ok(Ok(None)) => {
-            return api_error(
-                StatusCode::NOT_FOUND,
-                "not_found",
-                &format!("no run {run_id}"),
-            );
-        }
-        Ok(Err(error)) => {
-            return api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "read_failed",
-                &format!("{error:#}"),
-            );
-        }
-        Err(error) => {
-            return api_error(
-                StatusCode::INTERNAL_SERVER_ERROR,
-                "read_failed",
-                &error.to_string(),
-            );
-        }
-    };
+    let initial_report =
+        match tokio::task::spawn_blocking(move || cpm::try_inspect(&dir, run_id)).await {
+            Ok(Ok(Some(report))) => report,
+            Ok(Ok(None)) => {
+                return api_error(
+                    StatusCode::NOT_FOUND,
+                    "not_found",
+                    &format!("no run {run_id}"),
+                );
+            }
+            Ok(Err(error)) => {
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "read_failed",
+                    &format!("{error:#}"),
+                );
+            }
+            Err(error) => {
+                return api_error(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "read_failed",
+                    &error.to_string(),
+                );
+            }
+        };
 
-    let initial_cancelling = active_rx.as_ref().is_some_and(|((cancelling, _), _)| *cancelling);
+    let initial_cancelling = active_rx
+        .as_ref()
+        .is_some_and(|((cancelling, _), _)| *cancelling);
     let initial_recovery_error = active_rx.as_ref().and_then(|((_, error), _)| error.clone());
     let initial_settled = active_rx.is_none()
         && initial_report["run"]["status"]
             .as_str()
             .is_some_and(is_terminal);
-    let initial = RunSnapshot::from_report(run_id, initial_cancelling, initial_report, initial_settled)
-        .with_recovery_error(initial_recovery_error);
+    let initial =
+        RunSnapshot::from_report(run_id, initial_cancelling, initial_report, initial_settled)
+            .with_recovery_error(initial_recovery_error);
     let shutdown_rx = state.shutdown_rx.clone();
 
     let event_stream: std::pin::Pin<Box<dyn Stream<Item = Result<Event, Infallible>> + Send>> =
@@ -1115,7 +1164,11 @@ async fn run_events(
         };
 
     let mut response = Sse::new(event_stream)
-        .keep_alive(KeepAlive::new().interval(Duration::from_secs(15)).text("keep-alive"))
+        .keep_alive(
+            KeepAlive::new()
+                .interval(Duration::from_secs(15))
+                .text("keep-alive"),
+        )
         .into_response();
     response.headers_mut().insert(
         CACHE_CONTROL,
@@ -1171,7 +1224,9 @@ fn active_sse_stream(
                 if current.fingerprint != s.last.fingerprint {
                     let event_name = if current.cancelling && !s.last.cancelling {
                         "cancelling"
-                    } else if current.recovery_error.is_some() && current.recovery_error != s.last.recovery_error {
+                    } else if current.recovery_error.is_some()
+                        && current.recovery_error != s.last.recovery_error
+                    {
                         "recovery_error"
                     } else {
                         "progress"
@@ -1281,9 +1336,7 @@ fn external_sse_stream(
 }
 
 fn sse_event(name: &str, payload: &Value) -> Event {
-    Event::default()
-        .event(name)
-        .data(payload.to_string())
+    Event::default().event(name).data(payload.to_string())
 }
 
 async fn cancel_run(
@@ -1437,6 +1490,180 @@ async fn get_artifact(
 #[derive(Deserialize)]
 struct ViewListQuery {
     before: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct ThreadListQuery {
+    label: Option<String>,
+    before: Option<i64>,
+    limit: Option<u32>,
+}
+
+#[derive(Deserialize)]
+struct ThreadQuery {
+    run_offset: Option<u32>,
+    run_limit: Option<u32>,
+}
+
+/// Whether a thread exists, read without the writer lock.
+async fn thread_known(state: &AppState, thread: i64) -> std::result::Result<bool, Response> {
+    if thread <= 0 {
+        return Ok(false);
+    }
+    let dir = state.config.state.clone();
+    let args = sact::ThreadInspectArgs {
+        thread,
+        run_offset: None,
+        run_limit: Some(1),
+    };
+    match tokio::task::spawn_blocking(move || cpm::thread_inspect(&dir, &args)).await {
+        Ok(Ok(_)) => Ok(true),
+        Ok(Err(error)) if format!("{error:#}").contains(&format!("no thread {thread}")) => {
+            Ok(false)
+        }
+        Ok(Err(error)) => Err(api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "read_failed",
+            &format!("{error:#}"),
+        )),
+        Err(error) => Err(api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "read_failed",
+            &error.to_string(),
+        )),
+    }
+}
+
+async fn list_threads(
+    State(state): State<Arc<AppState>>,
+    Query(query): Query<ThreadListQuery>,
+) -> Response {
+    let args = sact::ThreadListArgs {
+        label: query.label,
+        before: query.before,
+        limit: query.limit,
+    };
+    let dir = state.config.state.clone();
+    read_response(tokio::task::spawn_blocking(move || cpm::thread_list(&dir, &args)).await)
+}
+
+async fn get_thread(
+    State(state): State<Arc<AppState>>,
+    AxumPath(thread): AxumPath<i64>,
+    Query(query): Query<ThreadQuery>,
+) -> Response {
+    match thread_known(&state, thread).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                &format!("no thread {thread}"),
+            );
+        }
+        Err(response) => return response,
+    }
+    let args = sact::ThreadInspectArgs {
+        thread,
+        run_offset: query.run_offset,
+        run_limit: query.run_limit,
+    };
+    let dir = state.config.state.clone();
+    read_response(tokio::task::spawn_blocking(move || cpm::thread_inspect(&dir, &args)).await)
+}
+
+async fn create_thread(
+    State(state): State<Arc<AppState>>,
+    Json(mut body): Json<sact::ThreadNewArgs>,
+) -> Response {
+    if body.model.is_none() {
+        body.model = Some(state.config.model.clone());
+    }
+    let dir = state.config.state.clone();
+    change_under_slot(
+        state,
+        move || cpm::thread_new(&dir, &body),
+        StatusCode::CREATED,
+    )
+    .await
+}
+
+async fn change_thread(
+    State(state): State<Arc<AppState>>,
+    AxumPath(thread): AxumPath<i64>,
+    Json(body): Json<sact::ThreadChangeArgs>,
+) -> Response {
+    match thread_known(&state, thread).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                &format!("no thread {thread}"),
+            );
+        }
+        Err(response) => return response,
+    }
+    let dir = state.config.state.clone();
+    change_under_slot(
+        state,
+        move || cpm::thread_change(&dir, thread, &body),
+        StatusCode::OK,
+    )
+    .await
+}
+
+/// Runs a human thread change while holding the run slot, so no worker
+/// starts while CPM briefly takes the writer lock.
+async fn change_under_slot(
+    state: Arc<AppState>,
+    change: impl FnOnce() -> Result<Value> + Send + 'static,
+    success: StatusCode,
+) -> Response {
+    if let Err(response) = claim_slot(&state) {
+        return response;
+    }
+    let _guard = SlotResetGuard::new(Arc::clone(&state));
+    match tokio::task::spawn_blocking(change).await {
+        Ok(Ok(value)) => (success, Json(value)).into_response(),
+        Ok(Err(error)) => {
+            let message = format!("{error:#}");
+            if message.contains("another Grundyoke process is using this state directory") {
+                return (
+                    StatusCode::CONFLICT,
+                    Json(json!({
+                        "code": "busy",
+                        "error": message,
+                        "active_run_id": Value::Null,
+                        "active_state": "external_writer",
+                    })),
+                )
+                    .into_response();
+            }
+            api_error(StatusCode::BAD_REQUEST, "invalid_request", &message)
+        }
+        Err(error) => api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "write_failed",
+            &error.to_string(),
+        ),
+    }
+}
+
+fn read_response(result: std::result::Result<Result<Value>, tokio::task::JoinError>) -> Response {
+    match result {
+        Ok(Ok(value)) => Json(value).into_response(),
+        Ok(Err(error)) => api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            &format!("{error:#}"),
+        ),
+        Err(error) => api_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "read_failed",
+            &error.to_string(),
+        ),
+    }
 }
 
 async fn list_views(
@@ -1665,9 +1892,7 @@ fn validate_model(raw: &str) -> Result<()> {
         "model name must not start with '-'"
     );
     ensure!(
-        trimmed
-            .bytes()
-            .all(|byte| (0x21..=0x7e).contains(&byte)),
+        trimmed.bytes().all(|byte| (0x21..=0x7e).contains(&byte)),
         "model name must contain printable non-whitespace ASCII characters"
     );
     Ok(())

@@ -3,8 +3,8 @@
 - Status: Proposed
 - Date: 2026-12-22
 - Decided by: pending
-- Work item: [0014 — Remote Wallace execution](../../work/active/0014-remote-wallace.md)
-- Runbook: [Remote Wallace execution](../remote.md)
+- Work item: [0014 — Remote Wallace execution](../plans/active/0014-remote-wallace.md)
+- Runbook: [Remote Wallace execution](../runbooks/remote.md)
 - Extends: [0007](0007-electron-desktop.md) (Electron desktop lifetime in remote mode), [0008](0008-dataset-queries-and-capability-contracts.md) (read-only observer path), [0009](0009-saved-results-and-query-executors.md) (saved results and observer views)
 
 ## Context

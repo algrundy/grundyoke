@@ -198,6 +198,8 @@ function receipt(report) {
   const recorded = run.status === 'completed' ? parseResult(run.result) : null;
   return {
     runId: run.id,
+    threadId: Number.isSafeInteger(run.thread_id) ? run.thread_id : null,
+    model: typeof run.model === 'string' ? run.model : '',
     status: run.status,
     objective: run.objective,
     answer: recorded && typeof recorded.answer === 'string' ? recorded.answer : '',
@@ -262,6 +264,9 @@ class GrundyokeRuns {
     this.pollMs = pollMs;
     this.graceMs = graceMs;
     this.active = null;
+    // The window's thread (decision 0018). The first question starts it on
+    // the configured model; later questions join it and run on its profile.
+    this.thread = null;
   }
 
   ready() {
@@ -280,7 +285,7 @@ class GrundyokeRuns {
       activity: this.active.activity,
       cancelling: this.active.cancelling
     };
-    return { ready: this.ready(), mode: 'local', model: this.config.model, state: this.config.state, active };
+    return { ready: this.ready(), mode: 'local', model: this.config.model, state: this.config.state, thread: this.thread, active };
   }
 
   stateArgs() {
@@ -293,7 +298,8 @@ class GrundyokeRuns {
     if (!this.ready()) throw new Error('Grundyoke is not available. Start the desktop with run-grundyoke.py.');
     const args = [...this.stateArgs()];
     if (this.config.fullImport) args.push('--allow-full-import');
-    args.push('wallace', '--model', this.config.model, '--', text);
+    if (this.thread) args.push('wallace', '--thread', String(this.thread), '--', text);
+    else args.push('wallace', '--model', this.config.model, '--', text);
     const child = spawn(this.config.binary, args, { env: this.env, stdio: ['ignore', 'pipe', 'pipe'] });
     const active = {
       child,
@@ -330,6 +336,11 @@ class GrundyokeRuns {
     const lines = (active.stderrLine + text).split('\n');
     active.stderrLine = lines.pop();
     for (const line of lines) {
+      const thread = /^Grundyoke thread (\d+) /.exec(line.trim());
+      if (thread && this.active === active) {
+        this.thread = Number(thread[1]);
+        this.publish({ type: 'thread', threadId: this.thread });
+      }
       const match = /^Grundyoke run (\d+)$/.exec(line.trim());
       if (match && active.runId === null) {
         active.runId = Number(match[1]);

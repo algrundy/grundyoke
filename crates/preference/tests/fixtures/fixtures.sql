@@ -6,7 +6,7 @@
 --
 --     cd crates/preference/tests/fixtures && duckdb < fixtures.sql
 --
--- Every fixture uses the trace schema in docs/components/preference.md.
+-- Every fixture uses the trace schema in docs/runbooks/components/preference.md.
 -- Reference time T0 = 2026-12-01 00:00:00. Every test that uses decay sets
 -- `now` to T0.
 

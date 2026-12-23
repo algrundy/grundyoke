@@ -22,5 +22,5 @@ A single source repository would simplify coordinated source changes and couple 
 ## Consequences
 
 - Codiak still owns the integration tests and pins the component ABI and release-format dependencies. Component receipts pin the exact approved release and artifacts.
-- The verified external WASM path accepts signed release objects from a local directory. Direct MinIO retrieval and revocation remain follow-up work. See the [capability components runbook](../components/capabilities.md).
-- The [native Sact runbook](../components/native-services.md) covers the independently started Vextract proof. Managed startup and parking remain follow-up work.
+- The verified external WASM path accepts signed release objects from a local directory. Direct MinIO retrieval and revocation remain follow-up work. See the [capability components runbook](../runbooks/components/capabilities.md).
+- The [native Sact runbook](../runbooks/components/native-services.md) covers the independently started Vextract proof. Managed startup and parking remain follow-up work.

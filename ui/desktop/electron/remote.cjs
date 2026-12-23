@@ -79,6 +79,8 @@ class RemoteGrundyokeRuns {
     this.timeoutMs = timeoutMs;
     this.active = null;
     this.closed = false;
+    // The window's thread (decision 0018), started by its first question.
+    this.thread = null;
     this.serverModel = config.model || '';
     this.configError = '';
     this.baseUrl = '';
@@ -181,6 +183,7 @@ class RemoteGrundyokeRuns {
         mode: 'remote',
         model: this.config.model || this.serverModel || '…',
         state: this.baseUrl,
+        thread: this.thread,
         active: this.activeSummary(),
         busy: Boolean(health.busy),
         draining: Boolean(health.draining),
@@ -223,11 +226,17 @@ class RemoteGrundyokeRuns {
   async ask(question) {
     const text = validQuestion(question);
     if (this.active) throw new Error('Wallace is already working on a question');
+    // Later questions join the window's thread and run on its profile.
     const payload = { objective: text };
-    if (this.config.model) payload.model = this.config.model;
+    if (this.thread) payload.thread = this.thread;
+    else if (this.config.model) payload.model = this.config.model;
     const { body } = await this.requestJson('POST', '/runs', payload);
     const runId = body.run_id;
     const snapshot = body.snapshot;
+    if (!this.thread && Number.isSafeInteger(snapshot?.run?.thread_id)) {
+      this.thread = snapshot.run.thread_id;
+      this.publish({ type: 'thread', threadId: this.thread });
+    }
     const active = {
       runId,
       question: text,

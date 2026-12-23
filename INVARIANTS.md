@@ -12,7 +12,7 @@ Wallace must be capable of retrieving relevant information from previous convers
 ### 03 — Wallace's intentions must be explicit.
 
 Objectives, planned actions, outstanding tasks, blockers, and completion criteria must be represented outside the model. Wallace must not silently abandon objectives or depend on recalling an earlier instruction from a conversation.
-II. Components and execution
+## II. Components and execution
 
 ### 04 — Capabilities are components, not services.
 
@@ -39,6 +39,26 @@ When a task can reliably be accomplished through deterministic computation, Grun
 Components must be capable of exchanging substantial amounts of data without passing that data through Wallace's context window. Wallace should be able to inspect schemas, summaries, samples, references, and relevant subsets while components operate directly on the underlying data.
 
 This is something I would absolutely preserve from Valle. We don't want Wallace reading a million FEC records when he could instruct a component to aggregate them.
+
+### 25 — Data is transient; tools are configurable and reusable, not hard-coded.
+
+*Added by [decision 0020](docs/decisions/0020-transient-data-configurable-tools.md) (Accepted 2026-12-23).*
+
+The datasets, schemas, sources, and questions Grundyoke works with change and may be short-lived. Code must not encode a particular dataset, schema, column name, value, label format, or sequence of steps.
+
+Components provide general operations that compose, such as acquire, define, publish, link, query, save, and view. Each one is reusable across data and extensible without being rewritten. How to apply them is left to Wallace, which infers it at run time from the data, its documentation, the catalog, and the receipts. What cannot be inferred is configuration, such as policies, profiles, temperaments, and registered capabilities, not a constant in code.
+
+Hard-code only what the other invariants require:
+
+- authority and policy (13);
+- observability, history, and provenance (09, 12, 15);
+- visible failure (16);
+- the bounds that protect the system and keep data out of the model's context (08);
+- the deterministic execution of what Wallace chose (07).
+
+A fixed rule that remains must state which of these it serves.
+
+Unless a caller narrows it, an operation covers the whole of its source. Samples, prefixes, and caps are explicit choices, and they appear in the receipt.
 
 ## III. Human agency and transparency
 
@@ -133,7 +153,7 @@ Developers must be willing to delete unnecessary implementations rather than con
 
 ### 24 — Architectural change begins as a decision.
 
-*Added by [decision 0017](docs/decisions/0017-decisions-before-implementation.md) (Proposed; binding once accepted).*
+*Added by [decision 0017](docs/decisions/0017-decisions-before-implementation.md) (Accepted 2026-12-23).*
 
 Changes to contracts, crate or repository boundaries, dependency edges, ownership of durable state, operational boundaries, the evaluation or enforcement of policies, recipes and temperaments, or these invariants must be proposed as a decision record before they are implemented. Invariants change only through such a record.
 

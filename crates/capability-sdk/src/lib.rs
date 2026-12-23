@@ -8,7 +8,7 @@
 //! Components receive typed handles only; they never receive object-store,
 //! network, or database credentials. Build with
 //! `--target wasm32-unknown-unknown`, wrap with `wasm-tools component new`,
-//! and publish with `grundyctl` (see `docs/components/capabilities.md`).
+//! and publish with `grundyctl` (see `docs/runbooks/components/capabilities.md`).
 //!
 //! Export a component with
 //! `capability_sdk::export!(MyComponent with_types_in capability_sdk);`.
