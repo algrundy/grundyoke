@@ -37,12 +37,14 @@ The launcher stays in the terminal until the window closes. The app shows its wi
 - **Cancel.** **Cancel** stops the run. Grundyoke records the run and any unfinished attempt as `cancelled`. Anything an attempt had already committed stays committed.
 - **Outcome.** A completed run shows Wallace's answer as Markdown, with a receipt line: run ID, status, tool-call count, and elapsed time. A failed, cancelled, or interrupted run shows the error CPM recorded, every failed attempt with its error, and the run ID.
 - **Activity.** **Open receipt** shows the run's attempts in the Activity panel, with their arguments and errors and any revisions or links the run created.
-- **Analytics.** Open **Analytics** beside **Views** to see distinct runs started or opened in this window. Click a run outcome or tool to filter the timeline below, then open a receipt or saved view from its run. Tool usage counts failed and denied attempts separately. Recorded tool time sums attempts with both start and finish timestamps. The timeline also shows the elapsed time for finished runs. While Wallace works, the view observes its committed receipt through the same read-only path as Activity. The model label describes new submissions. This grouping lasts as long as the window, and the original run records remain available to reopen.
-- **Reopen.** Under **Open a run**, enter any run ID from this state, including runs from the CLI or `run-fec.py`. The recorded question, answer or error, and activity load from CPM.
+- **Threads.** Choose a thread to restore its prompts, answers, failures and view links. New thread clears the selection. The next prompt creates a thread. Labels are read-only. Unthreaded lists older and operator runs. At narrow widths, use Threads and Runs in the header.
+- **Runs.** In the right column, click a status, model or tool to filter the timeline. Click again to clear. Open a run for Activity. Save as view records a human run and freezes one chart. Choose the chart and confirm its title. CPM appends the UTC time.
+- **Views.** The center lists saved views by thread with the current group expanded. Open a chart or graph and follow it back to its run. Conversation returns to the prompts.
+- **Reopen.** Enter a run ID in the right column for its receipt. Select its thread on the left to restore the full conversation.
 
 Each question is a prompt run of the window's thread ([threads](components/threads.md), decision [0018](../decisions/0018-thread-centric-analytics.md)). The first question starts the thread on the window's model. Later questions join it and run on the thread's profile. The header shows the thread, and each receipt line shows the model that ran the question. A new window starts a new thread.
 
-Each run is still its own model context: a thread does not yet carry earlier answers into the next run. Include an earlier dataset, link, or run ID when it matters to a follow-up. The thread and its runs are saved; the window's conversation is not yet restored from them.
+Each run is still its own model context: a thread does not yet carry earlier answers into the next run. Include an earlier dataset, link, or run ID when it matters to a follow-up. Reopen a thread after restart to read the full receipts again.
 
 ## How it works
 
@@ -53,7 +55,7 @@ Each run is still its own model context: a thread does not yet carry earlier ans
 | Runs (local) | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace` (`--model` for the window's first question, `--thread T` after it), reads `Grundyoke run N` and `Grundyoke thread T` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
 | Runs (remote) | `ui/desktop/electron/remote.cjs` | Connects to `grundyoke serve` over loopback HTTP/SSE with a `0600` bearer token kept in the main process. Sends the window's thread with later questions. Closing the window detaches subscriptions without cancelling; only explicit **Cancel** sends `POST /runs/{id}/cancel`. |
 | Preload | `ui/desktop/electron/preload.cjs` | Bridges run status, question submission, cancellation, run receipts, saved views, and external links. |
-| Renderer | `ui/desktop/src/` | `WallacePane.svelte` holds the conversation, working indicator, composer, and Activity panel. `TimelinePane.svelte` orders and filters the current window's receipts. `RunAnalytics.svelte` counts the recorded outcomes and tool attempts, and sums available tool durations. `WallaceMarkdown.svelte` and `markdown.js` render replies. They are adapted from Vux's `WallacePaneView`, `WallaceMarkdown`, and `wallace-markdown.ts`. `app.css` holds Vux's palette. |
+| Renderer | `ui/desktop/src/` | `WallacePane.svelte` owns selection, conversation, composer and Activity. `ThreadsSidebar.svelte` lists the directory. `threads.js` follows page cursors, sorts by activity and groups views. `TimelinePane.svelte` filters the selected timeline and `RunAnalytics.svelte` draws CPM counts. `ViewsPane.svelte` opens the unchanged result behind a view. |
 
 Only one question runs at a time. Grundyoke's writer lock allows one writer per state directory. While a question runs, `run-fec.py` or `grundyoke call` against the same state fails at once with "another Grundyoke process is using this state directory", and a question sent while another writer runs fails the same way. Reopening a run is read-only and works during a run.
 
@@ -62,13 +64,13 @@ Only one question runs at a time. Grundyoke's writer lock allows one writer per 
 - **Grundyoke cannot start a run**, for example because another process holds the writer lock. The window shows Grundyoke's error with no run ID.
 - **The model or a tool fails.** The run is `failed`, and the window shows the recorded error and the failed attempts.
 - **A cancelled run does not exit within 10 seconds.** It is killed, and the window says the run has no recorded outcome. The next Grundyoke process records it as `interrupted`.
-- **The window is closed during a run.** Closing cancels the run first, then quits.
+- **The window is closed during a run.** Closing cancels a local run. Remote runs continue.
 - **Inspection fails during a run.** Polling retries. The outcome is read again when the run ends.
 
 ### Changing or removing it
 
 - Add an IPC operation in `main.cjs`, `preload.cjs`, and the renderer together. Keep each operation fixed and validated. Do not expose a generic command runner.
-- The desktop depends only on the CLI's `wallace` and `inspect` commands, the `Grundyoke run N` and `Grundyoke thread T` stderr lines, and `inspect`'s JSON. A change to any of those must update `grundyoke.cjs` and its tests.
+- The desktop uses the CLI's `thread`, `runs`, `observe`, `wallace` and `inspect` commands, the `Grundyoke run N` and `Grundyoke thread T` stderr lines, and `inspect`'s JSON. A change to any of those must update `grundyoke.cjs` and its tests.
 - To remove the desktop, delete `ui/desktop/` and `run-grundyoke.py`. Grundyoke's CLI is unaffected.
 
 ### Tests

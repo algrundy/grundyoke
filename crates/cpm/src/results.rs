@@ -402,11 +402,7 @@ impl SavedQuery {
 #[test]
 fn migration_preserves_result_chain_and_triggers() -> Result<()> {
     let mut db = Connection::open_in_memory()?;
-    db.execute_batch(
-        "PRAGMA foreign_keys=ON;
-        CREATE TABLE dataset_revisions(id INTEGER PRIMARY KEY,table_name TEXT,scope TEXT);
-        INSERT INTO dataset_revisions(id) VALUES(7);",
-    )?;
+    db.execute_batch("PRAGMA foreign_keys=ON;")?;
     let tx = db.transaction()?;
     let schema = include_str!("schema.sql");
     let start = schema.find("    source_thread INTEGER").unwrap();
@@ -418,6 +414,10 @@ fn migration_preserves_result_chain_and_triggers() -> Result<()> {
     ))?;
     tx.execute_batch("INSERT INTO runs(actor,objective,full_granted) VALUES('human','test',0);
         INSERT INTO attempts(run_id,capability,version,arguments,effect) VALUES(1,'dataset_query','1','{}','read'),(1,'dataset_query','1','{}','read');
+        INSERT INTO policies VALUES('p','policy');
+        INSERT INTO table_definitions(name,digest,definition) VALUES('test','d','{}');
+        INSERT INTO dataset_revisions(id,definition_id,table_name,scope,source_sha256,source_url,member,normalizer,limit_key,coverage,policy_sha256,decision,attempt_id)
+        VALUES(7,1,'test','all','s','url','m','n',0,'all','p','ok',1);
         INSERT INTO artifacts(digest,bytes,origin) VALUES('d',0,'test');
         INSERT INTO query_results(id,attempt_id,digest,rows,bytes,columns,dialect,sql,sql_sha256,source_revision,source_result,coverage_note)
         VALUES(4,1,'d',0,0,'[]','sql','q','s',7,NULL,'all'),(9,2,'d',0,0,'[]','sql','q','s',NULL,4,'all');")?;

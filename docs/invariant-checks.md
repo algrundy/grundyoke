@@ -35,7 +35,7 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | Invariant | Coverage | Checks | Not covered |
 |---|---|---|---|
 | 01 Continuity independent of the model | Partial | `inspect_reports_receipts_references_and_the_recorded_state`, `unexpected_crash_recovers_interrupted_run_on_restart`, `a_prompt_without_a_thread_starts_one_and_later_prompts_join_it` (each run records its model) | Objectives, tasks, and discoveries are not yet represented outside the model. |
-| 02 Wallace can reconstruct his working context | Partial | `list_filters_by_typed_status_and_actor`, `threads_hold_prompt_runs_and_change_only_between_runs`, and the recorded preamble digest | The thread context is not assembled yet (0018 slice 2). |
+| 02 Wallace can reconstruct his working context | Partial | `list_filters_by_typed_status_and_actor`, `threads_hold_prompt_runs_and_change_only_between_runs`, desktop “directory and timeline follow cursors, restore failures and group by owner”, and the recorded preamble digest | The thread context is not assembled yet (0018 slice 2). |
 | 03 Intentions are explicit | Gap | — | Objectives, planned actions, and blockers are not recorded as state. |
 
 ### II. Components and execution
@@ -53,10 +53,10 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 
 | Invariant | Coverage | Checks | Not covered |
 |---|---|---|---|
-| 09 Operational work is observable | Checked | `every_capability_has_a_contract_with_its_attempt_reference`, `cancel_records_the_run_and_its_unfinished_attempts`, `lifecycle_auth_busy_multi_observer_disconnect_and_reconnect`, MCP suite "the receipt records SQL, revision, coverage, and source digest" and "every out-of-revision statement is refused and recorded as denied" | — |
+| 09 Operational work is observable | Checked | `summary_snapshot_has_lineage_and_excludes_itself`, `every_capability_has_a_contract_with_its_attempt_reference`, `cancel_records_the_run_and_its_unfinished_attempts`, `lifecycle_auth_busy_multi_observer_disconnect_and_reconnect`, MCP suite "the receipt records SQL, revision, coverage, and source digest" and "every out-of-revision statement is refused and recorded as denied" | — |
 | 10 Humans are first-class participants | Review only | The human CLI and MCP paths call the same tools as Wallace (MCP suite) | — |
 | 11 Humans can augment and revise Wallace's work | Gap | — | There is no human revision path for findings yet. Human notes come with 0018 slice 3. |
-| 12 Revision does not destroy history | Checked | `publication_is_validated_idempotent_and_append_only`, `dataset_policy_allows_only_pinned_appends`, `links_pin_revisions_and_report_misses`, `objects_are_immutable`, `a_run_keeps_its_thread_and_thread_events_are_kept`, the `query_results` and `saved_queries` immutability triggers | — |
+| 12 Revision does not destroy history | Checked | `publication_is_validated_idempotent_and_append_only`, `dataset_policy_allows_only_pinned_appends`, `links_pin_revisions_and_report_misses`, `objects_are_immutable`, `a_run_keeps_its_thread_and_thread_events_are_kept`, `migration_preserves_result_chain_and_triggers`, the `query_results` and `saved_queries` immutability triggers | — |
 | 13 Authority remains with the human | Checked | `component_policy_requires_an_approved_release_and_known_actor`, `query_policy_allows_only_published_sources_in_known_dialects`, `dataset_policy_allows_only_pinned_appends`, `input_handles_require_the_read_grant_and_stay_in_scope`, `refuses_non_loopback_bind_and_loose_token_permissions` | That thread changes are human-only is enforced because no MCP tool exists, not by a test. |
 
 ### IV. Evidence and knowledge
@@ -64,8 +64,8 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | Invariant | Coverage | Checks | Not covered |
 |---|---|---|---|
 | 14 Evidence, inference, and speculation stay distinguishable | Partial | `rows_are_checked_against_each_claim`, `documentation_is_parsed_from_retained_bytes`, `coverage_notes_state_prefix_samples` | Wallace's answer text is not checked. |
-| 15 Findings are traceable | Partial | `linked_case.py` lineage checks, MCP suite "a result saved from a result records its lineage", `artifacts_endpoint_serves_only_recorded_digests`, `a_linked_result_keeps_its_rows_order_and_unmatched_keys` | Claims in answers are not linked to receipts automatically. |
-| 16 Operational failures are visible | Checked | `explicit_cancellation_settles_and_admits_next_run`, `blocked_cancellation_settlement_keeps_admission_busy_until_recorded`, `stubborn_cancel_keeps_slot_occupied_until_sigkill_and_recovery`, `unexpected_crash_recovers_interrupted_run_on_restart`, `a_glob_matching_nothing_is_an_error`, `unsampleable_posteriors_are_errors`, desktop "a failure surfaces the recorded error, the failed attempt, and the run ID", MCP suite timeout and memory-limit checks | — |
+| 15 Findings are traceable | Partial | `summary_snapshot_has_lineage_and_excludes_itself`, `linked_case.py` lineage checks, MCP suite "a result saved from a result records its lineage", `artifacts_endpoint_serves_only_recorded_digests`, `a_linked_result_keeps_its_rows_order_and_unmatched_keys` | Claims in answers are not linked to receipts automatically. |
+| 16 Operational failures are visible | Checked | `threads_hold_prompt_runs_and_change_only_between_runs` (409 during a run), `explicit_cancellation_settles_and_admits_next_run`, `blocked_cancellation_settlement_keeps_admission_busy_until_recorded`, `stubborn_cancel_keeps_slot_occupied_until_sigkill_and_recovery`, `unexpected_crash_recovers_interrupted_run_on_restart`, `a_glob_matching_nothing_is_an_error`, `unsampleable_posteriors_are_errors`, desktop "a failure surfaces the recorded error, the failed attempt, and the run ID", MCP suite timeout and memory-limit checks | — |
 
 ### V. Development and maintainability
 
