@@ -207,6 +207,7 @@ class RemoteGrundyokeRuns {
     if (this.closed) return null;
     if (this.active && this.active.runId === id) return this.active;
     this.detachCurrent();
+    this.thread = report?.run?.thread_id ?? null;
     const active = {
       runId: id,
       question: report?.run?.objective || `Run ${id}`,
@@ -401,8 +402,30 @@ class RemoteGrundyokeRuns {
     return receipt(body);
   }
 
-  async listViews(before) {
-    const query = before == null ? '' : `?before=${validRunId(before, 'view')}`;
+  selectThread(thread) {
+    if (this.active) throw new Error('A run is active');
+    this.thread = thread == null ? null : validRunId(thread, 'thread');
+    return this.thread;
+  }
+
+  async listThreads(before) {
+    const query = before == null ? '' : '?before=' + validRunId(before, 'thread');
+    return (await this.requestJson('GET', '/threads' + query)).body;
+  }
+
+  async openThread(thread, offset = 0) {
+    return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}?run_offset=${offset}`)).body;
+  }
+
+  async saveThreadView(thread, chart, title) {
+    return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/views`, { chart, title })).body;
+  }
+
+  async listViews(before, thread) {
+    const params = new URLSearchParams();
+    if (before != null) params.set('before', validRunId(before, 'view'));
+    if (thread != null) params.set('thread', validRunId(thread, 'thread'));
+    const query = params.size ? '?' + params : '';
     const { body } = await this.requestJson('GET', `/views${query}`);
     return body;
   }

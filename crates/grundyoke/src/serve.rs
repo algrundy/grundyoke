@@ -314,6 +314,7 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/cancel", post(cancel_run))
         .route("/threads", get(list_threads).post(create_thread))
         .route("/threads/{id}", get(get_thread))
+        .route("/threads/{id}/views", post(save_thread_view))
         .route("/threads/{id}/events", post(change_thread))
         .route("/artifacts/{digest}", get(get_artifact))
         .route("/views", get(list_views))
@@ -1489,6 +1490,7 @@ async fn get_artifact(
 
 #[derive(Deserialize)]
 struct ViewListQuery {
+    thread: Option<i64>,
     before: Option<i64>,
 }
 
@@ -1588,6 +1590,31 @@ async fn create_thread(
     .await
 }
 
+async fn save_thread_view(
+    State(state): State<Arc<AppState>>,
+    AxumPath(thread): AxumPath<i64>,
+    Json(body): Json<sact::thread::ThreadViewArgs>,
+) -> Response {
+    match thread_known(&state, thread).await {
+        Ok(true) => {}
+        Ok(false) => {
+            return api_error(
+                StatusCode::NOT_FOUND,
+                "not_found",
+                &format!("no thread {thread}"),
+            );
+        }
+        Err(response) => return response,
+    }
+    let dir = state.config.state.clone();
+    change_under_slot(
+        state,
+        move || cpm::thread_save_view(&dir, thread, &body),
+        StatusCode::CREATED,
+    )
+    .await
+}
+
 async fn change_thread(
     State(state): State<Arc<AppState>>,
     AxumPath(thread): AxumPath<i64>,
@@ -1670,7 +1697,14 @@ async fn list_views(
     State(state): State<Arc<AppState>>,
     Query(query): Query<ViewListQuery>,
 ) -> Response {
-    let args = match query.before {
+    if query.thread.is_some_and(|id| id <= 0) {
+        return api_error(
+            StatusCode::BAD_REQUEST,
+            "invalid_request",
+            "thread must be positive",
+        );
+    }
+    let mut args = match query.before {
         Some(before) if before <= 0 => {
             return api_error(
                 StatusCode::BAD_REQUEST,
@@ -1681,6 +1715,7 @@ async fn list_views(
         Some(before) => json!({ "before": before }),
         None => json!({}),
     };
+    args["thread"] = json!(query.thread);
     let dir = state.config.state.clone();
     match tokio::task::spawn_blocking(move || cpm::observe(&dir, "view_catalog", args)).await {
         Ok(Ok(value)) => Json(value).into_response(),

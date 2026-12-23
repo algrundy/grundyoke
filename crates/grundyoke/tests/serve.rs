@@ -1272,6 +1272,16 @@ async fn threads_hold_prompt_runs_and_change_only_between_runs() {
     assert_eq!(first_run["preamble_sha256"].as_str().unwrap().len(), 64);
     llm.wait_for_turn2(1).await;
 
+    assert_eq!(
+        post(
+            &format!("/threads/{thread}/views"),
+            json!({"chart":"status"})
+        )
+        .await
+        .unwrap()
+        .status(),
+        409
+    );
     // While the run is active, a thread change answers busy and changes nothing.
     let busy = post(
         &format!("/threads/{thread}/events"),

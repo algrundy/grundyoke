@@ -59,6 +59,7 @@ pub use local::{Actor, Coordinator, Run, cancel, inspect, recover, try_inspect};
 pub use results::{dataset_catalog, result_page};
 pub use runs::{run_inspect, run_list};
 pub use threads::{Admission, Prompt, thread_change, thread_inspect, thread_list, thread_new};
+pub use views::thread_save_view;
 
 /// Read the same bounded records from MCP and the local CLI without a writer.
 pub fn observe(

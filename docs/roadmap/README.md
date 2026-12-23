@@ -14,14 +14,15 @@ Last updated 2026-12-23.
 
 ## Next, in proposed order
 
-1. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
-2. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
-3. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
-4. **0018 slice 5: desktop thread list, thread analytics, and profile controls.**
-5. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
-6. **0016: remove the external Sact service path.**
-7. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
-8. **0013 capability registry** (design only so far).
+1. **0018 slice 5, first part: the desktop thread viewer** ([plan 0016](../plans/active/0016-thread-viewer.md)). Moved ahead by the lead on 2026-12-23: threads on the left, views grouped by thread, thread summaries saved as views, runs on the right. Profile controls stay for later. Needs a 0018 amendment for summaries as views first.
+2. **0018 slice 2: rolling context and reruns.** Depends on slice 1. Makes threads carry their history and gives controlled model comparisons.
+3. **0018 slice 3: the notepad and leaving notices.** Depends on slice 2.
+4. **0018 slice 4: catalog isolation.** Can follow slice 1 directly if experiments need it sooner.
+5. **0018 slice 5, rest: profile controls, labels and renaming in the desktop.**
+6. **0020 follow-up review** of existing hard-coding (preamble FEC sentences, `fec_import`, `max_rows` defaults, prefix-default publication, `sact::query` constants, `sact::Dataset` variants).
+7. **0016: remove the external Sact service path.**
+8. **0015 temperament**, after 0018's profiles exist and `preference` is reachable by Wallace (0010). Implementation and experimental validation are separate milestones.
+9. **0013 capability registry** (design only so far).
 
 ## Backlog
 

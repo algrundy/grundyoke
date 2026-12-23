@@ -247,3 +247,19 @@ pub struct JoinedRow {
     pub left: Vec<Option<String>>,
     pub right: Vec<Option<String>>,
 }
+
+/// Write a bounded frequency table. Labels are data, including model names.
+pub fn write_counts(path: &Path, rows: &[(String, i64)]) -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    db.execute_batch("CREATE TABLE counts(label VARCHAR, frequency BIGINT)")?;
+    let mut insert = db.prepare("INSERT INTO counts VALUES (?,?)")?;
+    for (label, n) in rows {
+        insert.execute(params![label, n])?;
+    }
+    let file = path
+        .to_str()
+        .context("non UTF-8 Parquet path")?
+        .replace('\'', "''");
+    db.execute_batch(&format!("COPY counts TO '{file}' (FORMAT PARQUET)"))?;
+    Ok(())
+}

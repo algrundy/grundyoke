@@ -11,6 +11,15 @@ const recordFile = (id) => path.join(state, `run-${id}.json`);
 const save = (record) => fs.writeFileSync(recordFile(record.run.id), JSON.stringify(record));
 const attempt = (id, capability, status, output = null) => ({ id, capability, status, arguments: { link: 2 }, output, decision: 'allowed', started_at: '2026-12-12 18:45:08', finished_at: null });
 
+if (args[2] === 'thread' || args[2] === 'observe') {
+  const result = args[3] === 'list' ? { threads: [{ thread_id: 8 }] }
+    : args[3] === 'show' ? { thread_id: Number(args[4]), runs: [] }
+    : args[3] === 'save-view' ? { chart: args[6], thread_id: Number(args[4]) }
+    : JSON.parse(args[4]);
+  console.log(JSON.stringify(result));
+  process.exit(0);
+}
+
 if (args.includes('inspect')) {
   const id = args[args.indexOf('inspect') + 1];
   if (!fs.existsSync(recordFile(id))) {

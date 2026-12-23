@@ -90,6 +90,20 @@ pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64)
 
 pub(crate) fn catalog(db: &Connection, args: &ViewCatalogArgs) -> Result<Value> {
     const PAGE_SIZE: usize = 25;
+    ensure!(
+        args.thread.is_none_or(|id| id > 0),
+        "thread must be positive"
+    );
+    let thread = if crate::threads::migrated(db)? {
+        "r.thread_id"
+    } else {
+        "NULL"
+    };
+    let select = format!(
+        "SELECT json_set(json_extract(a.output,'$.result'),'$.thread_id',{thread})
+        FROM attempts a JOIN runs r ON r.id=a.run_id
+        WHERE a.capability='view_save' AND a.status='completed' AND (?1 IS NULL OR {thread}=?1)"
+    );
     if let Some(id) = args.view {
         ensure!(
             id > 0 && args.before.is_none(),
@@ -97,22 +111,19 @@ pub(crate) fn catalog(db: &Connection, args: &ViewCatalogArgs) -> Result<Value> 
         );
         let output: String = db
             .query_row(
-                "SELECT json_extract(output, '$.result') FROM attempts
-                 WHERE id=?1 AND capability='view_save' AND status='completed'",
-                [id],
+                &format!("{select} AND a.id=?2"),
+                params![args.thread, id],
                 |row| row.get(0),
             )
             .optional()?
             .with_context(|| format!("no saved view {id}"))?;
         return Ok(serde_json::from_str(&output)?);
     }
-    let mut statement = db.prepare(
-        "SELECT json_extract(output, '$.result') FROM attempts
-         WHERE capability='view_save' AND status='completed' AND (?1 IS NULL OR id<?1)
-         ORDER BY id DESC LIMIT ?2",
-    )?;
+    let mut statement = db.prepare(&format!(
+        "{select} AND (?2 IS NULL OR a.id<?2) ORDER BY a.id DESC LIMIT ?3"
+    ))?;
     let mut views = statement
-        .query_map(params![args.before, PAGE_SIZE + 1], |row| {
+        .query_map(params![args.thread, args.before, PAGE_SIZE + 1], |row| {
             row.get::<_, String>(0)
         })?
         .map(|row| Ok(serde_json::from_str::<Value>(&row?)?))
@@ -124,4 +135,195 @@ pub(crate) fn catalog(db: &Connection, args: &ViewCatalogArgs) -> Result<Value> 
         None
     };
     Ok(json!({"views": views, "next_before": next_before}))
+}
+
+/// Capture before admission under the same writer lock. Commit admission
+/// separately so recovery can settle an interrupted Parquet write.
+pub fn thread_save_view(
+    state: &std::path::Path,
+    thread: i64,
+    args: &sact::thread::ThreadViewArgs,
+) -> Result<Value> {
+    use sact::thread::SummaryChart;
+    use sha2::{Digest, Sha256};
+    let mut prepared = crate::local::prepare_state(state)?;
+    let db = &mut prepared.db;
+    let actor = crate::Actor::Human.name();
+    let effect = sact::Capability::ViewSave.effect();
+    let (key, description) = match args.chart {
+        SummaryChart::Status => ("runs_by_status", "runs by status"),
+        SummaryChart::Model => ("runs_by_model", "runs by model"),
+        SummaryChart::Tool => ("attempts_by_tool", "attempts by tool"),
+    };
+    let tx = db.transaction()?;
+    ensure!(
+        tx.prepare("SELECT 1 FROM threads WHERE id=?")?
+            .exists([thread])?,
+        "no thread {thread}"
+    );
+    let at = crate::runs::now(&tx)?;
+    let summary = crate::threads::analytics(&tx, thread);
+    let base = args
+        .title
+        .clone()
+        .unwrap_or_else(|| format!("Thread {thread} — {description}"));
+    let title = format!("{}, as of {at} UTC", base.trim());
+    tx.execute(
+        "INSERT INTO runs(actor,objective,full_granted,thread_id) VALUES(?,?,0,?)",
+        params![
+            actor,
+            format!("Save thread summary • {description}"),
+            thread
+        ],
+    )?;
+    let run = tx.last_insert_rowid();
+    let input = json!({"thread":thread,"chart":args.chart,"title":title,"snapshot_at":at});
+    tx.execute(
+        "INSERT INTO attempts(run_id,capability,version,arguments,effect,policy_sha256)
+        VALUES(?,'view_save','0.1.0',?,?,?)",
+        params![run, input.to_string(), effect, crules::policy_digest()],
+    )?;
+    let attempt = tx.last_insert_rowid();
+    tx.commit()?;
+
+    let mut failure = "failed";
+    let outcome = (|| -> Result<Value> {
+        let decision = crules::decide(actor, effect, false, false)?;
+        db.execute(
+            "UPDATE attempts SET decision=? WHERE id=?",
+            params![decision.reason, attempt],
+        )?;
+        if !decision.allowed {
+            failure = "denied";
+            anyhow::bail!("{}", decision.reason);
+        }
+        ensure!(!base.trim().is_empty(), "empty title");
+        let summary = summary?;
+        let counts = summary[key].as_object().context("missing thread counts")?;
+        ensure!(
+            (1..=MAX_VIEW_ROWS).contains(&(counts.len() as u64)),
+            "chart requires 1 to {MAX_VIEW_ROWS} categories"
+        );
+        let rows = counts
+            .iter()
+            .map(|(label, value)| {
+                let n = value
+                    .get("total")
+                    .unwrap_or(value)
+                    .as_i64()
+                    .context("missing count")?;
+                Ok((label.clone(), n))
+            })
+            .collect::<Result<Vec<_>>>()?;
+        let temp = tempfile::tempdir()?;
+        let path = temp.path().join("counts.parquet");
+        cruntime::analytical::write_counts(&path, &rows)?;
+        let (digest, bytes) =
+            crate::components::put_reader(state, &mut std::fs::File::open(path)?)?;
+        let digest = cruntime::vact::label(&digest);
+        let tx = db.transaction()?;
+        tx.execute(
+            "INSERT OR IGNORE INTO artifacts(digest,bytes,origin) VALUES(?,?,?)",
+            params![digest, bytes, format!("thread summary attempt {attempt}")],
+        )?;
+        let columns =
+            json!([{"name":"label","sql_type":"VARCHAR"},{"name":"frequency","sql_type":"BIGINT"}]);
+        // Record the deterministic operation in its own dialect, never as caller SQL.
+        let operation = format!("thread_inspect({thread}).analytics.{key}");
+        tx.execute(
+            "INSERT INTO query_results(attempt_id,digest,rows,bytes,columns,dialect,sql,sql_sha256,
+            source_thread,snapshot_at,coverage_note,label) VALUES(?,?,?,?,?,'cpm',?,?,?,?,?,?)",
+            params![
+                attempt,
+                digest,
+                rows.len(),
+                bytes,
+                columns.to_string(),
+                operation,
+                format!("{:x}", Sha256::digest(operation.as_bytes())),
+                thread,
+                at,
+                format!("Thread {thread} — {description} as of {at} UTC, before run {run}"),
+                title
+            ],
+        )?;
+        let mut view = save(
+            &tx,
+            &ViewSaveArgs {
+                title,
+                result: tx.last_insert_rowid(),
+                kind: ViewKind::Bar,
+                label: Some("label".into()),
+                value: Some("frequency".into()),
+                source: None,
+                target: None,
+                detail: None,
+            },
+            run,
+            attempt,
+        )?;
+        view["thread_id"] = json!(thread);
+        view["snapshot_at"] = json!(at);
+        crate::local::finish_attempt(
+            &tx,
+            attempt,
+            "completed",
+            &json!({"attempt_id":attempt,"result":view}),
+        )?;
+        tx.execute(
+            "UPDATE runs SET status='completed',finished_at=CURRENT_TIMESTAMP,result=? WHERE id=?",
+            params![format!("Saved thread summary as view {attempt}"), run],
+        )?;
+        tx.commit()?;
+        Ok(view)
+    })();
+    if let Err(error) = &outcome {
+        let tx = db.transaction()?;
+        crate::local::finish_attempt(
+            &tx,
+            attempt,
+            failure,
+            &json!({"error":format!("{error:#}")}),
+        )?;
+        tx.execute(
+            "UPDATE runs SET status='failed',finished_at=CURRENT_TIMESTAMP,result=? WHERE id=?",
+            params![format!("{error:#}"), run],
+        )?;
+        tx.commit()?;
+    }
+    outcome.with_context(|| format!("summary run {run}, attempt {attempt}"))
+}
+
+#[test]
+fn summary_snapshot_has_lineage_and_excludes_itself() -> Result<()> {
+    let dir = tempfile::tempdir()?;
+    let state = dir.path();
+    crate::thread_new(state, &serde_json::from_value(json!({"model":"m"}))?)?;
+    let args = serde_json::from_value(json!({"chart":"status"}))?;
+    assert!(thread_save_view(state, 1, &args).is_err());
+    let view = thread_save_view(state, 1, &args)?;
+    assert_eq!(view["run_id"], 2);
+    assert!(view["title"].as_str().unwrap().contains("as of"));
+    let db = crate::components::read_only(state)?;
+    assert_eq!(
+        db.query_row(
+            "SELECT source_thread FROM query_results WHERE attempt_id=?",
+            [view["view_id"].as_i64().unwrap()],
+            |r| r.get::<_, i64>(0)
+        )?,
+        1
+    );
+    assert_eq!(
+        catalog(&db, &serde_json::from_value(json!({"thread":1}))?)?["views"][0],
+        view
+    );
+    assert_eq!(
+        catalog(&db, &serde_json::from_value(json!({"thread":2}))?)?["views"],
+        json!([])
+    );
+    thread_save_view(state, 1, &args)?;
+    let page = crate::observe(state, "result_page", json!({"result":view["result_id"]}))?;
+    assert_eq!(page["rows"][0][0], "failed");
+    assert_eq!(page["rows_total"], 1);
+    Ok(())
 }
