@@ -145,6 +145,10 @@ CREATE TABLE IF NOT EXISTS component_outputs (
     PRIMARY KEY (attempt_id, ordinal)
 ) STRICT;
 
+-- Historical: external Sact service bindings and calls (decision 0016
+-- retired that path). Nothing writes these tables now. They are kept, and
+-- still created, so recorded service attempts stay readable and inspect's
+-- joins resolve in every state.
 CREATE TABLE IF NOT EXISTS service_bindings (
     id INTEGER PRIMARY KEY,
     tool TEXT NOT NULL,

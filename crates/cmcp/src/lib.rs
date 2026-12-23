@@ -1,8 +1,8 @@
 //! # cmcp — Model Context Protocol interface
 //!
 //! **Status: partial.** Serves the built-in tools (FEC, SEC, dataset
-//! queries, saved results, and run views), approved component releases, and
-//! external service tools over an in-process connection or stdio.
+//! queries, saved results, and run views) and approved component releases
+//! over an in-process connection or stdio.
 //! [`Observer`] serves only the read-only views (runs, the catalog, and
 //! saved-result pages), without a writer.
 //!
@@ -114,7 +114,7 @@ impl ServerHandler for Server {
             })
             .map(builtin)
             .collect::<Result<Vec<_>, _>>()?;
-        // CPM supplies the currently approved component and service tools.
+        // CPM supplies the currently approved component tools.
         let coordinator = Arc::clone(&self.coordinator);
         let registered = tokio::task::spawn_blocking(move || coordinator.registered_tools())
             .await
@@ -153,7 +153,7 @@ impl ServerHandler for Server {
             // Registered calls lock the database for state transitions only.
             None => {
                 coordinator
-                    .invoke_registered(&run, request.name.to_string(), arguments)
+                    .invoke(&run, request.name.to_string(), arguments)
                     .await
             }
         };

@@ -1,6 +1,6 @@
 # Policies
 
-**Status:** local policies are evaluated by `crules` and enforced by CPM. `local-fec.star` gates the FEC tools, `local-datasets.star` authorizes appending dataset revisions from facts CPM resolves, `local-components.star` gates calls to operator-registered component releases, and `local-services.star` gates service calls. CPM stores each policy's source by SHA-256, and every attempt records the digest it was evaluated under.
+**Status:** local policies are evaluated by `crules` and enforced by CPM. `local-fec.star` gates the FEC tools, `local-datasets.star` authorizes appending dataset revisions from facts CPM resolves, `local-queries.star` authorizes read-only queries, and `local-components.star` gates calls to operator-registered component releases. `local-services.star`, which gated external service calls, was removed with that path ([decision 0016](../docs/decisions/0016-retire-external-sact-services.md)). Its source stays in each state's `policies` table, so the service attempts that cite its digest still resolve. CPM stores each policy's source by SHA-256, and every attempt records the digest it was evaluated under.
 
 This directory will hold persistent **Starlark policy definitions**.
 

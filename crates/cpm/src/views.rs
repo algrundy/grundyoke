@@ -88,12 +88,27 @@ pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64)
     }))
 }
 
-pub(crate) fn catalog(db: &Connection, args: &ViewCatalogArgs) -> Result<Value> {
+/// Lists or opens saved views. `scope` is the calling run's thread from
+/// [`crate::threads::discovery_scope`]. A scoped caller sees only views
+/// saved by runs of its thread, in lists and when opening one by ID: decision
+/// 0018 §4's explicit-ID exception covers results, not views. An operator
+/// (`scope` `None`) may filter by any thread, as the desktop does to group
+/// views, or list every view, including unthreaded ones.
+pub(crate) fn catalog(
+    db: &Connection,
+    args: &ViewCatalogArgs,
+    scope: Option<i64>,
+) -> Result<Value> {
     const PAGE_SIZE: usize = 25;
     ensure!(
         args.thread.is_none_or(|id| id > 0),
         "thread must be positive"
     );
+    ensure!(
+        scope.is_none() || args.thread.is_none() || args.thread == scope,
+        "view_catalog is scoped to the active thread"
+    );
+    let filter = scope.or(args.thread);
     let thread = if crate::threads::migrated(db)? {
         "r.thread_id"
     } else {
@@ -112,7 +127,7 @@ pub(crate) fn catalog(db: &Connection, args: &ViewCatalogArgs) -> Result<Value> 
         let output: String = db
             .query_row(
                 &format!("{select} AND a.id=?2"),
-                params![args.thread, id],
+                params![filter, id],
                 |row| row.get(0),
             )
             .optional()?
@@ -123,7 +138,7 @@ pub(crate) fn catalog(db: &Connection, args: &ViewCatalogArgs) -> Result<Value> 
         "{select} AND (?2 IS NULL OR a.id<?2) ORDER BY a.id DESC LIMIT ?3"
     ))?;
     let mut views = statement
-        .query_map(params![args.thread, args.before, PAGE_SIZE + 1], |row| {
+        .query_map(params![filter, args.before, PAGE_SIZE + 1], |row| {
             row.get::<_, String>(0)
         })?
         .map(|row| Ok(serde_json::from_str::<Value>(&row?)?))
@@ -314,11 +329,11 @@ fn summary_snapshot_has_lineage_and_excludes_itself() -> Result<()> {
         1
     );
     assert_eq!(
-        catalog(&db, &serde_json::from_value(json!({"thread":1}))?)?["views"][0],
+        catalog(&db, &serde_json::from_value(json!({"thread":1}))?, None)?["views"][0],
         view
     );
     assert_eq!(
-        catalog(&db, &serde_json::from_value(json!({"thread":2}))?)?["views"],
+        catalog(&db, &serde_json::from_value(json!({"thread":2}))?, None)?["views"],
         json!([])
     );
     thread_save_view(state, 1, &args)?;

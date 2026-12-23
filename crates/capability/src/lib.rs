@@ -9,8 +9,6 @@
 //!   the [`host`] bindings (feature `host`).
 //! - [`release`]: the signed release format. `grundyctl` writes it and
 //!   `grundyoke register` verifies it.
-//! - [`service`]: the native service protocol (version 1) that Grundyoke
-//!   speaks to independently running Sact services.
 //!
 //! ## Dependencies
 //!
@@ -19,15 +17,14 @@
 //!
 //! ## Changing the contract
 //!
-//! The WIT, [`release::descriptor_signature_payload`], and the service wire
-//! shapes are pinned by tests. Changing any of them is an ABI or format
+//! The WIT and [`release::descriptor_signature_payload`] are pinned by
+//! tests. Changing any of them is an ABI or format
 //! version change: bump [`ABI`] or the payload schema version, and record a
 //! decision.
 //!
 //! [decision 0012]: ../../../docs/decisions/0012-capability-contract-in-grundyoke.md
 
 pub mod release;
-pub mod service;
 
 /// The component ABI every hosted capability implements.
 pub const ABI: &str = "grundy:capability@1.0.0";

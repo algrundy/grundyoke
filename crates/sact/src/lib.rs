@@ -162,7 +162,7 @@ impl Capability {
     pub fn description(self) -> &'static str {
         match self {
             Self::Search => {
-                "Find official FEC bulk archives for a dataset (individual_contributions, the default, or committee_master) by even election-cycle end year, and the catalog's links to that dataset's file description and header file. Omit the year to browse available cycles."
+                "Find official FEC bulk archives for a dataset (individual_contributions, the default, or committee_master) by even election-cycle end year, and the catalog's links to that dataset's file description and header file. Omit the year to browse available cycles. In individual contributions each row is one reported transaction: its name fields are names as the filer reported them, not identified people, and TRANSACTION_AMT is the amount reported for that transaction."
             }
             Self::Documentation => {
                 "Retain the official FEC file description page and header file for a dataset and return their artifact digests and the documented fields: header name, position, nullability, documented data type, and description."
@@ -174,16 +174,16 @@ impl Capability {
                 "Measure a bounded prefix of a retained FEC archive without loading it: field counts, and per field position the longest value, empty values, distinct values, and which types every value parses as. Values stay in Grundyoke."
             }
             Self::Import => {
-                "Legacy fixed-schema INDIV import into the fec_indiv table. To publish rows under a proposed table definition, use fec_publish_table instead. Returns a committed import receipt with row count and provenance. Specify max_rows for a sample, or full only when the operator has enabled a full import."
+                "Legacy fixed-schema INDIV import into the fec_indiv table, kept as a demonstration: no other tool reads that table, so do not use it to answer questions. To publish rows under a proposed table definition, use fec_publish_table instead. Returns a committed import receipt with row count and provenance. Specify max_rows for a sample, or full only when the operator has enabled a full import."
             }
             Self::ProposeTable => {
-                "Propose a table definition for a retained FEC archive, one entry per header field in order. Deterministic checks compare every claim with the retained official documentation and a profile of the archive, and record the claims, documented values, and measurements. Types: text (max_length = documented VARCHAR2 width), integer (NUMBER(p): max_length p), decimal (NUMBER(p,s): max_length p, scale s), date_mmddyyyy (DATE, max_length 8). required is true exactly when the documentation says the field cannot be null. key names the field that identifies a row uniquely, if any. Returns the definition ID when every check passes; otherwise the failed checks."
+                "Propose a table definition for a retained FEC archive, one entry per header field in order. Retain the documentation with fec_documentation and measure the archive with fec_profile first, then derive each claim from the documented field and check it against the profile. Deterministic checks compare every claim with the retained official documentation and a profile of the archive, and record the claims, documented values, and measurements. Types: text (max_length = documented VARCHAR2 width), integer (NUMBER(p): max_length p), decimal (NUMBER(p,s): max_length p, scale s), date_mmddyyyy (DATE, max_length 8). required is true exactly when the documentation says the field cannot be null. key names the field that identifies a row uniquely, if any. Returns the definition ID when every check passes; otherwise the failed checks."
             }
             Self::PublishTable => {
                 "Append a snapshot of a retained FEC archive to the table of a validated definition. Every published value is validated and the key must be unique within the snapshot. Returns the committed revision receipt. Repeating an identical publication returns the original receipt. History is append-only: operation replace or delete is refused. Coverage must be stated: max_rows for a sample, or full for every row (needs the operator's full-import grant)."
             }
             Self::DatasetCatalog => {
-                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. Each link resolves a field of one revision to the key of a reference revision of the same cycle. Pass revision or result to get that source's columns with SQL types, its coverage, the links that can join it, and the relation dataset_query reads it as; pass link to get the columns of the joined relation."
+                "Discover what this Grundyoke state already holds: published dataset revisions, saved links, saved query results, and saved queries, plus the query dialects installed. Call it before acquiring data. Returns the 20 newest entries per list with IDs, row counts, and coverage; use offset to page older entries. In a thread, saved results and saved queries are those made in this thread; revisions and links are shared. Each link resolves a field of one revision to the key of a reference revision of the same cycle. Pass revision or result to get that source's columns with SQL types, its coverage, the links that can join it, and the relation dataset_query reads it as; pass link to get the columns of the joined relation."
             }
             Self::Link => {
                 "Propose and check a many-to-one link from a field of one published revision (such as contributions) to the key field of a different revision of the same cycle (such as Committee Master). Records both pinned revision IDs, match and miss counts, and a digest of the joined source lines. Returns the link ID and counts."
@@ -195,7 +195,7 @@ impl Capability {
                 "Reopen physical lines of a retained FEC archive by its SHA-256 and one-based line number, after verifying the archive's digest."
             }
             Self::SecCompanyConcept => {
-                "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations."
+                "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations. Report each value with its exact digits and reported unit, and cite its accession and the retained source digest."
             }
             Self::DatasetQuery => {
                 "Query one published revision or saved result, which the statement reads as the relation dataset, in any dialect dataset_catalog lists (duckdb: the full DuckDB SELECT grammar, including CTEs, window functions, QUALIFY, GROUP BY ALL, UNPIVOT, list and struct functions). Give link to read the source joined through a recorded link: every row of the source, with the reference revision's columns prefixed ref_ (null where unmatched), and for a result its saved position as result_row. Anything outside that one source (other tables, files, the network) is refused with the reason. Decimals are returned exactly as strings. Set save to keep the whole result for later queries, result_page, and the desktop: the response then carries its result ID and the first rows. The receipt records the statement, the source, its coverage, and its digests. A prefix revision, and any result derived from one, covers only its first rows: state the coverage_note with the answer."
@@ -207,7 +207,7 @@ impl Capability {
                 "Read one run's durable receipts: the run's objective, status, timestamps, and result, and each tool attempt's ID, tool, status, timestamps, error, and output references (IDs and digests). recorded_state says what the latest receipt shows. A running attempt has no outcome recorded yet."
             }
             Self::QuerySave => {
-                "Save the statement of a completed dataset_query attempt under a name, so it can be rerun with dataset_query saved_query against any revision or result. Saving a name again adds a version; earlier versions are kept. Returns the saved query ID and version."
+                "Save the statement of a completed dataset_query attempt under a name, so it can be rerun with dataset_query saved_query against any revision or result. In a thread, only this thread's attempts can be saved, and a name resolves to the latest version saved in this thread. Saving a name again adds a version; earlier versions are kept. Returns the saved query ID and version."
             }
             Self::ResultPage => {
                 "Read a page of a saved query result in its saved order, without SQL: columns, rows (decimals exact as strings), the result's lineage and coverage. Use dataset_query with result to filter or aggregate it instead."
@@ -222,7 +222,7 @@ impl Capability {
                 "Create a desktop view over a saved query result of 1 to 40 rows. Set kind to bar and pass the label and numeric value column names. Set kind to connections and pass the source, target, and optional detail column names. Each graph row is a connection. Prepare the rows with dataset_query and save enabled. Returns the view ID, title, and the pinned result."
             }
             Self::ViewCatalog => {
-                "List the latest saved charts and connection graphs, or pass view to open a specific view. Each view pins its result ID and includes the title, column mapping and coverage. Use before to page back."
+                "List the latest saved charts and connection graphs, or pass view to open a specific view. In a thread, only views saved in this thread are listed or opened. Each view pins its result ID and includes the title, column mapping and coverage. Use before to page back."
             }
         }
     }
@@ -740,7 +740,6 @@ pub struct ImportReceipt {
 /// writes new content-addressed artifacts. It has no network or dataset
 /// effects.
 pub const DERIVE_ARTIFACT: &str = "derive_artifact";
-pub const INVOKE_SERVICE: &str = "invoke_service";
 
 /// Arguments for every operator-registered component tool.
 #[derive(Deserialize, JsonSchema)]
@@ -754,8 +753,7 @@ pub struct ComponentArgs {
     pub version: Option<String>,
 }
 
-/// A registered component as an agent-facing tool. Its contract is the same
-/// whether the component runs in-process or, later, behind a service.
+/// A registered component as an agent-facing tool.
 #[derive(Debug, Serialize)]
 pub struct ComponentTool {
     pub name: String,

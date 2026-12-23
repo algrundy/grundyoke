@@ -39,7 +39,7 @@ The human lead wants one copy, owned by Grundyoke. Capability repositories (Vact
    - Functions depend on `capability-sdk`, and `vact-rf`'s component tests use `capability`'s host bindings. Both are pinned by revision.
    - Catalog files keep only the two fields.
    - Vact no longer depends on Valle in any form.
-8. **Sact is unchanged for now.** Its services still build against Valle core, so `capability::service` keeps Valle core's protocol-version-1 shapes, pinned by the golden tests from 0011. Migrating Sact to depend on `capability` is follow-up work.
+8. *(Superseded by [0016](0016-retire-external-sact-services.md), accepted 2026-12-23: the service protocol is removed rather than migrated.)* **Sact is unchanged for now.** Its services still build against Valle core, so `capability::service` keeps Valle core's protocol-version-1 shapes, pinned by the golden tests from 0011. Migrating Sact to depend on `capability` is follow-up work.
 
 ## Alternatives considered
 

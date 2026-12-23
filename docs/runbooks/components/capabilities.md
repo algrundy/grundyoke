@@ -2,7 +2,7 @@
 
 Grundyoke runs signed WebAssembly capability components inside the `grundyoke` process. A component implements the `grundy:capability@1.0.0` ABI. It lives in a capability repository, such as [Vact](https://gitlab.com/algrundy/vact), and is published with `grundyctl`. An operator registers a release; CPM approves it and exposes it as an MCP tool. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest.
 
-Decision records: [0003](../../decisions/0003-vact-component-hosting.md) covers hosting; [0012](../../decisions/0012-capability-contract-in-grundyoke.md) covers the contract and its ownership; [0013](../../decisions/0013-capability-registry.md) proposes a registry of capability sources.
+Decision records: [0003](../../decisions/0003-vact-component-hosting.md) covers hosting; [0012](../../decisions/0012-capability-contract-in-grundyoke.md) covers the contract and its ownership; [0013](../../decisions/0013-capability-registry.md) proposes a registry of capability sources, and [0022](../../decisions/0022-capability-sources-component-only.md) proposes its first slice.
 
 ## The contract
 
@@ -158,7 +158,7 @@ State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifact
 ## Limits of this slice
 
 - One input per call. Configuration entries are not passed; the CSV guest takes none.
-- Releases are read from a local directory. Connecting whole capability repositories and remote sources is proposed in [0013](../../decisions/0013-capability-registry.md).
+- Releases are read from a local directory. Connecting whole capability repositories and remote sources is proposed in [0013](../../decisions/0013-capability-registry.md) and [0022](../../decisions/0022-capability-sources-component-only.md). Neither is built.
 - An approved release cannot yet be revoked from the CLI, although the policy already refuses any status other than `approved`.
 - Concurrent component calls do not overlap a running FEC call's database work. The FEC path still holds the SQLite mutex for its whole import.
 - Artifact garbage collection is not implemented.

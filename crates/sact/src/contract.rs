@@ -1,8 +1,8 @@
 //! Capability contracts: what a tool accepts, in what syntax, and what it
 //! returns.
 //!
-//! Every capability, whether native, a Vact component, or an external
-//! Sact service, is described by one [`CapabilityContract`]. MCP serves the
+//! Every capability, whether native or a signed component, is described by
+//! one [`CapabilityContract`]. MCP serves the
 //! contract with each tool (`_meta["grundyoke/contract"]`), so a model, a human,
 //! or another program can decide whether a tool applies without knowing how
 //! it runs. CPM reads the same contract back to extract the references a
@@ -39,8 +39,6 @@ pub enum Execution {
     Native,
     /// A signed Vact WASM release hosted in-process.
     Component,
-    /// An operator-registered Sact service that runs independently.
-    Service,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
@@ -198,7 +196,9 @@ pub fn resolve<'a>(value: &'a serde_json::Value, pointer: &str) -> Vec<&'a serde
     current
 }
 
-/// The references every operator-registered component or service returns.
+/// The references every operator-registered component returns. Attempts of
+/// tools no longer served, such as retired service calls, are read with
+/// the same references.
 pub fn registered_returns() -> Vec<Reference> {
     vec![
         reference(ReferenceKind::AttemptId, "/attempt_id"),

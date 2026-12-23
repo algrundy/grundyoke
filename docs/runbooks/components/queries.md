@@ -13,14 +13,14 @@ Design: [decision 0008](../../decisions/0008-dataset-queries-and-capability-cont
 
 | Tool | Effect | What it does |
 | --- | --- | --- |
-| `dataset_catalog` | `read_source` | Lists published revisions (with their column names), links (with both fields, dataset names, and cycle), saved results (with column names, lineage, and coverage), the latest version of each saved query, and the installed dialects with their grammar. With `{"revision": N}` or `{"result": N}` it returns that source's typed columns, coverage, the relation and dialects that read it, and the links that can join it (or, for a result with none, what is missing). With `{"link": N}` it returns the link's record and the columns of the relation it forms. |
+| `dataset_catalog` | `read_source` | Lists published revisions (with their column names), links (with both fields, dataset names, and cycle), saved results (with column names, lineage, and coverage), the latest version of each saved query, and the installed dialects with their grammar. In a Wallace thread, results and saved queries are those made in the thread ([threads](threads.md#isolation)); revisions and links are shared. With `{"revision": N}` or `{"result": N}` it returns that source's typed columns, coverage, the relation and dialects that read it, and the links that can join it (or, for a result with none, what is missing). With `{"link": N}` it returns the link's record and the columns of the relation it forms. |
 | `dataset_query` | `query_dataset` | Runs one read-only statement over the relation `dataset`, which is the named revision or result and nothing else, in the chosen `dialect` (default `duckdb`). With `link` (and `on` for a result), `dataset` is that source joined to the link's reference revision; see [Linked sources](#linked-sources). It takes `sql` or a `saved_query` name. With `save`, it keeps every row as a saved result and returns a preview. Returns columns, rows (exact decimals as strings), and a truncation reason. |
 | `result_page` | `read_records` | Returns a page of a saved result in saved order without SQL (`offset`, `limit` ≤ 1000), with `next_offset`, `rows_total`, and coverage. |
 | `query_save` | `record_evidence` | Saves the statement of a completed `dataset_query` attempt under a name. Saving the name again adds a version. |
 | `run_list` | `read_records` | Lists runs newest first with typed filters (`status`, `actor`), paging (`before`, `limit` ≤ 50), and each run's latest recorded attempt. |
 | `run_inspect` | `read_records` | Returns one run: its status, its answer or error, and a page of attempts (`attempt_offset`, `attempt_limit` ≤ 100). Each attempt has its tool, status, timestamps, clipped arguments and errors, and the references its contract returns. Also the revisions and links the run created, and a `recorded_state` sentence. |
 | `view_save` | `record_evidence` | Saves a titled bar chart or connection graph over a small saved result and returns a view ID. |
-| `view_catalog` | `read_records` | Lists saved views, newest first, or opens one by view ID. Pass `before` to page back. |
+| `view_catalog` | `read_records` | Lists saved views, newest first, or opens one by view ID. Pass `before` to page back. In a Wallace thread it lists and opens only that thread's views. |
 
 Every tool in `tools/list` carries its capability contract in `_meta["grundyoke/contract"]` (see [Capability contracts](#capability-contracts)). The `dataset_query` contract lists the installed dialects. Read-only tools also carry the MCP `readOnlyHint`.
 
@@ -36,7 +36,9 @@ Wallace calls `dataset_catalog` and queries what it finds, without downloading a
 - report values exactly;
 - state the coverage note;
 - say what rows are grouped by and what numbers measure;
-- describe NAME as a reported name string, not an identified person.
+- describe a column by the title `dataset_catalog` documents for it, and a value as what the source reported: a reported name is not an identified person.
+
+The preamble names no source. What a source's values mean is in its tool's description (for example `fec_search` says an INDIV `NAME` is a name as the filer reported it) and in the column titles the catalog takes from the retained documentation. See [plan 0019](../../plans/active/0019-gemini-handoff.md#task-4-inventory).
 
 For the second question it typically saves the matching contributions (`save: true`), then queries the saved result by ID, grouped by state.
 
@@ -261,9 +263,9 @@ To remove a dialect, unregister it and drop it from the policy. Old receipts and
 
 ## Adding a retrieval or extraction capability
 
-The next slice is [backlog 0008](../../plans/backlog/0008-unstructured-retrieval.md). A capability that reads or derives from retained objects:
+The next slice is [backlog 0008](../../plans/active/0008-unstructured-retrieval.md). A capability that reads or derives from retained objects:
 
-1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one (for example a Vextract extractor) is registered as a Sact service (`grundyoke register-service`; see [native-services.md](native-services.md)) and gets its contract from `registered_contract`.
+1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one is a signed component registered with `grundyoke register` (see [capabilities.md](capabilities.md)), and gets its contract from `registered_contract`. The Sact service route was removed under [0016](../../decisions/0016-retire-external-sact-services.md).
 2. **Authorize it** with an effect in the policy that governs it. Read-only effects are listed in `CapabilityContract::read_only`.
 3. **Record it.** Outputs that are artifacts go through CPM's artifact store by digest. Its returns pointers make the digests, locations, and source references visible in `run_inspect` with no change there. Tabular output can be retained as Parquet and registered as a saved result, so `dataset_query` and `result_page` read it.
 

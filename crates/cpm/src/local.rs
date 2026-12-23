@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::components::{put_reader, read_recorded};
 use crate::datasets::{self, Denied};
-use crate::{results, runs, views};
+use crate::{results, runs, threads, views};
 
 #[derive(Clone, Copy)]
 pub enum Actor {
@@ -60,7 +60,6 @@ pub struct Coordinator {
     max_download_bytes: u64,
     policy_sha256: String,
     pub(crate) component_policy_sha256: String,
-    pub(crate) service_policy_sha256: String,
     pub(crate) query_policy_sha256: String,
     /// Shared Vact host: one Wasmtime engine, the compiled cache, and the
     /// execution slots for every component call in this process.
@@ -83,7 +82,6 @@ pub(crate) struct PreparedState {
     state_lock: File,
     policy_sha256: String,
     component_policy_sha256: String,
-    service_policy_sha256: String,
     query_policy_sha256: String,
 }
 
@@ -120,11 +118,6 @@ pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
         "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
         params![component_policy_sha256, crules::LOCAL_COMPONENT_POLICY],
     )?;
-    let service_policy_sha256 = crules::service_policy_digest();
-    tx.execute(
-        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
-        params![service_policy_sha256, crules::LOCAL_SERVICE_POLICY],
-    )?;
     tx.execute(
         "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
         params![
@@ -144,7 +137,6 @@ pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
         state_lock,
         policy_sha256,
         component_policy_sha256,
-        service_policy_sha256,
         query_policy_sha256,
     })
 }
@@ -175,7 +167,6 @@ impl Coordinator {
             max_download_bytes,
             policy_sha256: prepared.policy_sha256,
             component_policy_sha256: prepared.component_policy_sha256,
-            service_policy_sha256: prepared.service_policy_sha256,
             query_policy_sha256: prepared.query_policy_sha256,
             host,
             db_gate: tokio::sync::Semaphore::new(1),
@@ -452,7 +443,10 @@ impl Coordinator {
             }
             Capability::DatasetCatalog => {
                 let args: DatasetCatalogArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| results::catalog(&self.state, tx, &args))
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                complete(db, attempt, |tx| {
+                    results::catalog(&self.state, tx, &args, scope)
+                })
             }
             Capability::RunList => {
                 let mut args: RunListArgs = serde_json::from_value(arguments)?;
@@ -479,7 +473,10 @@ impl Coordinator {
             }
             Capability::QuerySave => {
                 let args: QuerySaveArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| results::save_query(tx, &args, attempt))
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                complete(db, attempt, |tx| {
+                    results::save_query(tx, &args, attempt, scope)
+                })
             }
             Capability::ResultPage => {
                 let args: ResultPageArgs = serde_json::from_value(arguments)?;
@@ -494,7 +491,8 @@ impl Coordinator {
             }
             Capability::ViewCatalog => {
                 let args: ViewCatalogArgs = serde_json::from_value(arguments)?;
-                complete(db, attempt, |tx| views::catalog(tx, &args))
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                complete(db, attempt, |tx| views::catalog(tx, &args, scope))
             }
             Capability::DatasetQuery => unreachable!("refused at the start of call"),
             Capability::SecCompanyConcept => {
@@ -719,7 +717,7 @@ fn complete(
     Ok(output)
 }
 
-fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
+pub(crate) fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
     if full {
         ensure!(max_rows.is_none(), "full and max_rows cannot be combined");
         return Ok(None);
