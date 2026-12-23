@@ -25,7 +25,9 @@ Owner: Claude (Opus 5.5), branch `claude-catalog-registry` in worktree `grundyok
 | Task | Status |
 |---|---|
 | 3. Thread catalogs | Implemented, tested and demonstrated. Its readings of 0018 §4 await the lead's review (see [0018, Slice 4](../../decisions/0018-thread-centric-analytics.md#slice-4-catalog-isolation-directed-2026-12-23-through-plan-0020)). |
-| 7. Capability sources | Design review next. |
+| 7. Capability sources | Design review done. The lead answered the approval and collision questions. Proposed amendment [0022](../../decisions/0022-capability-sources-component-only.md) is written. **Stopped for review**: no trust, storage or format code has been written. |
+
+Task 3 commit: `234004f` ("Scope Wallace's catalogs to its thread").
 
 **Coordination with Gemini.** No Gemini worktree or branch existed when this started. Task 3 touched only CPM catalog code (`results.rs`, `views.rs`, `threads.rs`, one call in `queries.rs`, dispatch in `local.rs`) and three tool descriptions in `sact/src/lib.rs`. It did not touch `wallace/src/lib.rs`, registration, services, `crules` or the CLI. Gemini's 0016 removal will delete `cruntime/src/service.rs`. That file also explains why `cargo check -p cpm` and `cargo test -p cpm` fail when run alone: `reqwest`'s `json` feature is enabled only through workspace feature unification. Workspace builds are unaffected.
 
@@ -95,3 +97,51 @@ On the Mac: `cargo check --workspace --all-targets` and `cargo clippy --workspac
 - Larger models.
 - The per-name saved-query version leak is recorded, not fixed (see the runbook).
 - `cargo test -p cpm` alone (the pre-existing feature gap above).
+
+## Task 7 progress
+
+**Design review.** Read [0013](../../decisions/0013-capability-registry.md), [0012](../../decisions/0012-capability-contract-in-grundyoke.md), [0016](../../decisions/0016-retire-external-sact-services.md) and the [capability runbook](../../runbooks/components/capabilities.md), and checked them against `cpm::components::register_release`, `cruntime::vact::release` (`Keyring::verify`, `verify_release`), `grundyctl::publish` and `policies/local-components.star`. Findings, each answered in 0022:
+
+1. 0013's service descriptors (section 4, phase 4) contradict 0016. They are withdrawn, and sources carry signed components only.
+2. A "signed index" needs a new `payload_kind` in `capability`'s format, because `Keyring::verify` accepts only descriptor payloads. This is the one format change, so it needs review.
+3. `register` records no run or attempt. Sync and approve are proposed as recorded human runs.
+4. Trusting a source's keys would let it publish a new version of another source's component ID, which would become the tool's default. The lead chose to bind IDs to their first source. An explicit `--adopt` is proposed for IDs already registered by hand.
+5. The existing policy already refuses non-`approved` releases, so staging needs no policy change.
+
+**Lead decisions, 2026-12-23** (asked in session):
+
+- **Approval.** Sync stages new releases, and the operator approves them.
+- **Collisions.** A component ID is bound to the first source or manual registration.
+
+Both are recorded in 0013's header, in 0022, and under **Rejected and removed**.
+
+**Coordination with Gemini.** `register_release` calls `services::check_service_tool_available`, which Gemini's 0016 removal (task 5) deletes. 0022's first slice waits for that removal or is rebased onto it. Gemini: please take the next free decision number after 0022.
+
+**Next, once the lead has reviewed 0022.** Build the first slice as 0022's Consequences list it: a local directory, the signed index, `source add`, `sync`, `approve` and `list`, and the ownership rule. It reuses `grundyctl` packaging, `verify_release`, `check_component` and CPM registration. Its tests are listed in 0022, ending with an approved component called through MCP.
+
+**Deferred phases**, reported separately. Each needs its own review:
+
+- revocation and `source remove`;
+- source key rotation;
+- remote transports (HTTPS, S3, package registry);
+- index freshness and rollback protection for remote sources.
+
+Withdrawn: service descriptors. Still rejected: Git builds and a central service.
+
+## Verification summary (both tasks)
+
+| Check | Result | Host |
+|---|---|---|
+| `cargo test --workspace` (`DUCKDB_DOWNLOAD_LIB=1`) | 93 passed, 0 failed | Smackstation, disposable checkout `~/grundycraft/grundyoke-claude` |
+| `cargo check --workspace --all-targets`, `cargo clippy --workspace --all-targets` | clean | Mac |
+| `python3 scripts/check-crate-edges.py` | 12 crates, 0 violations | Mac |
+| `python3 scripts/check-doc-links.py` | 0 broken | Mac, after each commit's docs |
+| `python3 scripts/check-thread-memory.py` | exit 0 | Smackstation |
+| `ui/desktop` `npm test`, `npm run build` | 22 passed, build succeeded (desktop code unchanged) | Mac, Node 26 |
+
+**Invariant map for task 7.** No code was written, so no check ran or changed. 0022 names the checks its slice must add: 13 (staged release refused), 15 (provenance), 16 (partial failure), 17 and 21 (MCP demonstration), and 22 (the edge script; no new edge). 24 is met by stopping at a Proposed record.
+
+**Not verified.**
+
+- Everything in task 7 beyond the design.
+- `serve`, the desktop and a remote window against the task 3 build.
