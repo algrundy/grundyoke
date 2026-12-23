@@ -263,7 +263,7 @@ To remove a dialect, unregister it and drop it from the policy. Old receipts and
 
 ## Adding a retrieval or extraction capability
 
-The next slice is [backlog 0008](../../plans/backlog/0008-unstructured-retrieval.md). A capability that reads or derives from retained objects:
+The next slice is [backlog 0008](../../plans/active/0008-unstructured-retrieval.md). A capability that reads or derives from retained objects:
 
 1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one is a signed component registered with `grundyoke register` (see [capabilities.md](capabilities.md)), and gets its contract from `registered_contract`. The Sact service route was removed under [0016](../../decisions/0016-retire-external-sact-services.md).
 2. **Authorize it** with an effect in the policy that governs it. Read-only effects are listed in `CapabilityContract::read_only`.

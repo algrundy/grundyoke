@@ -19,6 +19,8 @@ Last updated 2026-12-23.
 
 ## Next, in proposed order
 
+**Next session (2026-12-24): [documents — retrieve, OCR, extract and search](../plans/active/0008-unstructured-retrieval.md).** The lead chose to expand capability. Start with slice 0, a Proposed record for the text format, derivation links, search index and where OCR runs, and stop for review. Then build in order: `artifact_read`, a PDF text-layer component, search, OCR (measure inside a component first), and Wallace end to end.
+
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) have local evidence. Run the handoff and model-comparison trials on an isolated state when Smackstation returns. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
 - [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified and is on branch `isolation`. Capability sources (7) has its design review written as Proposed [0022](../decisions/0022-capability-sources-component-only.md). Its first slice waits only for that review, now that the 0016 removal has landed.
@@ -26,7 +28,7 @@ Last updated 2026-12-23.
 
 ## Backlog
 
-[0003 FEC INDIV through Vact](../plans/backlog/0003-fec-indiv-through-vact.md), [0006 full-cycle donor ranking](../plans/backlog/0006-full-cycle-donor-ranking.md), [0008 unstructured retrieval](../plans/backlog/0008-unstructured-retrieval.md).
+[0003 FEC INDIV through Vact](../plans/backlog/0003-fec-indiv-through-vact.md), [0006 full-cycle donor ranking](../plans/backlog/0006-full-cycle-donor-ranking.md).
 
 ## Invariant gaps
 

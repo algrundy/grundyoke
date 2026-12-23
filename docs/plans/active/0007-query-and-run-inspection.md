@@ -28,7 +28,7 @@ A second caller can inspect an active run while it works. Every capability can a
 | `wallace` | Preamble: check the catalog before acquiring data, query instead of re-downloading, report coverage and exact values, explain runs only from receipts. |
 | Tests and docs | Unit tests per crate, plus an external MCP client in `tests/dataset-query/` for timeouts, rejections, and concurrent inspection. Decision 0008, the runbook, ARCHITECTURE, README, the 0006 update, and a backlog item for the unstructured-data slice. |
 
-Out of scope: publishing a complete 2026 revision (0006), retrieval or extraction capabilities (backlog [0008](../backlog/0008-unstructured-retrieval.md)), streaming result sets, desktop UI changes, and changes to the writer lock.
+Out of scope: publishing a complete 2026 revision (0006), retrieval or extraction capabilities (backlog [0008](0008-unstructured-retrieval.md)), streaming result sets, desktop UI changes, and changes to the writer lock.
 
 ## Decisions
 
@@ -50,7 +50,7 @@ Implemented on 2026-12-13 and awaiting human review: decision 0008 is Proposed, 
 - Docs:
   - [Decision 0008](../../decisions/0008-dataset-queries-and-capability-contracts.md).
   - The [runbook](../../runbooks/components/queries.md), including how to add a query executor or a retrieval capability.
-  - Backlog [0008](../backlog/0008-unstructured-retrieval.md) for the unstructured-data slice.
+  - Backlog [0008](0008-unstructured-retrieval.md) for the unstructured-data slice.
   - Updates to [0006](../backlog/0006-full-cycle-donor-ranking.md), ARCHITECTURE §5/§7/§10/§11, README, and tests/README.
 - Tests: unit tests in `sact`, `crules`, `cruntime`, and `cpm`, plus the external client `tests/dataset-query/mcp_client.py`.
 - Concurrent work: `docs/runbooks/desktop.md`, `run-grundyoke.py`, and `ui/desktop/electron/main.cjs` had uncommitted changes from someone else and were not touched.

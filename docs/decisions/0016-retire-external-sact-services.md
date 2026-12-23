@@ -7,17 +7,24 @@
 
 ## Context
 
-"Sact" names two different things in this project, and that has started to cause confusion:
+### Why the external Sact path existed
 
-1. **The internal `sact` crate.** It holds Grundyoke's tool semantics: `CapabilityContract`, the FEC and dataset tool descriptions, component argument types. It is the dependency leaf that `cpm`, `cruntime`, `cmcp` and `grundyoke` build on. This decision does not touch it.
-2. **The external Sact repository.** Independently running native services, reached over HTTP through the protocol types in `capability::service`. [0004](0004-external-components-and-services.md) kept it as a separate repository, and [0012](0012-capability-contract-in-grundyoke.md) left it unchanged, still built against Valle core's protocol-version-1 shapes.
+- **To let capabilities come from more than one repository.** [0004](0004-external-components-and-services.md) separated capabilities from the core so that several repositories could provide them, and so that people outside the project could build tools without changing Grundyoke. Sact was the route for capabilities that ran as their own processes.
+- **To salvage work from Valle.** Sact came from the earlier Valle project. Using it at first kept the services, protocol and proofs already built there, notably the Vextract PDF proof, instead of rebuilding them. It carried Valle's model with it: its protocol types were Valle core's protocol-version-1 shapes, pinned by golden tests, and [0012](0012-capability-contract-in-grundyoke.md) left them unchanged.
 
-After 0012, the external Sact path is the last thing in Grundyoke shaped by Valle:
+### Why it goes
 
-- Its protocol types are pinned to Valle core's shapes by golden tests.
-- It is a second capability mechanism beside signed WASM components, with its own registration (`register-service`), binding files, adapter and receipts.
-- One service (the Vextract proof) has used it. A live Sact call was not re-verified after 0012.
-- The invariants make services the exception ("Component Primacy and Service Justification"), and no current capability needs one.
+- **The goal it served is met another way.** Since 0012, any repository can build signed components against Grundyoke's own `capability` contract, and Grundyoke verifies, approves and records them. Several repositories and outside authors are served by that path, and [0013](0013-capability-registry.md) and [0022](0022-capability-sources-component-only.md) propose connecting whole repositories of them. A second mechanism adds nothing to that goal.
+- **It is the last remnant of the old model.** After 0012, the external Sact path is the only thing in Grundyoke still shaped by Valle.
+- **The name collides with the internal mechanism.** "Sact" names two different things, and that has caused confusion in records, code review and conversation:
+  1. **The internal `sact` crate.** It holds Grundyoke's tool semantics: `CapabilityContract`, the FEC and dataset tool descriptions, component argument types. It is the dependency leaf that `cpm`, `cruntime`, `cmcp` and `grundyoke` build on. This decision does not touch it.
+  2. **The external Sact repository.** Independently running native services, reached over HTTP through the protocol types in `capability::service`.
+- **Maintaining it is tedious, and the tedium makes the system more complicated than it needs to be.** Keeping Sact, or anything adjacent to it, working means:
+  - a second capability mechanism beside signed WASM components, with its own registration (`register-service`), binding files, adapter, policy and receipts, so every change to registration, policy or inspection has to be made and verified twice;
+  - a running process per service, with endpoints, bearer tokens and secret files to configure;
+  - an S3-compatible object store for every call. Even the test setup decays: by 2026-12-23 the MinIO images the proof used were no longer publicly downloadable;
+  - keeping Valle's protocol shapes in step with a project Grundyoke no longer follows.
+- **Nothing uses it.** One service (the Vextract proof) ever did, and a live Sact call was not re-verified after 0012. The invariants make services the exception ("Component Primacy and Service Justification"), and no current capability needs one.
 
 Keeping it means maintaining a Valle-shaped protocol and a second registration path for no current user (invariant 20). It also blocks a clean answer to 0013's open question 4.
 
