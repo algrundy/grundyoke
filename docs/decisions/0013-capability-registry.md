@@ -4,7 +4,7 @@
 - Date: 2026-12-22
 - Decided by: pending
 - Builds on [0012](0012-capability-contract-in-grundyoke.md) (one contract, owned by Grundyoke).
-- Amended, if accepted, by [0022](0022-capability-sources-component-only.md) (Proposed), which withdraws section 4 and phase 4 under [0016](0016-retire-external-sact-services.md) and specifies the signed index. On 2026-12-23 the lead answered open questions 1 and 2, then revised the answers the same day: sources the operator trusts auto-approve on sync and others stage, and a component ID is bound to its first signing key.
+- Amended by [0022](0022-capability-sources-component-only.md) (accepted 2026-12-23), which withdraws section 4 and phase 4 as unnecessary, since a component can be the capability to use a service, and specifies the signed index. On 2026-12-23 the lead answered open questions 1 and 2, then revised the answers the same day: sources the operator trusts auto-approve on sync and others stage, and a component ID is bound to its first signing key.
 
 ## Context
 

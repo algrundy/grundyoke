@@ -14,7 +14,7 @@
 
 ### Why it goes
 
-- **The goal it served is met another way.** Since 0012, any repository can build signed components against Grundyoke's own `capability` contract, and Grundyoke verifies, approves and records them. Several repositories and outside authors are served by that path, and [0013](0013-capability-registry.md) and [0022](0022-capability-sources-component-only.md) propose connecting whole repositories of them. A second mechanism adds nothing to that goal.
+- **The goal it served is met another way.** Since 0012, any repository can build signed components against Grundyoke's own `capability` contract, and Grundyoke verifies, approves and records them. Several repositories and outside authors are served by that path, and [0013](0013-capability-registry.md) and [0022](0022-capability-sources-component-only.md) (accepted) connect whole repositories of them. A second mechanism adds nothing to that goal.
 - **It is the last remnant of the old model.** After 0012, the external Sact path is the only thing in Grundyoke still shaped by Valle.
 - **The name collides with the internal mechanism.** "Sact" names two different things, and that has caused confusion in records, code review and conversation:
   1. **The internal `sact` crate.** It holds Grundyoke's tool semantics: `CapabilityContract`, the FEC and dataset tool descriptions, component argument types. It is the dependency leaf that `cpm`, `cruntime`, `cmcp` and `grundyoke` build on. This decision does not touch it.

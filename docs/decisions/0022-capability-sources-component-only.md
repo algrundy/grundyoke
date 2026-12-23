@@ -1,6 +1,6 @@
 # 0022 — Capability sources: component-only, trusted auto-approval, and key-bound component IDs
 
-- Status: **Proposed, reviewed by the lead.**
+- Status: **Accepted** by the human lead on 2026-12-23, after two reviews. At acceptance the lead corrected Context item 1: a service phase does not contradict 0016 once components are understood to cover service use, so 0013's service descriptors are withdrawn as unnecessary rather than as contradictory.
   - Written by a development agent (Claude) under [plan 0020](../plans/active/0020-claude-handoff.md), task 7.
   - **First review (2026-12-23).** The lead answered 0013's first two open questions: sync stages releases for approval, and a component ID is bound to its first source.
   - **Second review (2026-12-23), which revises the first:**
@@ -11,9 +11,9 @@
     - **Component IDs bind to signing keys,** not to the first source, because the operator needs to know who can publish each ID (section 5).
     - **Human-readable names are required** for components and signing keys (section 7).
     - **A component may be a capability or a routine** that drives a local service, following the lead's note on [0016](0016-retire-external-sact-services.md#acceptance). Sources still carry only signed components (section 1).
-  - The record stays Proposed until the lead accepts this text. No code has been written for it.
+  - No code has been written for it yet. The first slice is next ([plan 0020](../plans/active/0020-claude-handoff.md)).
 - Date: 2026-12-23
-- Decided by: the human lead's answers above; the remaining design is the agent's, pending acceptance.
+- Decided by: human lead. The design was drafted by the agent and revised to the lead's answers.
 - Subsystems: `capability` (release format, keyring), `grundyctl` (publish), `cruntime::vact` (verification), `cpm::components` (registration), CLI
 - Invariants: 09, 12, 13, 15, 16, 17, 20, 21, 22, 24
 - Builds on / supersedes:
@@ -24,7 +24,7 @@
 
 [0013](0013-capability-registry.md) proposed capability sources: named locations of signed releases with a trust root, synced through the existing registration. It was written before [0016](0016-retire-external-sact-services.md) retired the external service path, and it left four questions open. Reviewing it against the code and the later records shows:
 
-1. **The service phase contradicts 0016.** Section 4 and phase 4 have sources publish signed service descriptors, with local deployment bindings. 0016 makes signed components the only capability mechanism, and any future service needs its own record. 0013's question 4 (Sact's path) is answered by 0016.
+1. **A separate service phase is unnecessary.** Section 4 and phase 4 have sources publish signed service descriptors, with local deployment bindings, as a second kind of thing a source carries. That does not conflict with 0016 in substance: 0016 keeps services possible, and its acceptance note makes a component the routine that uses a service. Under that reading a component already covers service use. A component can be the capability *to use* a service, so it is published, verified, approved and recorded like any other component, and the service itself is local operator configuration. A second signed object kind would duplicate that path. 0013's question 4 (Sact's path) is answered by 0016: the external Sact protocol is gone, and service use comes through components.
 2. **"Signed index" is not yet a format.** 0013's summary calls the index signed, but section 2 describes only an `index.json` listing. The release format signs only component descriptors: `Keyring::verify` refuses any other `payload_kind`. A signed index needs one addition to `capability`'s format, which is a contract change (CONTRIBUTING). The lead approved it.
 3. **Registration is not recorded as work.** `Coordinator::register_release` writes `component_releases` with `approved_by = 'operator'` but no run or attempt. A sync that registers many releases at once has to be inspectable (invariant 09) and must show partial failure (16).
 4. **Trusting a source's keys enables takeover.** `component_releases` is unique on `(component_id, version)`, and only a tool-name clash between *different* component IDs is refused. A source trusted with key B could publish `virgil.csv-to-json` 0.3.0. The tool would then run it by default, although every earlier version was signed by key A.
@@ -36,9 +36,9 @@
 
 ### 1. Sources carry signed components only
 
-A capability source publishes signed component releases and nothing else. 0013's section 4 (service descriptors and deployment bindings) and its phase 4 are withdrawn, following 0016. Endpoints, tokens and secrets never come from a source.
+A capability source publishes signed component releases and nothing else. That includes components that use services, so 0013's section 4 (service descriptors and deployment bindings) and its phase 4 are withdrawn as unnecessary: a component that uses a service covers what a descriptor would have. Endpoints, tokens and secrets never come from a source.
 
-**A component is a capability or a routine.** A component may do its work itself, as `csv-to-json` does. Or it may be a routine that drives a local service, for example an extraction or OCR daemon on the same machine (0016's acceptance note). A routine travels through sources, verification and approval exactly like any other component. The service it drives does not. Reaching a daemon needs a new host capability in the component WIT, and the daemon's deployment is operator configuration. Both belong to the daemon's own record, not to this one.
+**A component is a capability or a routine.** A component may do its work itself, as `csv-to-json` does. Or it may be the capability to use a service: a routine that drives a local service, for example an extraction or OCR daemon on the same machine (0016's acceptance note). A routine travels through sources, verification and approval exactly like any other component. The service it drives does not. Reaching a daemon needs a new host capability in the component WIT, and the daemon's deployment is operator configuration. Both belong to the daemon's own record, not to this one.
 
 ### 2. A source is a local directory with a signed index
 
@@ -174,7 +174,7 @@ It reuses `verify_release`, `check_component`, `put_bytes`, `component_tool_name
 - remote sources over HTTPS, S3 or a package registry (0013 phase 3 and question 3);
 - index freshness and rollback protection (a sequence number or expiry in the index) for remote sources.
 
-**Withdrawn:** 0013 section 4 and phase 4 (service descriptors), and this record's earlier first-source binding and `--adopt`. **Unchanged:** `grundyoke register` for one-off releases, now subject to the key binding.
+**Withdrawn:** 0013 section 4 and phase 4 (service descriptors, covered by components that use services), and this record's earlier first-source binding and `--adopt`. **Unchanged:** `grundyoke register` for one-off releases, now subject to the key binding.
 
 **Checks.**
 

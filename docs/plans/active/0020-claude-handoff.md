@@ -25,7 +25,7 @@ Owner: Claude (Opus 5.5), branch `claude-catalog-registry` in worktree `grundyok
 | Task | Status |
 |---|---|
 | 3. Thread catalogs | Implemented, tested and demonstrated. Its readings of 0018 §4 await the lead's review (see [0018, Slice 4](../../decisions/0018-thread-centric-analytics.md#slice-4-catalog-isolation-directed-2026-12-23-through-plan-0020)). |
-| 7. Capability sources | Design review done. The lead answered the approval and collision questions. Proposed amendment [0022](../../decisions/0022-capability-sources-component-only.md) is written. **Stopped for review**: no trust, storage or format code has been written. |
+| 7. Capability sources | Design review done. [0022](../../decisions/0022-capability-sources-component-only.md) **accepted** 2026-12-23 after two reviews. First slice not started: no trust, storage or format code has been written. |
 
 Task 3 commit: `234004f` ("Scope Wallace's catalogs to its thread").
 
@@ -102,7 +102,7 @@ On the Mac: `cargo check --workspace --all-targets` and `cargo clippy --workspac
 
 **Design review.** Read [0013](../../decisions/0013-capability-registry.md), [0012](../../decisions/0012-capability-contract-in-grundyoke.md), [0016](../../decisions/0016-retire-external-sact-services.md) and the [capability runbook](../../runbooks/components/capabilities.md), and checked them against `cpm::components::register_release`, `cruntime::vact::release` (`Keyring::verify`, `verify_release`), `grundyctl::publish` and `policies/local-components.star`. Findings, each answered in 0022:
 
-1. 0013's service descriptors (section 4, phase 4) contradict 0016. They are withdrawn, and sources carry signed components only.
+1. 0013's service descriptors (section 4, phase 4) were first read as contradicting 0016. At acceptance the lead corrected this: a component can be the capability to use a service, so descriptors are unnecessary rather than contradictory. They are withdrawn, and sources carry signed components only.
 2. A "signed index" needs a new `payload_kind` in `capability`'s format, because `Keyring::verify` accepts only descriptor payloads. This is the one format change, so it needs review.
 3. `register` records no run or attempt. Sync and approve are proposed as recorded human runs.
 4. Trusting a source's keys would let it publish a new version of another source's component ID, which would become the tool's default. The lead chose to bind IDs to their first source. An explicit `--adopt` is proposed for IDs already registered by hand.
@@ -126,7 +126,7 @@ Both are recorded in 0013's header, in 0022, and under **Rejected and removed**.
 
 **Coordination with Gemini.** `register_release` calls `services::check_service_tool_available`, which Gemini's 0016 removal (task 5) deletes. 0022's first slice waits for that removal or is rebased onto it. Gemini: please take the next free decision number after 0022. *Update, 2026-12-23:* the lead handed plan 0019 to Claude. The removal landed on `isolation` ([plan 0019, task 5](0019-gemini-handoff.md#task-5-evidence)), so `register_release` no longer has a service check, and 0022's first slice waits only for review. Plan 0019 took decision number 0023.
 
-**Next, once the lead accepts 0022's revised text.** Build the first slice as 0022's Consequences list it: a local directory, the signed index, the named keyring, `source add`, `sync`, `trust`, `approve` and `list`, the key binding and the naming rules. It reuses `grundyctl` packaging, `verify_release`, `check_component` and CPM registration. Its tests are listed in 0022, ending with an approved component called through MCP.
+**Next: 0022 accepted 2026-12-23.** Build the first slice as 0022's Consequences list it: a local directory, the signed index, the named keyring, `source add`, `sync`, `trust`, `approve` and `list`, the key binding and the naming rules. It reuses `grundyctl` packaging, `verify_release`, `check_component` and CPM registration. Its tests are listed in 0022, ending with an approved component called through MCP.
 
 **Deferred phases**, reported separately. Each needs its own review:
 
@@ -148,7 +148,7 @@ Withdrawn: service descriptors. Still rejected: Git builds and a central service
 | `python3 scripts/check-thread-memory.py` | exit 0 | Smackstation |
 | `ui/desktop` `npm test`, `npm run build` | 22 passed, build succeeded (desktop code unchanged) | Mac, Node 26 |
 
-**Invariant map for task 7.** No code was written, so no check ran or changed. 0022 names the checks its slice must add: 13 (staged release refused), 15 (provenance), 16 (partial failure), 17 and 21 (MCP demonstration), and 22 (the edge script; no new edge). 24 is met by stopping at a Proposed record.
+**Invariant map for task 7.** No code was written, so no check ran or changed. 0022 names the checks its slice must add: 13 (staged release refused), 15 (provenance), 16 (partial failure), 17 and 21 (MCP demonstration), and 22 (the edge script; no new edge). 24 was met by stopping at a Proposed record until the lead accepted it.
 
 **Not verified.**
 
