@@ -1,6 +1,6 @@
 # 0017 — Thread controls and default model
 
-Owner Codex, reviewer human lead. In progress on thread-viewer. The lead requested the 32B-8K default and the remaining desktop controls. This first chunk uses the existing profile, thread events and writer slot of [0018](../../decisions/0018-thread-centric-analytics.md), [0007](../../decisions/0007-electron-desktop.md) and [0014](../../decisions/0014-remote-wallace-execution.md). No new permissions, storage or service. Follow [0020](../../decisions/0020-transient-data-configurable-tools.md) by retaining explicit model overrides.
+Owner Codex, reviewer human lead. In progress on thread-viewer. The lead requested the 32B-8K default and the remaining desktop controls. This first chunk uses the existing profile, thread events and writer slot of [0018](../../decisions/0018-thread-centric-analytics.md), [0007](../../decisions/0007-electron-desktop.md) and [0014](../../decisions/0014-remote-wallace-execution.md). No new permissions, storage or service. Follow [0020](../completed/0020-transient-data-configurable-tools.md) by retaining explicit model overrides.
 
 ## Checks
 

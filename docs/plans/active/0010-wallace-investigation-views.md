@@ -1,7 +1,7 @@
 # 0010 — Wallace investigation views
 
 - Status **first slice implemented and verified**. Owner: Codex, 2026-12-13.
-- Builds on [0009 saved results](0009-saved-results-and-query-executors.md) and the [desktop](../../runbooks/desktop.md). Document retrieval builds on [0008](0008-unstructured-retrieval.md).
+- Builds on [0009 saved results](../completed/0009-saved-results-and-query-executors.md) and the [desktop](../../runbooks/desktop.md). Document retrieval builds on [0008](0008-unstructured-retrieval.md).
 
 ## Objective
 
@@ -29,7 +29,7 @@ Ask Wallace for the recorded names of the recipients in saved result 1 without n
 
 For a labeled graph, keep the committee ID as the node identity, add the name as its label, and verify the eight original pairs and counts are preserved. Record the source result and Committee Master revision so the labels can be reopened. `table_join` pages rows from recorded revision links. `dataset_query` saves results from one source and cannot yet bind a saved result and a reference revision together. The first lookup can be tested independently of any proposal for how to persist the enriched graph.
 
-**Status 2026-12-23: implemented under [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (Accepted).** Before 0019, saving result 1 joined to Committee Master revision 2 needed two sources. The existing contract could do that only by retyping rows as SQL literals, which records the wrong source and coverage. `dataset_query` now takes `link` (and `on` for a result). The relation `dataset` is then the whole source left-joined to the link's reference revision as `ref_` columns, with `result_row` for a result. Wallace writes the label and order in SQL, following [0020](../../decisions/0020-transient-data-configurable-tools.md). The receipts and `query_results.source_link` lead from a view back to the input result, the link, and the reference revision. See [Linked sources](../../runbooks/components/queries.md#linked-sources) and the verification below.
+**Status 2026-12-23: implemented under [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (Accepted).** Before 0019, saving result 1 joined to Committee Master revision 2 needed two sources. The existing contract could do that only by retyping rows as SQL literals, which records the wrong source and coverage. `dataset_query` now takes `link` (and `on` for a result). The relation `dataset` is then the whole source left-joined to the link's reference revision as `ref_` columns, with `result_row` for a result. Wallace writes the label and order in SQL, following [0020](../completed/0020-transient-data-configurable-tools.md). The receipts and `query_results.source_link` lead from a view back to the input result, the link, and the reference revision. See [Linked sources](../../runbooks/components/queries.md#linked-sources) and the verification below.
 
 Use 8, 20, and 40 rows of the same ranked query to check how well the graph reads with increasing density. At each size, see whether an operator can find a named node, read only its connections, and confirm a count from the table. Vary the number of unique nodes and shared endpoints within the existing 40-row save limit before considering a larger limit.
 

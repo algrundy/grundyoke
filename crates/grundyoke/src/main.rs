@@ -172,6 +172,11 @@ enum Command {
         #[arg(long)]
         keyring: PathBuf,
     },
+    /// Manage local signed component directories (operator only).
+    Source {
+        #[command(subcommand)]
+        command: SourceCommand,
+    },
     /// List registered component releases.
     Releases,
     /// Add or read content-addressed artifacts.
@@ -179,6 +184,42 @@ enum Command {
         #[command(subcommand)]
         command: ArtifactCommand,
     },
+}
+
+#[derive(Subcommand)]
+enum SourceCommand {
+    /// Snapshot the operator keyring. Verified releases stage by default.
+    Add {
+        name: String,
+        #[arg(long)]
+        dir: PathBuf,
+        #[arg(long)]
+        keyring: PathBuf,
+        #[arg(long)]
+        auto_approve: bool,
+    },
+    /// Verify the signed listing and import its releases.
+    Sync { name: String },
+    /// Change the grant for future imports only.
+    Trust {
+        name: String,
+        #[arg(long,value_parser=["on","off"])]
+        auto_approve: String,
+    },
+    /// Approve one component@version or every staged release from this source.
+    Approve {
+        name: String,
+        #[arg(
+            long,
+            required_unless_present = "all_staged",
+            conflicts_with = "all_staged"
+        )]
+        release: Option<String>,
+        #[arg(long)]
+        all_staged: bool,
+    },
+    /// Inspect trust, latest sync, approvals and key ownership without writing.
+    List,
 }
 
 #[derive(Subcommand)]
@@ -294,6 +335,9 @@ async fn main() -> Result<()> {
             }
             return print_json(&report);
         }
+        Command::Source {
+            command: SourceCommand::List,
+        } => return print_json(&cpm::sources(&cli.state)?),
         Command::Releases => return print_json(&cpm::releases(&cli.state)?),
         Command::Runs {
             status,
@@ -387,8 +431,45 @@ async fn main() -> Result<()> {
             limits: DEFAULT_LIMITS,
         },
     )?);
-    // Operator commands act on CPM directly and do not create a run.
+    // Source mutations record their own operator runs in CPM.
     match &cli.command {
+        Command::Source { command } => {
+            use cpm::SourceAction;
+            let (name, action) = match command {
+                SourceCommand::Add {
+                    name,
+                    dir,
+                    keyring,
+                    auto_approve,
+                } => (
+                    name,
+                    SourceAction::Add {
+                        dir,
+                        keyring,
+                        auto: *auto_approve,
+                    },
+                ),
+                SourceCommand::Sync { name } => (name, SourceAction::Sync),
+                SourceCommand::Trust { name, auto_approve } => {
+                    (name, SourceAction::Trust(auto_approve == "on"))
+                }
+                SourceCommand::Approve { name, release, .. } => {
+                    (name, SourceAction::Approve(release.as_deref()))
+                }
+                SourceCommand::List => unreachable!("handled read-only"),
+            };
+            let report = coordinator.source(name, action)?;
+            print_json(&report)?;
+            ensure!(
+                report["status"] == "completed",
+                "source run {} failed: {}",
+                report["run_id"],
+                report["error"]
+                    .as_str()
+                    .unwrap_or("see refused attempts in the report")
+            );
+            return Ok(());
+        }
         Command::Register {
             release,
             objects,

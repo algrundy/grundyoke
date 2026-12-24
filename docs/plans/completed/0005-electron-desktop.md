@@ -1,7 +1,7 @@
 # 0005 — Electron live desktop
 
 - Status **completed** 2026-12-12. Owner: development agent (Claude Code), on instruction from the human lead.
-- Replaces the Godot live controller described in the earlier [desktop runbook](../../runbooks/desktop.md). Related: [0004](../active/0004-fec-committee-history.md) provides the saved FEC links the desktop is verified against.
+- Replaces the Godot live controller described in the earlier [desktop runbook](../../runbooks/desktop.md). Related: [0004](0004-fec-committee-history.md) provides the saved FEC links the desktop is verified against.
 
 ## Objective
 

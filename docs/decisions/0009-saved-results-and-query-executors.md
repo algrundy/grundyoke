@@ -3,7 +3,7 @@
 - Status: Proposed. Its direction was set by the human lead on 2026-12-13: keep large results instead of discarding them, add saved queries and results, implement the query executor trait, and let Wallace choose how to query while hard-coding only what audit and safety need. The mechanisms below are the development agent's recommendation.
 - Date: 2026-12-13
 - Decided by: pending (direction: human lead)
-- Builds on [0008](0008-dataset-queries-and-capability-contracts.md), and supersedes its deferral of an executor trait and its fixed `QueryDialect` enum. Work item: [0009](../plans/active/0009-saved-results-and-query-executors.md). Runbook: [Dataset queries and run inspection](../runbooks/components/queries.md).
+- Builds on [0008](0008-dataset-queries-and-capability-contracts.md), and supersedes its deferral of an executor trait and its fixed `QueryDialect` enum. Work item: [0009](../plans/completed/0009-saved-results-and-query-executors.md). Runbook: [Dataset queries and run inspection](../runbooks/components/queries.md).
 
 ## Context
 

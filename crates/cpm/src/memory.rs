@@ -306,10 +306,11 @@ fn assemble(db: &Connection, thread: i64, objective: &str, b: Budgets) -> Result
     // Reserve the known part of this prompt. The response length cannot
     // be known at admission, so notices are forecasts, never token claims.
     let mut forecast = remaining;
-    if !fits(
+    let current_fits_full = fits(
         &mut forecast,
         &json!({"run_id":0,"prompt":objective,"status":"completed","answer":"","references":[]}),
-    ) {
+    );
+    if !current_fits_full {
         forecast = 0;
     }
     let mut compact = false;
@@ -353,6 +354,16 @@ fn assemble(db: &Connection, thread: i64, objective: &str, b: Budgets) -> Result
     }
     // Simulate the reduced tier after projected full-tier evictions.
     let mut next = b.reduced.saturating_sub(2);
+    // When this prompt alone exceeds the full tier, its compact entry
+    // leads the reduced tier at the next admission.
+    if !current_fits_full
+        && !fits(
+            &mut next,
+            &json!({"run_id":0,"prompt":objective,"status":"completed","references":[]}),
+        )
+    {
+        next = 0;
+    }
     for entry in &full {
         if leaving.iter().any(|v| v["run"] == entry["run_id"]) {
             let compact = json!({"prompt":entry["prompt"],"status":entry["status"],
@@ -605,6 +616,29 @@ mod tests {
         );
         Ok(())
     }
+    #[test]
+    fn reduced_only_history_forecasts_the_next_prompt() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        crate::thread_new(
+            dir.path(),
+            &serde_json::from_value(json!({"model":"test",
+            "budgets":{"full":0,"reduced":100,"notes":200}}))?,
+        )?;
+        let c = open(dir.path())?;
+        let (first, _) = start(&c, Some(1), "first", None)?;
+        c.finish(&first, true, "one")?;
+        let (_, a) = start(&c, Some(1), "second", None)?;
+        let context: Value = serde_json::from_str(&a.context)?;
+        assert_eq!(context["reduced"][0]["run_id"], first.id);
+        assert!(
+            context["leaving"]
+                .as_array()
+                .unwrap()
+                .contains(&json!({"reduced_run":first.id}))
+        );
+        Ok(())
+    }
+
     #[test]
     fn pressure_requires_a_committed_note_and_preserves_pointers() -> Result<()> {
         let d = tempfile::tempdir()?;

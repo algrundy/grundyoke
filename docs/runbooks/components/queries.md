@@ -7,7 +7,7 @@ Wallace, a human, or any MCP client can:
 - save a statement under a name and rerun it;
 - read what any run did, or is doing, from CPM's durable receipts.
 
-Design: [decision 0008](../../decisions/0008-dataset-queries-and-capability-contracts.md) (queries, run inspection, contracts), [decision 0009](../../decisions/0009-saved-results-and-query-executors.md) (saved results and queries, executors, latitude), and [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (pinned links as query sources). Work items: [0007](../../plans/active/0007-query-and-run-inspection.md) and [0009](../../plans/active/0009-saved-results-and-query-executors.md).
+Design: [decision 0008](../../decisions/0008-dataset-queries-and-capability-contracts.md) (queries, run inspection, contracts), [decision 0009](../../decisions/0009-saved-results-and-query-executors.md) (saved results and queries, executors, latitude), and [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (pinned links as query sources). Work items: [0007](../../plans/completed/0007-query-and-run-inspection.md) and [0009](../../plans/completed/0009-saved-results-and-query-executors.md).
 
 ## Tools
 
@@ -223,6 +223,7 @@ The response bounds exist because a model reads responses. A response is a view 
 - **Same-file re-attach.** After the configuration lock, DuckDB still allows attaching the same database file again. The guard refuses ATTACH.
 - **Fail closed.** After a DuckDB upgrade, an unrecognized node type in a valid query is refused. Add it to `STRUCTURAL` in `guard.rs` only after confirming it cannot hold a table reference, and add it to `the_advertised_grammar_runs`.
 - **Model behaviour.** A small local model sometimes passes invented arguments or guesses column names. Both errors are explicit, and the model usually corrects itself. It may also interpret "save every X" as saving a summary of X. The receipts show which.
+- **Single executor and retention.** Only the DuckDB 1.5.3 `QueryExecutor` is installed and exercised, full-size 512 MiB / 5,000,000-row saves have not been benchmarked at full width, and saved-result retention or expiry is not implemented ([plan 0007](../../plans/completed/0007-query-and-run-inspection.md#verification), [plan 0009](../../plans/completed/0009-saved-results-and-query-executors.md#verification)).
 
 ## Capability contracts
 
@@ -306,4 +307,4 @@ Run it against a **copy** of a state directory that has at least two published r
 python3 tests/dataset-query/linked_case.py target/debug/grundyoke /path/to/state-copy
 ```
 
-What was verified, and what remains unverified, is recorded in the work items [0007](../../plans/active/0007-query-and-run-inspection.md#verification) and [0009](../../plans/active/0009-saved-results-and-query-executors.md#verification).
+What was verified, and what remains unverified, is recorded in the work items [0007](../../plans/completed/0007-query-and-run-inspection.md#verification) and [0009](../../plans/completed/0009-saved-results-and-query-executors.md#verification).

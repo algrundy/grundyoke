@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-12
 - Decided by: pending
-- Work item: [0004 — Infer and link FEC committee history](../plans/active/0004-fec-committee-history.md)
+- Work item: [0004 — Infer and link FEC committee history](../plans/completed/0004-fec-committee-history.md)
 - Runbook: [FEC table inference and linking](../runbooks/components/fec-tables.md)
 
 Published row storage and join execution were revised in [0006](0006-duckdb-dataset-storage.md). This record describes the original SQLite proof.

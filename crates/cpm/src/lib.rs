@@ -56,6 +56,8 @@ mod results;
 #[cfg(test)]
 mod retired_services;
 mod runs;
+mod sources;
+pub use sources::{SourceAction, sources};
 #[cfg(test)]
 mod thread_isolation;
 mod threads;

@@ -45,7 +45,7 @@ The launcher stays in the terminal until the window closes. The app shows its wi
 
 Each question is a prompt run of the window's thread ([threads](components/threads.md), decision [0018](../decisions/0018-thread-centric-analytics.md)). The first question starts the thread on the window's model. Later questions join it and run on the thread's profile. The header shows the thread, and each receipt line shows the model that ran the question. A new window starts a new thread.
 
-Open a thread to continue with recent prompts and notes. In **Edit thread & model**, expand **Memory & temperament** for the three character budgets and TOML. The thread notepad supports human notes, corrections and history. **Rerun #N** uses the original prompt and context with the current profile. Open the receipt for the recorded input and leaving notices. Older servers without thread context display a warning. Local mode means Electron launches the CLI on this computer. Remote mode talks to a server. A narrow window moves the side panels behind buttons.
+Open a thread to continue with recent prompts and notes. In **Edit thread & model**, expand **Memory & temperament** for the three character budgets and TOML. The thread notepad supports human notes, corrections and history. **Rerun #N** uses the original prompt and context with the current profile. Choose **Open receipt → What Wallace received** to see which earlier prompts, replies and notes reached the model. Expand **Recorded input and temperament** for the exact snapshot and leaving notices. Older servers without thread context display a warning. Local mode means Electron launches the CLI on this computer. Remote mode talks to a server. A narrow window moves the side panels behind buttons.
 
 ## How it works
 

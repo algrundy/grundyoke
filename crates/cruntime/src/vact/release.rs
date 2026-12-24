@@ -18,22 +18,40 @@ use sha2::{Digest as _, Sha256};
 
 use capability::release::{
     COMPONENT_DESCRIPTOR_PAYLOAD_KIND, COMPONENT_DESCRIPTOR_SCHEMA_VERSION, ComponentRelease,
-    ContentDigest, DigestAlgorithm, ObjectRef, SignedObjectRef,
-    descriptor_signature_payload,
+    ContentDigest, DigestAlgorithm, IndexEntry, ObjectRef, SOURCE_INDEX_KIND, SignedObjectRef,
+    SourceIndex, descriptor_signature_payload,
 };
 
 /// Largest single release object (descriptor, WIT, or component) accepted.
 pub const MAX_RELEASE_OBJECT_BYTES: u64 = 64 * 1024 * 1024;
 
-/// Trusted Ed25519 descriptor-signing keys, in Vworker's keyring JSON format:
-/// `{"key-id": "<base64 32-byte public key>"}`.
+#[derive(serde::Deserialize)]
+#[serde(untagged, deny_unknown_fields)]
+enum Entry {
+    Legacy(String),
+    Named { name: String, public_key: String },
+}
+
+/// Manual registration may still use a bare base64 entry.
 pub struct Keyring {
-    keys: HashMap<String, (VerifyingKey, String)>,
+    keys: HashMap<String, (VerifyingKey, String, String)>,
 }
 
 impl Keyring {
     pub fn from_json(value: &str) -> Result<Self> {
-        let encoded: HashMap<String, String> = serde_json::from_str(value)?;
+        Self::parse(value, false)
+    }
+
+    pub fn source(value: &str) -> Result<Self> {
+        Self::parse(value, true)
+    }
+
+    pub fn name(&self, id: &str) -> Result<&str> {
+        Ok(&self.keys.get(id).context("unknown signing key")?.2)
+    }
+
+    fn parse(value: &str, named: bool) -> Result<Self> {
+        let encoded: HashMap<String, Entry> = serde_json::from_str(value)?;
         ensure!(!encoded.is_empty(), "descriptor keyring is empty");
         let mut keys = HashMap::with_capacity(encoded.len());
         for (id, value) in encoded {
@@ -44,6 +62,19 @@ impl Keyring {
                         .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'_' | b'-')),
                 "descriptor key id `{id}` is empty or contains an unsupported character"
             );
+            let (name, value) = match value {
+                Entry::Legacy(key) => {
+                    ensure!(!named, "source key {id} requires a name");
+                    (id.clone(), key)
+                }
+                Entry::Named { name, public_key } => {
+                    ensure!(
+                        !name.trim().is_empty() && !name.chars().any(char::is_control),
+                        "invalid name for key {id}"
+                    );
+                    (name, public_key)
+                }
+            };
             let bytes = STANDARD
                 .decode(value.trim())
                 .with_context(|| format!("invalid descriptor key `{id}`"))?;
@@ -54,24 +85,21 @@ impl Keyring {
                 )
             })?;
             let key = VerifyingKey::from_bytes(&bytes)?;
-            keys.insert(id, (key, value.trim().to_owned()));
+            keys.insert(id, (key, STANDARD.encode(bytes), name));
         }
         Ok(Self { keys })
     }
 
     /// Verifies the signature and returns the base64 public key that matched.
-    fn verify(&self, reference: &SignedObjectRef) -> Result<&str> {
+    fn verify(&self, reference: &SignedObjectRef, kind: &str) -> Result<&str> {
         reference.validate()?;
-        ensure!(
-            reference.payload_kind == COMPONENT_DESCRIPTOR_PAYLOAD_KIND,
-            "signed object is not a component descriptor"
-        );
+        ensure!(reference.payload_kind == kind, "expected signed {kind}");
         ensure!(
             reference.schema_version == COMPONENT_DESCRIPTOR_SCHEMA_VERSION,
             "unsupported component descriptor schema version {}",
             reference.schema_version
         );
-        let (key, encoded) = self.keys.get(&reference.signing_key_id).with_context(|| {
+        let (key, encoded, _) = self.keys.get(&reference.signing_key_id).with_context(|| {
             format!(
                 "descriptor signing key `{}` is not in the operator keyring",
                 reference.signing_key_id
@@ -79,7 +107,7 @@ impl Keyring {
         })?;
         let signature = Signature::from_slice(&reference.signature)?;
         key.verify(&descriptor_signature_payload(reference)?, &signature)
-            .context("descriptor signature does not verify")?;
+            .context("signature does not verify")?;
         Ok(encoded)
     }
 }
@@ -115,7 +143,9 @@ pub fn verify_release(
     let release: ComponentRelease =
         serde_json::from_value(document).context("parse capability release")?;
     release.validate()?;
-    let signing_public_key = keyring.verify(&release.descriptor_ref)?.to_owned();
+    let signing_public_key = keyring
+        .verify(&release.descriptor_ref, COMPONENT_DESCRIPTOR_PAYLOAD_KIND)?
+        .to_owned();
 
     // The signature covers the descriptor object reference. The embedded
     // descriptor is only trusted once it equals that exact signed object.
@@ -172,7 +202,7 @@ fn read_object(root: &Path, object: &ObjectRef, label: &str) -> Result<Vec<u8>> 
             .all(|part| matches!(part, PathComponent::Normal(_))),
         "{label} object key is not a relative path"
     );
-    let path = root.join(key);
+    let path = local_path(root, key)?;
     let bytes = read_capped(&path, object.size_bytes())
         .with_context(|| format!("read {label} at {}", path.display()))?;
     verify_bytes(&bytes, object.digest(), object.size_bytes())
@@ -244,6 +274,64 @@ pub fn parse_label(value: &str) -> Result<ContentDigest> {
         "digest hex must be lowercase"
     );
     ContentDigest::new(algorithm, hex.to_owned())
+}
+
+fn local_path(root: &Path, key: &Path) -> Result<std::path::PathBuf> {
+    let root = root.canonicalize()?;
+    let path = root.join(key).canonicalize()?;
+    ensure!(
+        path.starts_with(root) && path.is_file(),
+        "expected regular file within source"
+    );
+    Ok(path)
+}
+
+fn document(root: &Path, key: &str) -> Result<Vec<u8>> {
+    let path = local_path(root, Path::new(key))?;
+    let size = path.metadata()?.len();
+    ensure!(
+        size <= MAX_RELEASE_OBJECT_BYTES,
+        "source document too large"
+    );
+    read_capped(&path, size)
+}
+
+pub fn verify_index(root: &Path, keys: &Keyring) -> Result<(String, SourceIndex)> {
+    let reference: SignedObjectRef = serde_json::from_slice(&document(root, "index.json")?)?;
+    keys.verify(&reference, SOURCE_INDEX_KIND)
+        .context("verify source index")?;
+    let object = &reference.object;
+    ensure!(
+        object.object_key() == format!("indexes/{}.json", object.digest().hex())
+            && object.media_type() == "application/json",
+        "invalid index object"
+    );
+    let index: SourceIndex = serde_json::from_slice(&read_object(root, object, "index")?)?;
+    index.validate()?;
+    Ok((label(object.digest()), index))
+}
+
+/// Verify the listed bytes and identity before passing the very same
+/// document to the ordinary component verifier.
+pub fn listed_release(root: &Path, entry: &IndexEntry) -> Result<String> {
+    let bytes = document(root, &entry.release)?;
+    ensure!(
+        label(&ContentDigest::of_blake3(&bytes)) == entry.digest,
+        "release document digest mismatch"
+    );
+    let release: ComponentRelease = serde_json::from_slice(&bytes)?;
+    ensure!(
+        entry.component_id == release.component_id && entry.version == release.version,
+        "release identity differs from listing"
+    );
+    Ok(String::from_utf8(bytes)?)
+}
+
+pub fn fingerprint(public: &str) -> Result<String> {
+    Ok(format!(
+        "sha256:{:x}",
+        Sha256::digest(STANDARD.decode(public)?)
+    ))
 }
 
 #[cfg(test)]

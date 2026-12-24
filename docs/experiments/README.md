@@ -29,4 +29,4 @@ These predate this directory and live in plan records. New experiments go here a
 |---|---|
 | Wallace on committee names before and after pinned links: 17 runs on qwen3.5:9b, by prompt; re-aggregation in 2 of 6 graph runs | [plan 0010](../plans/active/0010-wallace-investigation-views.md), "Pinned links (decision 0019)" |
 | Threads with a profile change: qwen3.5:9b vs qwen3:32b-8k on the same prompt (run 19 re-aggregated) | [plan 0015](../plans/active/0015-threads.md), "Findings" |
-| Donor ranking with a 9B model under different response bounds | [plan 0009](../plans/active/0009-saved-results-and-query-executors.md) |
+| Donor ranking with a 9B model under different response bounds | [plan 0009](../plans/completed/0009-saved-results-and-query-executors.md) |

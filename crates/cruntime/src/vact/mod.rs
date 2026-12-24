@@ -41,22 +41,23 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::{Context, ensure};
-use serde::Serialize;
-use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use capability::host::ComponentPre;
 use capability::host::exports::grundy::capability::guest as abi_guest;
 use capability::host::grundy::capability::host as abi_host;
+use serde::Serialize;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use wasmtime::component::{HasSelf, Linker};
 use wasmtime::{Engine, Store, StoreLimitsBuilder};
 
-pub use release::{
-    Keyring, MAX_RELEASE_OBJECT_BYTES, VerifiedRelease, blake3, label, parse_label, read_capped,
-    verify_bytes, verify_release,
-};
 pub use capability::ABI;
 pub use capability::release::{
     ComponentDescriptor, ComponentId, ComponentRelease, ComponentVersion, ContentDigest,
-    ContractId, HostCapability, InvocationLimits, ObjectRef, validate_token,
+    ContractId, HostCapability, IndexEntry, InvocationLimits, ObjectRef, SourceIndex,
+    validate_token,
+};
+pub use release::{
+    Keyring, MAX_RELEASE_OBJECT_BYTES, VerifiedRelease, blake3, fingerprint, label, listed_release,
+    parse_label, read_capped, verify_bytes, verify_index, verify_release,
 };
 
 /// One finalized guest output.

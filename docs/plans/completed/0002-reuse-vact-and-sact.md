@@ -1,6 +1,6 @@
 # 0002 — Reuse Vact components and Sact services
 
-- Status: **active.** Slices 1–3 (single-process WASM) and independently managed Sact invocation are implemented and verified through the human path. Managed startup and idle parking are pending.
+- Status: **completed 2026-12-24** (closed at the lead's direction). Slices 1–3 (single-process WASM) are verified below. Slice 4 is withdrawn: [decision 0016](../../decisions/0016-retire-external-sact-services.md) removed the external Sact service path, so managed startup and idle parking will not be built. The pending Wallace check for the component tool was met later, in [plan 0013](../active/0013-capability-contract.md) and [plan 0021](0021-capability-sources.md#verification). The reuse tables below describe the Valle-era build. Decisions [0011](../../decisions/0011-own-vact-release-format.md) and [0012](../../decisions/0012-capability-contract-in-grundyoke.md) later removed the Valle `core` and `vact-host-bindings` dependencies. Open component-host gaps moved to the [capabilities runbook](../../runbooks/components/capabilities.md#limits-of-this-slice).
 - Owner: development agent (Claude Code), on instruction from the human lead.
 - Decision record: [0003 — Hosting signed Vact releases](../../decisions/0003-vact-component-hosting.md) (Proposed).
 - Runbook: [docs/runbooks/components/capabilities.md](../../runbooks/components/capabilities.md) (was `vact.md`; the contract moved into Grundyoke in decision 0012).

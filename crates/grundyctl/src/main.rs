@@ -44,8 +44,20 @@ enum Command {
     Keygen {
         #[arg(long)]
         key_id: String,
+        /// Human-readable owner name. Omit only for legacy manual keyrings.
+        #[arg(long)]
+        name: Option<String>,
         #[arg(long)]
         secret_key_out: PathBuf,
+    },
+    /// Rebuild the signed listing from release documents.
+    Index {
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        signing_key_id: String,
+        #[arg(long)]
+        signing_key_file: PathBuf,
     },
     /// Validate a component and print its descriptor without publishing.
     Package(ComponentArgs),
@@ -85,8 +97,9 @@ struct ComponentArgs {
     /// emit_progress, structured_log, or monotonic_clock. Repeatable.
     #[arg(long)]
     capability: Vec<String>,
-    /// JSON file with `display_name` and `description`. Defaults to the
-    /// component ID.
+    #[arg(long, conflicts_with = "catalog")]
+    display_name: Option<String>,
+    /// JSON file with `display_name` and `description`.
     #[arg(long)]
     catalog: Option<PathBuf>,
     /// Object-reference labels recorded in the release. They name where the
@@ -106,7 +119,10 @@ impl ComponentArgs {
             )
             .with_context(|| format!("parse catalog {}", path.display()))?,
             None => capability::release::ComponentCatalog {
-                display_name: self.component_id.clone(),
+                display_name: self
+                    .display_name
+                    .clone()
+                    .unwrap_or_else(|| self.component_id.clone()),
                 description: format!("{} component", self.component_id),
             },
         };
@@ -131,16 +147,40 @@ fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Keygen {
             key_id,
+            name,
             secret_key_out,
         } => {
+            publish::checked_key_id(&key_id)?;
+            anyhow::ensure!(
+                name.as_ref()
+                    .is_none_or(|n| !n.trim().is_empty() && !n.chars().any(char::is_control)),
+                "invalid key name"
+            );
             let (secret, public) = publish::generate_key()?;
             write_secret(&secret_key_out, &STANDARD.encode(secret))?;
             let mut keyring = serde_json::Map::new();
             keyring.insert(
                 publish::checked_key_id(&key_id)?.to_owned(),
-                STANDARD.encode(public).into(),
+                match name {
+                    Some(name) => {
+                        serde_json::json!({"name":name,"public_key":STANDARD.encode(public)})
+                    }
+                    None => STANDARD.encode(public).into(),
+                },
             );
             println!("{}", serde_json::to_string_pretty(&keyring)?);
+        }
+        Command::Index {
+            out,
+            signing_key_id,
+            signing_key_file,
+        } => {
+            let signer =
+                Signer::from_base64(signing_key_id, &std::fs::read_to_string(signing_key_file)?)?;
+            println!(
+                "{}",
+                serde_json::to_string_pretty(&publish::index(&out, &signer)?)?
+            );
         }
         Command::Package(component) => {
             let packaged = publish::package(&component.component()?, &component.spec()?)?;

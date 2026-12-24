@@ -1,8 +1,8 @@
 # 0018 — Threads: prompt runs, rolling context, a notepad, and isolation
 
-- Status **Proposed**. The human lead directed implementation of the first slice, threads and prompt-run records, on 2026-12-23 (see "Build order"). The other sections remain proposed until their slices are reviewed.
+- Status **Accepted** by the human lead on 2026-12-23. Follow the selected design for rolling context, reruns, thread-local notes and catalog isolation.
 - Date 2026-12-23 (first draft); revised five times on 2026-12-23
-- Decided by pending
+- Decided by the human lead
 - Direction from the human lead, 2026-12-23:
   - **First review.** Runs belong to threads, and a thread can have many runs. Analytics are grouped by thread, with a timeline of its runs. Threads can be labeled, and a thread's profile, including Wallace's personality, can change within the thread.
   - **Second review.**
@@ -25,7 +25,7 @@
     - Store the counts as immutable Parquet with a `query_results` source thread and snapshot time. Title the bar view “as of” that UTC time. Rebuild the SQLite table transactionally with exactly one revision, result or thread source, retaining IDs, foreign keys and append-only triggers. Stop for review if the rebuild cannot preserve them.
     - Reject live recomputation on open because it would change the evidence behind a receipt (09, 12, 15, 16). See [plan 0016](../plans/completed/0016-thread-viewer.md) for checks.
 - The design below was written by a development agent to that direction.
-- Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0014-remote-wallace-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Accepted), and [0020](0020-transient-data-configurable-tools.md) (configuration rather than constants).
+- Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0014-remote-wallace-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Accepted), and [0020](../plans/completed/0020-transient-data-configurable-tools.md) (configuration rather than constants).
 
 ## Context
 
@@ -205,7 +205,7 @@ Use versioned TOML for human temperament files. Keep the default neutral. The ap
 
 ## Slice 4: catalog isolation (directed 2026-12-23 through plan 0020)
 
-The lead directed slice 4 in the [Claude assignment](../plans/active/0020-claude-handoff.md). A development agent implemented it as section 4 reads, without changing the explicit-ID rule. These readings need the lead's confirmation:
+The lead directed slice 4 in the [Claude assignment](../plans/active/0020-claude-handoff.md). A development agent implemented it as section 4 reads, without changing the explicit-ID rule. The accepted implementation follows these rules.
 
 - **Ownership.** Saved work belongs to the thread of the run whose attempt saved it. A human summary view therefore belongs to the thread it summarizes.
 - **Results by explicit ID** stay usable across threads under normal policy, as section 4 says. That covers `dataset_catalog {result}`, `result_page`, `dataset_query {result}`, and `view_save` over such a result.
@@ -214,3 +214,7 @@ The lead directed slice 4 in the [Claude assignment](../plans/active/0020-claude
 - **What remains visible.** Global ID sequences and per-name saved-query versions show that other work exists, but not its content. Numbering versions per thread would change `saved_queries` and needs its own record.
 
 A blanket ban on explicit cross-thread IDs would amend section 4 and needs a new record. See the [threads runbook](../runbooks/components/threads.md#isolation).
+
+## Acceptance
+
+The lead wants follow-ups to build on earlier prompts and wants to inspect how that context influences the model. CPM selects and records the history at admission. Wallace uses that history and can write its own working notes in the same thread. The desktop receipt exposes the material the model received. See the [verification record](../plans/active/0018-context-notes-temperament.md#thread-context-acceptance).

@@ -1,6 +1,6 @@
 # FEC table inference and linking
 
-Wallace or a human retains the official FEC documentation and archives, proposes table definitions that deterministic checks validate, publishes append-only snapshots, and links contributions to the Committee Master snapshot of the same cycle. The storage and audit workflow are recorded in [decision 0006](../../decisions/0006-duckdb-dataset-storage.md). Work item [0004](../../plans/active/0004-fec-committee-history.md) tracks the slice.
+Wallace or a human retains the official FEC documentation and archives, proposes table definitions that deterministic checks validate, publishes append-only snapshots, and links contributions to the Committee Master snapshot of the same cycle. The storage and audit workflow are recorded in [decision 0006](../../decisions/0006-duckdb-dataset-storage.md). Work item [0004](../../plans/completed/0004-fec-committee-history.md) tracks the slice.
 
 ## Tools
 
@@ -112,4 +112,4 @@ LIMIT 5;
 
 The launcher was run with the local Qwen model against a separate test state. The default run matched all 25 contributions. A second invocation from outside the checkout used `--full-indiv`, reused both committee revisions, and retained all 308,696 contributions with 10 unmatched. Both runs verified the pinned 1980 join after the 1982 append.
 
-See [work item 0004](../../plans/active/0004-fec-committee-history.md#verification) for the recorded runs.
+See [work item 0004](../../plans/completed/0004-fec-committee-history.md#verification) for the recorded runs.

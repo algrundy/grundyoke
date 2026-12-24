@@ -19,7 +19,7 @@ A ranking from a prefix is not a ranking of the cycle. No tool aggregates a revi
 
 ## Update 2026-12-13: what 0007 already provides
 
-Work item [0007](../active/0007-query-and-run-inspection.md) added `dataset_query`, a read-only DuckDB SELECT over one pinned revision. It ranks the 50,000-row sample by reported contributor name, with record counts and exact reported sums, and labels the coverage. Its receipt records the SQL, revision, coverage, and source digest ([runbook](../../runbooks/components/queries.md)). A dedicated aggregation tool is therefore no longer needed. Still open here:
+Work item [0007](../completed/0007-query-and-run-inspection.md) added `dataset_query`, a read-only DuckDB SELECT over one pinned revision. It ranks the 50,000-row sample by reported contributor name, with record counts and exact reported sums, and labels the coverage. Its receipt records the SQL, revision, coverage, and source digest ([runbook](../../runbooks/components/queries.md)). A dedicated aggregation tool is therefore no longer needed. Still open here:
 
 - Publishing and benchmarking a complete revision.
 - Whether a ranking over a `prefix` revision should be refused rather than labelled.
@@ -28,7 +28,7 @@ Work item [0007](../active/0007-query-and-run-inspection.md) added `dataset_quer
 
 ## Proposed scope
 
-- Publish a complete INDIV snapshot for a modern cycle under the existing full-import grant. Measure load time, disk size, and peak memory. This is also the benchmark open in [0004](../active/0004-fec-committee-history.md).
+- Publish a complete INDIV snapshot for a modern cycle under the existing full-import grant. Measure load time, disk size, and peak memory. This is also the benchmark open in [0004](../completed/0004-fec-committee-history.md).
 - ~~Add a read-only aggregation tool.~~ Superseded by `dataset_query` (0007). What remains: return source lines for a group's contributing rows. Original text: It groups a pinned revision by documented fields (for example `NAME`, `ZIP_CODE`), sums `TRANSACTION_AMT`, and returns the top N. The receipt records the revision ID, coverage, the query, and source lines for each group's contributing rows.
 - Refuse an unqualified ranking over a `prefix` revision, or state the coverage explicitly.
 - Decide with the human how to treat donor identity. FEC names are not unique people, so a ranking by name and ZIP is a ranking of name strings.

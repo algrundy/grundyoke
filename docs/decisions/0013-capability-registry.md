@@ -1,6 +1,6 @@
 # 0013 — Capability sources: a registry for connecting independent capability repositories
 
-- Status: **Proposed. Design only, not implemented.** The human lead asked for "a type of registry where I can hook up capability repos" and was unsure how. This record is the development agent's recommendation, for review before any of it is built.
+- Status: **Proposed.** The [local slice](../plans/completed/0021-capability-sources.md#verification) was implemented under accepted 0022. The human lead asked for "a type of registry where I can hook up capability repos" and was unsure how. This record is the development agent's recommendation, for review before any of it is built.
 - Date: 2026-12-22
 - Decided by: pending
 - Builds on [0012](0012-capability-contract-in-grundyoke.md) (one contract, owned by Grundyoke).

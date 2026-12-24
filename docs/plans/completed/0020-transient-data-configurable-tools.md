@@ -1,9 +1,10 @@
 # 0020 — Transient data: configurable, reusable tools over hard-coding
 
 - Status: **Accepted** by the human lead on 2026-12-23. The human lead set the direction the same day: build around data being transient, close to ephemeral; avoid hard-coding as much as possible; and leave as much as possible to inference. On review the lead refined it: prefer *configurable* over hard-coded, for the sake of tool reuse and extensibility. The lead also confirmed two readings. "Transient" concerns how code treats data, not how long data is kept. Operations cover whole data sets unless narrowed. The invariant's wording below was written by a development agent.
+- **Completed** at the lead’s direction. Invariant 25 is in force. The remaining implementation proposals are tracked in [0023](../../decisions/0023-hard-coding-review.md).
 - Date: 2026-12-23
 - Decided by: human lead, 2026-12-23
-- Adds invariant 25 to [INVARIANTS.md](../../INVARIANTS.md). No existing invariant's text changes. Records 0009's existing direction as a binding invariant ("let Wallace choose how to query while hard-coding only what audit and safety need"). First applied in [0019](0019-pinned-links-as-query-sources.md).
+- Adds invariant 25 to [INVARIANTS.md](../../../INVARIANTS.md). No existing invariant's text changes. Records 0009's existing direction as a binding invariant ("let Wallace choose how to query while hard-coding only what audit and safety need"). First applied in [0019](../../decisions/0019-pinned-links-as-query-sources.md).
 
 ## Context
 

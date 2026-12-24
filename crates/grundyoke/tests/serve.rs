@@ -207,18 +207,28 @@ impl TestServer {
         let stderr = child.stderr.take().expect("stderr");
         let mut reader = BufReader::new(stderr);
         let mut line = String::new();
+        // Keep what the server wrote before it was ready, so a failed start
+        // reports the server's own error instead of only that it exited.
+        let mut startup_stderr = String::new();
         let started = tokio::time::timeout(Duration::from_secs(15), async {
             loop {
                 line.clear();
                 let n = reader.read_line(&mut line).await.expect("read stderr");
-                assert!(n > 0, "grundyoke serve exited prematurely");
+                assert!(
+                    n > 0,
+                    "grundyoke serve exited prematurely; its stderr was:\n{startup_stderr}"
+                );
                 if line.contains("Grundyoke server listening on ") {
                     break;
                 }
+                startup_stderr.push_str(&line);
             }
         })
         .await;
-        assert!(started.is_ok(), "timed out waiting for server startup");
+        assert!(
+            started.is_ok(),
+            "timed out waiting for server startup; its stderr was:\n{startup_stderr}"
+        );
 
         tokio::spawn(async move {
             let mut sink = String::new();

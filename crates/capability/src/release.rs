@@ -21,6 +21,63 @@ use serde::{Deserialize, Serialize};
 
 pub const COMPONENT_DESCRIPTOR_PAYLOAD_KIND: &str = "capability_descriptor";
 pub const COMPONENT_DESCRIPTOR_SCHEMA_VERSION: u32 = 1;
+pub const SOURCE_INDEX_KIND: &str = "capability_source_index";
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct SourceIndex {
+    pub schema_version: u32,
+    pub releases: Vec<IndexEntry>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct IndexEntry {
+    pub component_id: String,
+    pub version: String,
+    pub release: String,
+    pub digest: String,
+}
+
+impl IndexEntry {
+    pub fn path(id: &str, version: &str) -> Result<String> {
+        validate_token("component ID", id)?;
+        validate_token("version", version)?;
+        ensure!(!matches!(id, "." | ".."), "invalid component directory");
+        Ok(format!("releases/{id}/{version}.json"))
+    }
+    pub fn identity(&self) -> (&str, &str) {
+        (&self.component_id, &self.version)
+    }
+}
+
+impl SourceIndex {
+    pub fn validate(&self) -> Result<()> {
+        ensure!(self.schema_version == 1, "unsupported index schema");
+        for e in &self.releases {
+            ensure!(
+                e.release == IndexEntry::path(&e.component_id, &e.version)?,
+                "invalid release path"
+            );
+            let hex = e
+                .digest
+                .strip_prefix("blake3:")
+                .ok_or_else(|| anyhow::anyhow!("expected blake3 release digest"))?;
+            ensure!(
+                ContentDigest::blake3(hex)?.hex() == hex,
+                "expected lowercase digest"
+            );
+        }
+        ensure!(
+            self.releases
+                .windows(2)
+                .all(|w| w[0].identity() < w[1].identity()),
+            "duplicate or unsorted index entries"
+        );
+        Ok(())
+    }
+}
+
 pub const WIT_CONTRACT_MEDIA_TYPE: &str = "application/wit";
 const DIGEST_HEX_LENGTH: usize = 64;
 
@@ -361,7 +418,10 @@ impl InvocationLimits {
             self.maximum_memory_bytes > 0,
             "invocation memory limit must be positive"
         );
-        ensure!(self.maximum_fuel > 0, "invocation fuel limit must be positive");
+        ensure!(
+            self.maximum_fuel > 0,
+            "invocation fuel limit must be positive"
+        );
         ensure!(self.timeout_ms > 0, "invocation timeout must be positive");
         ensure!(
             self.maximum_output_bytes > 0,
@@ -428,7 +488,10 @@ impl ComponentDescriptor {
             ),
             "component artifact must use a WASM media type"
         );
-        ensure!(self.artifact.size_bytes() > 0, "component artifact is empty");
+        ensure!(
+            self.artifact.size_bytes() > 0,
+            "component artifact is empty"
+        );
         let catalog = &self.catalog;
         ensure!(
             !catalog.display_name.trim().is_empty() && catalog.display_name.chars().count() <= 120,
@@ -514,6 +577,34 @@ mod tests {
     /// The exact signed bytes. If this test fails, every published release
     /// signature stops verifying.
     #[test]
+    fn index_signature_payload_bytes_are_stable() -> Result<()> {
+        let expected = concat!(
+            r#"{"payload_kind":"capability_source_index","schema_version":1,"#,
+            r#""object":{"store_id":"primary","bucket":"virgil-components","#,
+            r#""object_key":"indexes/abababababababababababababababababababababababababababababababab.json","#,
+            r#""digest":{"algorithm":"blake3","hex":"abababababababababababababababababababababababababababababababab"},"#,
+            r#""size_bytes":512,"media_type":"application/json"},"#,
+            r#""signing_key_id":"development"}"#,
+        );
+        let mut reference = signed(vec![1; 64]);
+        reference.payload_kind = SOURCE_INDEX_KIND.into();
+        reference.object = ObjectRef::immutable(
+            "primary",
+            "virgil-components",
+            format!("indexes/{}.json", "ab".repeat(32)),
+            ContentDigest::blake3("ab".repeat(32))?,
+            512,
+            "application/json",
+        )?;
+        assert_eq!(
+            String::from_utf8(descriptor_signature_payload(&reference)?)?,
+            expected
+        );
+
+        Ok(())
+    }
+
+    #[test]
     fn signature_payload_bytes_are_stable() -> Result<()> {
         let expected = concat!(
             r#"{"payload_kind":"capability_descriptor","schema_version":1,"#,
@@ -579,5 +670,31 @@ mod tests {
             (10, 5, 10, 1)
         );
         assert_eq!(host.effective(None), host);
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn strict_listing_rejects_duplicates_disorder_paths_and_unknown_fields() -> Result<()> {
+        let entry = |v: &str| json!({"component_id":"csv","version":v,"release":format!("releases/csv/{v}.json"),"digest":format!("blake3:{}","aa".repeat(32))});
+        let parse = |v| serde_json::from_value::<SourceIndex>(v);
+        let mut doc = json!({"schema_version":1,"releases":[entry("1"),entry("2")]});
+        parse(doc.clone())?.validate()?;
+        for v in ["2", "3"] {
+            doc["releases"][0] = entry(v);
+            assert!(parse(doc.clone())?.validate().is_err());
+        }
+        doc["releases"][0] = entry("1");
+        doc["releases"][0]["release"] = json!("../outside.json");
+        assert!(parse(doc.clone())?.validate().is_err());
+        doc["releases"][0]["endpoint"] = json!("invalid");
+        assert!(parse(doc).is_err());
+        assert!(parse(json!({"schema_version":1,"releases":[],"extra":true})).is_err());
+        assert!(IndexEntry::path("..", "1").is_err());
+        Ok(())
     }
 }
