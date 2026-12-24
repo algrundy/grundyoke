@@ -49,7 +49,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use axum::body::Body;
@@ -114,6 +114,12 @@ struct AppState {
     draining: AtomicBool,
     slot_changed: Notify,
     shutdown_rx: watch::Receiver<bool>,
+    /// When a client last acted (any authenticated request except
+    /// `GET /health`) or a run last settled. `/health` reports the time since
+    /// as `idle_seconds` for the host's idle policy (decision 0025); the
+    /// server itself makes no power decision. `Instant` does not advance
+    /// while the host is suspended, so only awake idle time counts.
+    last_activity: Mutex<Instant>,
 }
 
 enum SlotState {
@@ -285,6 +291,7 @@ pub(crate) async fn run(config: ServeConfig) -> Result<()> {
         draining: AtomicBool::new(false),
         slot_changed: Notify::new(),
         shutdown_rx,
+        last_activity: Mutex::new(Instant::now()),
     });
 
     eprintln!(
@@ -353,7 +360,28 @@ async fn require_bearer(
         );
         return response;
     }
+    // The idle checker polls /health; counting it would keep the host awake.
+    if request.uri().path() != "/health" {
+        state.touch_activity();
+    }
     next.run(request).await
+}
+
+impl AppState {
+    fn touch_activity(&self) {
+        *self.last_activity.lock().expect("activity lock poisoned") = Instant::now();
+    }
+
+    fn idle_seconds(&self, busy: bool) -> u64 {
+        if busy {
+            return 0;
+        }
+        self.last_activity
+            .lock()
+            .expect("activity lock poisoned")
+            .elapsed()
+            .as_secs()
+    }
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Response {
@@ -385,6 +413,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
         "active_run_id": active_run_id,
         "active_state": active_state,
         "recovery_error": recovery_error,
+        "idle_seconds": state.idle_seconds(busy),
     }))
     .into_response()
 }
@@ -908,6 +937,7 @@ async fn supervise_run(
     {
         let mut slot = state.slot.lock().expect("slot lock poisoned");
         *slot = SlotState::Idle;
+        state.touch_activity();
         let terminal = RunSnapshot::from_report(run_id, false, final_report, true);
         let _ = events_tx.send(terminal);
     }
@@ -2169,6 +2199,7 @@ sleep 60
             draining: AtomicBool::new(false),
             slot_changed: Notify::new(),
             shutdown_rx,
+            last_activity: Mutex::new(Instant::now()),
         });
 
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -2180,6 +2211,43 @@ sleep 60
 
         let client = reqwest::Client::builder().no_proxy().build()?;
         let base = format!("http://{addr}");
+
+        // idle_seconds: /health polls do not count as activity; other
+        // authenticated requests do (decision 0025).
+        *app_state.last_activity.lock().unwrap() = Instant::now() - Duration::from_secs(120);
+        let idle = |health: &Value| health["idle_seconds"].as_u64().unwrap();
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .bearer_auth(&token)
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert!(idle(&health) >= 120, "{health}");
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .bearer_auth(&token)
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert!(
+            idle(&health) >= 120,
+            "a /health poll reset the idle time: {health}"
+        );
+        client
+            .get(format!("{base}/runs"))
+            .bearer_auth(&token)
+            .send()
+            .await?;
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .bearer_auth(&token)
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert!(idle(&health) < 5, "{health}");
 
         // Submit run 1.
         let resp: Value = client

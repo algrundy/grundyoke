@@ -16,9 +16,9 @@ import time
 
 HOST = "smackman@192.168.0.73"
 HOST_ADDRESS = "192.168.0.73"
-# Smackstation's Wi-Fi connection pins this MAC and NetworkManager arms
-# wake-on-WLAN for magic packets, so a suspended box can be woken.
-WAKE_MAC = "22:63:A5:16:BE:6B"
+# Magic packets go to both interfaces: wired enp3s0 first (decision 0025),
+# then Wi-Fi, whose connection pins this MAC with wake-on-WLAN armed (0024).
+WAKE_MACS = ("9C:6B:00:1D:8F:A7", "22:63:A5:16:BE:6B")
 WAKE_TIMEOUT_SECONDS = 90
 SERVICE = "grundyoke-serve.service"
 REMOTE_PORT = 4810
@@ -95,17 +95,18 @@ def reachable(timeout=3.0):
         return False
 
 
-def send_magic_packet(mac=WAKE_MAC):
-    """Broadcasts a Wake-on-LAN magic packet (6 x 0xFF, then the MAC 16 times)."""
-    payload = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+def send_magic_packet(macs=WAKE_MACS):
+    """Broadcasts a Wake-on-LAN magic packet (6 x 0xFF, then the MAC 16 times) per MAC."""
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
         sender.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
-        for target in ("255.255.255.255", HOST_ADDRESS.rsplit(".", 1)[0] + ".255", HOST_ADDRESS):
-            for port in (9, 7):
-                try:
-                    sender.sendto(payload, (target, port))
-                except OSError:
-                    pass
+        for mac in macs:
+            payload = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+            for target in ("255.255.255.255", HOST_ADDRESS.rsplit(".", 1)[0] + ".255", HOST_ADDRESS):
+                for port in (9, 7):
+                    try:
+                        sender.sendto(payload, (target, port))
+                    except OSError:
+                        pass
 
 
 def wake(timeout=WAKE_TIMEOUT_SECONDS):

@@ -38,11 +38,11 @@ class LauncherTest(unittest.TestCase):
             def sendto(self, payload, address): sent.append((payload, address))
 
         with patch("socket.socket", Socket):
-            launcher["send_magic_packet"]("22:63:A5:16:BE:6B")
-        payload = sent[0][0]
-        self.assertEqual(len(payload), 102)
-        self.assertEqual(payload[:6], b"\xff" * 6)
-        self.assertEqual(payload[6:], bytes.fromhex("2263A516BE6B") * 16)
+            launcher["send_magic_packet"]()
+        payloads = {payload for payload, _ in sent}
+        for mac in ("9C6B001D8FA7", "2263A516BE6B"):
+            self.assertIn(b"\xff" * 6 + bytes.fromhex(mac) * 16, payloads)
+        self.assertTrue(all(len(payload) == 102 for payload in payloads))
         self.assertIn(("192.168.0.255", 9), [address for _, address in sent])
 
     def test_wake_waits_for_ssh(self):
