@@ -22,7 +22,7 @@ Last updated 2026-12-23.
 
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) have local evidence. Run the handoff and model-comparison trials on an isolated state when Smackstation returns. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
-- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified and is on branch `isolation`. Capability sources (7): [0022](../decisions/0022-capability-sources-component-only.md) accepted 2026-12-23. Its first slice is ready to build. The lead chooses whether it goes before or alongside the documents plan, whose PDF extractor would be its first new component.
+- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified and is on branch `isolation`. Capability sources (7): [0022](../decisions/0022-capability-sources-component-only.md) accepted 2026-12-23. The [local source slice](../plans/completed/0021-capability-sources.md#verification) is verified on `capability-sources` and can publish the documents plan’s PDF extractor. Remote transport, revocation and key rotation remain deferred.
 - [4 then 5](../plans/active/0019-gemini-handoff.md), handed from Gemini to Claude on 2026-12-23 and worked on branch `isolation`: the 0020 hard-coding review (4) is inventoried. The preamble no longer names a source, and the remaining changes are Proposed in [0023](../decisions/0023-hard-coding-review.md). The external service path is removed (5) and [verified](../plans/active/0019-gemini-handoff.md#task-5-evidence).
 
 ## Backlog

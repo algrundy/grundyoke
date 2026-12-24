@@ -25,7 +25,7 @@ Owner: Claude (Opus 5.5), branch `claude-catalog-registry` in worktree `grundyok
 | Task | Status |
 |---|---|
 | 3. Thread catalogs | Implemented, tested and demonstrated. Its readings of 0018 §4 await the lead's review (see [0018, Slice 4](../../decisions/0018-thread-centric-analytics.md#slice-4-catalog-isolation-directed-2026-12-23-through-plan-0020)). |
-| 7. Capability sources | Design review done. [0022](../../decisions/0022-capability-sources-component-only.md) **accepted** 2026-12-23 after two reviews. First slice not started: no trust, storage or format code has been written. |
+| 7. Capability sources | Design review done. [0022](../../decisions/0022-capability-sources-component-only.md) **accepted** 2026-12-23 after two reviews. Subsequent implementation and tests are in [plan 0021](../completed/0021-capability-sources.md#verification). |
 
 Task 3 commit: `234004f` ("Scope Wallace's catalogs to its thread").
 
@@ -152,5 +152,5 @@ Withdrawn: service descriptors. Still rejected: Git builds and a central service
 
 **Not verified.**
 
-- Everything in task 7 beyond the design.
+- This handoff covered design only. See [plan 0021](../completed/0021-capability-sources.md) for local source verification.
 - `serve`, the desktop and a remote window against the task 3 build.

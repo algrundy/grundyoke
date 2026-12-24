@@ -92,6 +92,20 @@ CREATE TABLE IF NOT EXISTS artifacts (
 
 -- Signed Vact releases an operator has registered. A release is immutable:
 -- the same component and version cannot be registered with other bytes.
+CREATE TABLE IF NOT EXISTS capability_sources (
+    name TEXT PRIMARY KEY,
+    kind TEXT NOT NULL DEFAULT 'directory' CHECK(kind='directory'),
+    location TEXT NOT NULL,
+    keyring TEXT NOT NULL,
+    keyring_sha256 TEXT NOT NULL,
+    auto_approve INTEGER NOT NULL CHECK(auto_approve IN (0,1)),
+    trust_run INTEGER NOT NULL REFERENCES runs(id),
+    added_run INTEGER NOT NULL REFERENCES runs(id),
+    added_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    added_by TEXT NOT NULL DEFAULT 'operator',
+    last_sync INTEGER REFERENCES runs(id)
+) STRICT;
+
 CREATE TABLE IF NOT EXISTS component_releases (
     id INTEGER PRIMARY KEY,
     component_id TEXT NOT NULL,
@@ -106,8 +120,15 @@ CREATE TABLE IF NOT EXISTS component_releases (
     signing_public_key TEXT NOT NULL,
     release TEXT NOT NULL,
     status TEXT NOT NULL DEFAULT 'approved',
-    approved_by TEXT NOT NULL,
-    approved_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%fZ', 'now')),
+    approved_by TEXT,
+    approved_at TEXT,
+    source TEXT REFERENCES capability_sources(name),
+    registered_by_attempt INTEGER REFERENCES attempts(id),
+    index_digest TEXT,
+    signing_key_name TEXT,
+    registered_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    CHECK(status!='staged' OR (approved_at IS NULL AND approved_by IS NULL AND source IS NOT NULL)),
+    CHECK(status!='approved' OR (approved_at IS NOT NULL AND approved_by IS NOT NULL)),
     UNIQUE (component_id, version)
 ) STRICT;
 

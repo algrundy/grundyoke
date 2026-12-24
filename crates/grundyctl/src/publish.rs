@@ -20,8 +20,8 @@ use base64::{Engine as _, engine::general_purpose::STANDARD};
 use capability::release::{
     AbiVersion, COMPONENT_DESCRIPTOR_PAYLOAD_KIND, COMPONENT_DESCRIPTOR_SCHEMA_VERSION,
     ComponentCatalog, ComponentDescriptor, ComponentId, ComponentRelease, ComponentVersion,
-    ContentDigest, ContractId, HostCapability, ObjectRef, SignedObjectRef,
-    WIT_CONTRACT_MEDIA_TYPE, descriptor_signature_payload,
+    ContentDigest, ContractId, HostCapability, ObjectRef, SignedObjectRef, WIT_CONTRACT_MEDIA_TYPE,
+    descriptor_signature_payload,
 };
 use ed25519_dalek::{Signer as _, SigningKey};
 use wasmparser::{Parser, Payload, Validator};
@@ -90,8 +90,11 @@ impl Signer {
     }
 
     fn sign(&self, object: ObjectRef) -> Result<SignedObjectRef> {
+        self.sign_kind(object, COMPONENT_DESCRIPTOR_PAYLOAD_KIND)
+    }
+    fn sign_kind(&self, object: ObjectRef, kind: &str) -> Result<SignedObjectRef> {
         let mut reference = SignedObjectRef {
-            payload_kind: COMPONENT_DESCRIPTOR_PAYLOAD_KIND.to_owned(),
+            payload_kind: kind.to_owned(),
             schema_version: COMPONENT_DESCRIPTOR_SCHEMA_VERSION,
             object,
             signing_key_id: self.key_id.clone(),
@@ -133,7 +136,10 @@ pub fn package(component: &[u8], spec: &Spec) -> Result<Packaged> {
         names.iter().map(ContractId::declared).collect()
     };
     let accepts = contracts(&spec.input_contracts)?;
-    ensure!(!accepts.is_empty(), "a component must accept an input contract");
+    ensure!(
+        !accepts.is_empty(),
+        "a component must accept an input contract"
+    );
     let descriptor = ComponentDescriptor {
         component_id: ComponentId::declared(&spec.component_id)?,
         version: ComponentVersion::declared(&spec.version)?,
@@ -159,6 +165,10 @@ pub fn publish(
     signer: &Signer,
     out: &Path,
 ) -> Result<ComponentRelease> {
+    ensure!(
+        spec.catalog.display_name.trim() != spec.component_id,
+        "publish requires --catalog or --display-name distinct from the component ID"
+    );
     let descriptor = package(component, spec)?.descriptor;
     write_object(out, &descriptor.wit_contract, capability::WIT.as_bytes())?;
     write_object(out, &descriptor.artifact, component)?;
@@ -186,6 +196,18 @@ pub fn publish(
         descriptor,
     };
     release.validate()?;
+    let path = IndexEntry::path(&release.component_id, &release.version)?;
+    let bytes = serde_json::to_vec_pretty(&release)?;
+    let document = ObjectRef::immutable(
+        &spec.store_id,
+        &spec.bucket,
+        path,
+        ContentDigest::of_blake3(&bytes),
+        bytes.len() as u64,
+        DESCRIPTOR_MEDIA_TYPE,
+    )?;
+    write_object(out, &document, &bytes)?;
+    index(out, signer)?;
     Ok(release)
 }
 
@@ -195,8 +217,8 @@ fn required_capabilities(extra: &[String]) -> Result<BTreeSet<HostCapability>> {
         HostCapability::WriteOutputObject,
     ]);
     for name in extra {
-        let capability = serde_json::from_value(serde_json::Value::String(name.clone()))
-            .map_err(|_| {
+        let capability =
+            serde_json::from_value(serde_json::Value::String(name.clone())).map_err(|_| {
                 anyhow::anyhow!(
                     "unknown host capability `{name}`; known: {}",
                     HostCapability::ALL
@@ -232,13 +254,74 @@ fn write_object(root: &Path, object: &ObjectRef, bytes: &[u8]) -> Result<()> {
     }
     let parent = path.parent().context("object key has no parent")?;
     std::fs::create_dir_all(parent)?;
-    let temporary = parent.join(format!(".{}.partial", object.digest().hex()));
-    let mut file = std::fs::File::create(&temporary)?;
-    file.write_all(bytes)?;
-    file.sync_all()?;
-    std::fs::rename(&temporary, &path)
-        .with_context(|| format!("publish {}", path.display()))?;
+    let mut tmp = tempfile::NamedTempFile::new_in(parent)?;
+    tmp.write_all(bytes)?;
+    tmp.as_file().sync_all()?;
+    if let Err(err) = tmp.persist_noclobber(&path)
+        && (err.error.kind() != std::io::ErrorKind::AlreadyExists || std::fs::read(&path)? != bytes)
+    {
+        return Err(err.error.into());
+    }
     Ok(())
+}
+
+use capability::release::{IndexEntry, SOURCE_INDEX_KIND, SourceIndex};
+
+/// Only the signed pointer is mutable. Readers always see a complete generation.
+pub fn index(out: &Path, signer: &Signer) -> Result<SignedObjectRef> {
+    let root = out.join("releases");
+    std::fs::create_dir_all(&root)?;
+    let mut releases = vec![];
+    for dir in std::fs::read_dir(&root)? {
+        let dir = dir?;
+        if !dir.file_type()?.is_dir() {
+            continue;
+        }
+        for file in std::fs::read_dir(dir.path())? {
+            let file = file?;
+            if !file.file_type()?.is_file() || file.path().extension().is_none_or(|e| e != "json") {
+                continue;
+            }
+            let bytes = std::fs::read(file.path())?;
+            let doc: ComponentRelease = serde_json::from_slice(&bytes)?;
+            doc.validate()?;
+            let release = IndexEntry::path(&doc.component_id, &doc.version)?;
+            ensure!(
+                file.path() == out.join(&release),
+                "misplaced release {}",
+                file.path().display()
+            );
+            releases.push(IndexEntry {
+                component_id: doc.component_id,
+                version: doc.version,
+                release,
+                digest: format!("blake3:{}", ContentDigest::of_blake3(&bytes).hex()),
+            });
+        }
+    }
+    releases.sort_by(|a, b| a.identity().cmp(&b.identity()));
+    let listing = SourceIndex {
+        schema_version: 1,
+        releases,
+    };
+    listing.validate()?;
+    let bytes = serde_json::to_vec(&listing)?;
+    let digest = ContentDigest::of_blake3(&bytes);
+    let object = ObjectRef::immutable(
+        "local",
+        "capabilities",
+        format!("indexes/{}.json", digest.hex()),
+        digest,
+        bytes.len() as u64,
+        DESCRIPTOR_MEDIA_TYPE,
+    )?;
+    write_object(out, &object, &bytes)?;
+    let reference = signer.sign_kind(object, SOURCE_INDEX_KIND)?;
+    let mut temp = tempfile::NamedTempFile::new_in(out)?;
+    serde_json::to_writer_pretty(&mut temp, &reference)?;
+    temp.as_file().sync_all()?;
+    temp.persist(out.join("index.json"))?;
+    Ok(reference)
 }
 
 fn validate_component(bytes: &[u8]) -> Result<()> {
@@ -299,11 +382,19 @@ fn validate_component(bytes: &[u8]) -> Result<()> {
 }
 
 fn component_key(digest: &ContentDigest) -> String {
-    format!("objects/blake3/{}/{}.wasm", &digest.hex()[..2], digest.hex())
+    format!(
+        "objects/blake3/{}/{}.wasm",
+        &digest.hex()[..2],
+        digest.hex()
+    )
 }
 
 fn wit_key(digest: &ContentDigest) -> String {
-    format!("contracts/blake3/{}/{}.wit", &digest.hex()[..2], digest.hex())
+    format!(
+        "contracts/blake3/{}/{}.wit",
+        &digest.hex()[..2],
+        digest.hex()
+    )
 }
 
 fn descriptor_key(component_id: &str, version: &str, digest: &ContentDigest) -> Result<String> {
@@ -372,7 +463,9 @@ mod tests {
         assert!(validate_component(b"\0asm\x01\0\0\0").is_err());
         assert!(required_capabilities(&["read_postgres".into()]).is_err());
         assert_eq!(
-            required_capabilities(&["emit_progress".into()]).unwrap().len(),
+            required_capabilities(&["emit_progress".into()])
+                .unwrap()
+                .len(),
             3
         );
     }
@@ -382,7 +475,10 @@ mod tests {
         let digest = ContentDigest::blake3("a".repeat(64))?;
         assert_eq!(
             descriptor_key("virgil.csv-to-json", "0.2.0", &digest)?,
-            format!("descriptors/virgil.csv-to-json/0.2.0/{}.json", "a".repeat(64))
+            format!(
+                "descriptors/virgil.csv-to-json/0.2.0/{}.json",
+                "a".repeat(64)
+            )
         );
         assert!(descriptor_key("a/b", "1", &digest).is_err());
         assert_eq!(

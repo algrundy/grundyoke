@@ -1,8 +1,8 @@
 # Capability components
 
-Grundyoke runs signed WebAssembly capability components inside the `grundyoke` process. A component implements the `grundy:capability@1.0.0` ABI. It lives in a capability repository, such as [Vact](https://gitlab.com/algrundy/vact), and is published with `grundyctl`. An operator registers a release; CPM approves it and exposes it as an MCP tool. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest.
+Grundyoke runs signed WebAssembly capability components inside the `grundyoke` process. A component implements the `grundy:capability@1.0.0` ABI. It lives in a capability repository, such as [Vact](https://gitlab.com/algrundy/vact), and is published with `grundyctl`. Operators can register a single release or sync a signed directory. CPM exposes approved releases as MCP tools. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest.
 
-Decision records: [0003](../../decisions/0003-vact-component-hosting.md) covers hosting; [0012](../../decisions/0012-capability-contract-in-grundyoke.md) covers the contract and its ownership; [0013](../../decisions/0013-capability-registry.md) proposes a registry of capability sources, and [0022](../../decisions/0022-capability-sources-component-only.md) proposes its first slice.
+Decision records: [0003](../../decisions/0003-vact-component-hosting.md) covers hosting; [0012](../../decisions/0012-capability-contract-in-grundyoke.md) covers the contract and its ownership; [0013](../../decisions/0013-capability-registry.md) proposes a registry of capability sources, and [0022](../../decisions/0022-capability-sources-component-only.md) defines the implemented local directory workflow.
 
 ## The contract
 
@@ -48,7 +48,7 @@ export CARGO_NET_GIT_FETCH_WITH_CLI=true GIT_CONFIG_COUNT=1 \
 ## Publishing with grundyctl
 
 ```sh
-grundyctl keygen --key-id dev --secret-key-out dev.key > keyring.json   # once; secret file is mode 0600
+grundyctl keygen --key-id dev --name "Local Vact developer" --secret-key-out dev.key > keyring.json   # once; secret file is mode 0600
 grundyctl package --wasm csv.component.wasm --component-id virgil.csv-to-json --version 0.2.0 \
   --input document.csv --output records.csv.json --catalog catalog/csv-to-json.json   # validate only
 grundyctl publish  ...same arguments... --out releases \
@@ -72,7 +72,33 @@ A descriptor names:
 
 ## Operator workflow
 
-The keyring lists the Ed25519 public keys the operator trusts: `{"dev": "<base64 32-byte public key>"}`, as `grundyctl keygen` prints it.
+### Sync a signed directory
+
+Publish requires a catalog or `--display-name` distinct from the component ID. Keep the signing key outside the published directory. The source keyring must contain named public keys, for example `{"dev":{"name":"Local Vact developer","public_key":"<base64>"}}`. Verify the public key with the publisher before adding it. CPM snapshots that file and its SHA-256 on add. Editing the file later has no effect.
+
+```sh
+grundyoke source add vact --dir "$PWD/releases" --keyring keyring.json
+grundyoke source sync vact
+grundyoke source list
+grundyoke source approve vact --release virgil.csv-to-json@0.2.0
+grundyoke releases
+```
+
+Use `--all-staged` instead of `--release` to approve the entire pending set for that source. Production operators should review staged releases. For a development directory you build and sign, add `--auto-approve` at creation or run `grundyoke source trust vact --auto-approve on`. Use `off` to return to staging. Changes apply to new imports. Repeat sync skips identical versions even if still staged. Approving an already approved version fails. Neither trust changes nor removing files revoke existing approvals.
+
+Every mutation is a human run. Save the JSON report even on nonzero exit. Use `grundyoke inspect RUN_ID` for attempt errors. Sync checks the signed set first. A bad index stops the batch before any release. Each listed document then has its own attempt. A broken entry fails the run while the remaining entries continue. Repair the source, resync and review the remaining staged list. A staged call records a denial with the approval command. Only sync reads the original directory. Approved tools keep working offline.
+
+`grundyctl publish` writes immutable `releases/ID/VERSION.json` and rebuilds the listing from those files. Only publish from a directory you control. To rebuild the listing after removing a document, run:
+
+```sh
+grundyctl index --out releases --signing-key-id dev --signing-key-file dev.key
+```
+
+The mutable `index.json` is a signed object reference with payload kind `capability_source_index` and version 1. It points at immutable `indexes/<blake3 hex>.json`. The listing orders entries by ID then version string. Each entry pins the path, identity and BLAKE3 digest of the release document. The publisher and sync share the strict format in `capability::release`. The runtime checks the index and each descriptor independently. Files outside the signed set do not participate in sync.
+
+### Register one release
+
+Manual registration accepts a named keyring or the legacy `{"dev":"<base64>"}`. Both paths bind each component ID to the public key of the earliest recorded version, including staged versions. A matching ID label on a different key grants nothing. Check the owner name and SHA-256 fingerprint under `releases` or `source list`. A different source may supply an update signed with the same key. Rotating an owner key is deferred.
 
 ```sh
 grundyoke register --release release.json --objects OBJECT_DIR --keyring keyring.json
@@ -83,7 +109,7 @@ grundyoke artifact get blake3:<output digest>
 grundyoke inspect RUN_ID
 ```
 
-`register`, `artifact add`, `call`, `wallace`, and `mcp` take the state directory's writer lock. `releases`, `artifact get`, and `inspect` are read-only and work while a writer runs. Registering a new version needs no rebuild. The tool runs the most recently approved version unless the caller passes `"version"`.
+Source mutations, `register`, `artifact add`, `call`, `wallace`, and `mcp` take the state directory's writer lock. `source list`, `releases`, `artifact get`, and `inspect` are read-only and work while a writer runs. Registering a new version needs no rebuild. The tool runs the most recently approved version unless the caller passes `"version"`.
 
 Wallace gets the same tool from MCP discovery:
 
@@ -127,7 +153,7 @@ Every digest keeps its algorithm. `started_at` and `released_at` bound the call'
 | Step | Owner | Code |
 |---|---|---|
 | Verify signature, descriptor, WIT, ABI, digests, capabilities; compile and link check | `cruntime::vact` | `release.rs`, `VactHost::check_component` |
-| Store the verified bytes by digest, then record the approved release | CPM | `components.rs` `register_release` |
+| Record trust and attempts, verify the signed listing, store verified bytes and stage or approve | CPM and cruntime | `sources.rs`, `vact::verify_index`, `components.rs` `record_release` |
 | List one tool per approved component | CPM, `cmcp` | `component_tools`, `list_tools` |
 | Admit: pin release and input, evaluate policy, insert a `queued` attempt | CPM, `crules` | `admit` (one short transaction) |
 | Wait for one of `--execution-slots` (default 4) | `cruntime` | `VactHost::acquire` |
@@ -158,11 +184,11 @@ State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifact
 ## Limits of this slice
 
 - One input per call. Configuration entries are not passed; the CSV guest takes none.
-- Releases are read from a local directory. Connecting whole capability repositories and remote sources is proposed in [0013](../../decisions/0013-capability-registry.md) and [0022](../../decisions/0022-capability-sources-component-only.md). Neither is built.
+- Local directories only. Remote transport, freshness, rollback protection, removal, revocation and key rotation remain deferred.
 - An approved release cannot yet be revoked from the CLI, although the policy already refuses any status other than `approved`.
 - Concurrent component calls do not overlap a running FEC call's database work. The FEC path still holds the SQLite mutex for its whole import.
 - Artifact garbage collection is not implemented.
 
 ## Removal
 
-Delete `crates/cruntime/src/vact/`, `crates/cpm/src/components.rs`, `crates/grundyctl`, `crates/capability-sdk`, the `release` module and `host` feature of `crates/capability`, the component tables in `crates/cpm/src/schema.sql`, `policies/local-components.star` and its `crules` entry points, the component branch in `cmcp`, and the `register`, `releases`, and `artifact` commands. The FEC slice does not use any of them.
+For source-only removal, retire the CLI source commands and index publishing, retaining recorded provenance, key ownership and approval checks. For removal of hosting itself, delete `crates/cpm/src/sources.rs`, `crates/cruntime/src/vact/`, `crates/cpm/src/components.rs`, `crates/grundyctl`, `crates/capability-sdk`, the `release` module and `host` feature of `crates/capability`, the component tables in `crates/cpm/src/schema.sql`, `policies/local-components.star` and its `crules` entry points, the component branch in `cmcp`, and the `register`, `releases`, and `artifact` commands. The FEC slice does not use any of them.

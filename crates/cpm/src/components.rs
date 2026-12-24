@@ -74,12 +74,27 @@ impl Coordinator {
             &fs::read_to_string(keyring_path)
                 .with_context(|| format!("read keyring {}", keyring_path.display()))?,
         )?;
-        let verified = vact::verify_release(&release_json, objects, &keyring)?;
+        self.record_release(&release_json, objects, &keyring, None)
+    }
+
+    pub(crate) fn record_release(
+        &self,
+        release_json: &str,
+        objects: &Path,
+        keyring: &Keyring,
+        origin: Option<crate::sources::Origin<'_>>,
+    ) -> Result<Value> {
+        let verified = vact::verify_release(release_json, objects, keyring)?;
         self.host
             .check_component(&verified.component_bytes)
             .context("the release's component does not compile or link against this host")?;
         let release = &verified.release;
         let descriptor = &release.descriptor;
+        ensure!(
+            descriptor.catalog.display_name.trim() != release.component_id,
+            "component display name must differ from its ID"
+        );
+        let key_name = keyring.name(&release.descriptor_ref.signing_key_id)?;
         let objects = [
             (
                 &verified.descriptor_bytes,
@@ -102,9 +117,21 @@ impl Coordinator {
         }
 
         let tool = component_tool_name(&release.component_id);
+        ensure!(
+            sact::Capability::from_name(&tool).is_none(),
+            "tool name {tool} is already a built-in"
+        );
         let descriptor_digest = vact::label(release.descriptor_ref.object.digest());
         let mut db = self.lock()?;
         let tx = db.transaction()?;
+        if let Some((key, name)) = owner(&tx, &release.component_id)? {
+            ensure!(
+                key == verified.signing_public_key,
+                "{} belongs to {name} ({})",
+                release.component_id,
+                vact::fingerprint(&key)?
+            );
+        }
         if let Some((id, existing)) = tx
             .query_row(
                 "SELECT id, descriptor_digest FROM component_releases WHERE component_id=?1 AND version=?2",
@@ -142,11 +169,19 @@ impl Coordinator {
                 ],
             )?;
         }
+        let approval = match &origin {
+            None => Some("operator".to_owned()),
+            Some(o) => o
+                .auto_run
+                .map(|id| format!("source:{} auto-approve (set by run {id})", o.name)),
+        };
         tx.execute(
             "INSERT INTO component_releases(component_id, version, tool, abi, effect,
                 descriptor_digest, artifact_digest, wit_digest, signing_key_id,
-                signing_public_key, release, approved_by)
-             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, 'operator')",
+                signing_public_key, release, approved_by,approved_at,status,source,registered_by_attempt,index_digest,signing_key_name)
+             VALUES(?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12,
+               CASE WHEN ?12 IS NOT NULL THEN strftime('%Y-%m-%dT%H:%M:%fZ','now') END,
+               CASE WHEN ?12 IS NULL THEN 'staged' ELSE 'approved' END,?13,?14,?15,?16)",
             params![
                 release.component_id,
                 release.version,
@@ -159,6 +194,11 @@ impl Coordinator {
                 release.descriptor_ref.signing_key_id,
                 verified.signing_public_key,
                 release_json,
+                approval,
+                origin.as_ref().map(|o|o.name),
+                origin.as_ref().map(|o|o.attempt),
+                origin.as_ref().map(|o|o.index),
+                key_name,
             ],
         )?;
         let summary = release_summary(&tx, tx.last_insert_rowid())?;
@@ -174,8 +214,9 @@ impl Coordinator {
                 (SELECT group_concat(v.version, ', ') FROM component_releases v
                  WHERE v.tool=r.tool AND v.status='approved' AND v.abi=?1)
              FROM component_releases r
-             WHERE r.id IN (SELECT max(id) FROM component_releases
-                            WHERE status='approved' AND abi=?1 GROUP BY tool)
+             WHERE r.id=(SELECT v.id FROM component_releases v
+                         WHERE v.tool=r.tool AND v.status='approved' AND v.abi=?1
+                         ORDER BY julianday(v.approved_at) DESC, v.id DESC LIMIT 1)
              ORDER BY r.tool",
         )?;
         // Releases built for a retired ABI (such as `valle:vact@1.0.0`) stay
@@ -308,7 +349,7 @@ impl Coordinator {
             .query_row(
                 "SELECT id, version, status, effect, release, abi FROM component_releases
                  WHERE tool=?1 AND (?2 IS NULL OR version=?2)
-                 ORDER BY abi=?3 DESC, status='approved' DESC, id DESC LIMIT 1",
+                 ORDER BY abi=?3 DESC, status='approved' DESC, julianday(approved_at) DESC, id DESC LIMIT 1",
                 params![tool, requested_version, capability_abi()],
                 |row| {
                     Ok((
@@ -340,6 +381,43 @@ impl Coordinator {
         )?;
         let attempt_id = tx.last_insert_rowid();
 
+        let mut decision = match crules::decide_component(actor.name(), &effect, &status) {
+            Ok(decision) => decision,
+            Err(error) => {
+                let error = format!("policy evaluation: {error:#}");
+                finish_attempt(&tx, attempt_id, "failed", &json!({"error": error}))?;
+                tx.commit()?;
+                bail!("attempt {attempt_id} failed: {error}");
+            }
+        };
+        if status == "staged" {
+            let (source, time): (String, String) = tx.query_row(
+                "SELECT source,registered_at FROM component_releases WHERE id=?",
+                [release_id],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )?;
+            decision.allowed = false;
+            decision.reason = format!(
+                "staged by source {source} at {time}. Run grundyoke source approve {source} --release {}@{version}",
+                serde_json::from_str::<Value>(&release)?["component_id"]
+                    .as_str()
+                    .context("missing component ID")?
+            );
+        }
+        tx.execute(
+            "UPDATE attempts SET decision=?1 WHERE id=?2",
+            params![decision.reason, attempt_id],
+        )?;
+        if !decision.allowed {
+            finish_attempt(
+                &tx,
+                attempt_id,
+                "denied",
+                &json!({"error": decision.reason}),
+            )?;
+            tx.commit()?;
+            bail!("attempt {attempt_id} denied: {}", decision.reason);
+        }
         let pinned = (|| -> Result<_> {
             ensure!(
                 abi == capability_abi(),
@@ -393,29 +471,6 @@ impl Coordinator {
             }
         };
 
-        let decision = match crules::decide_component(actor.name(), &effect, &status) {
-            Ok(decision) => decision,
-            Err(error) => {
-                let error = format!("policy evaluation: {error:#}");
-                finish_attempt(&tx, attempt_id, "failed", &json!({"error": error}))?;
-                tx.commit()?;
-                bail!("attempt {attempt_id} failed: {error}");
-            }
-        };
-        tx.execute(
-            "UPDATE attempts SET decision=?1 WHERE id=?2",
-            params![decision.reason, attempt_id],
-        )?;
-        if !decision.allowed {
-            finish_attempt(
-                &tx,
-                attempt_id,
-                "denied",
-                &json!({"error": decision.reason}),
-            )?;
-            tx.commit()?;
-            bail!("attempt {attempt_id} denied: {}", decision.reason);
-        }
         tx.execute(
             "INSERT INTO component_calls(attempt_id, release_id, input_digest, input_bytes, input_contract)
              VALUES(?1, ?2, ?3, ?4, ?5)",
@@ -563,7 +618,16 @@ struct Admitted {
     release: ComponentRelease,
 }
 
-fn release_summary(db: &Connection, id: i64) -> Result<Value> {
+fn owner(db: &Connection, component: &str) -> Result<Option<(String, String)>> {
+    let name = if crate::sources::installed(db)? {
+        "coalesce(signing_key_name,signing_key_id)"
+    } else {
+        "signing_key_id"
+    };
+    Ok(db.query_row(&format!("SELECT signing_public_key,{name} FROM component_releases WHERE component_id=? ORDER BY id LIMIT 1"),[component],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
+}
+
+pub(crate) fn release_summary(db: &Connection, id: i64) -> Result<Value> {
     let json: String = db.query_row(
         "SELECT json_object('release_id', id, 'component_id', component_id, 'version', version,
             'tool', tool, 'abi', abi, 'effect', effect, 'status', status,
@@ -573,7 +637,25 @@ fn release_summary(db: &Connection, id: i64) -> Result<Value> {
         [id],
         |row| row.get(0),
     )?;
-    Ok(serde_json::from_str(&json)?)
+    let mut result: Value = serde_json::from_str(&json)?;
+    if let Some((key, name)) = owner(
+        db,
+        result["component_id"]
+            .as_str()
+            .context("missing component")?,
+    )? {
+        result["owner"] = json!({"name":name,"fingerprint":vact::fingerprint(&key)?});
+    }
+    if crate::sources::installed(db)? {
+        let extra:String=db.query_row("SELECT json_object('source',source,'registered_by_attempt',registered_by_attempt,'index_digest',index_digest,'registered_at',registered_at,'display_name',json_extract(release,'$.descriptor.catalog.display_name'),'signing_key_name',coalesce(signing_key_name,signing_key_id)) FROM component_releases WHERE id=?",[id],|r|r.get(0))?;
+        result
+            .as_object_mut()
+            .unwrap()
+            .extend(serde_json::from_str::<serde_json::Map<String, Value>>(
+                &extra,
+            )?);
+    }
+    Ok(result)
 }
 
 /// The committed receipt: exact release identity, pinned input, outputs, and

@@ -11,7 +11,7 @@
     - **Component IDs bind to signing keys,** not to the first source, because the operator needs to know who can publish each ID (section 5).
     - **Human-readable names are required** for components and signing keys (section 7).
     - **A component may be a capability or a routine** that drives a local service, following the lead's note on [0016](0016-retire-external-sact-services.md#acceptance). Sources still carry only signed components (section 1).
-  - No code has been written for it yet. The first slice is next ([plan 0020](../plans/active/0020-claude-handoff.md)).
+  - The local slice is [implemented and verified](../plans/completed/0021-capability-sources.md#verification) on branch `capability-sources`.
 - Date: 2026-12-23
 - Decided by: human lead. The design was drafted by the agent and revised to the lead's answers.
 - Subsystems: `capability` (release format, keyring), `grundyctl` (publish), `cruntime::vact` (verification), `cpm::components` (registration), CLI
@@ -141,7 +141,7 @@ Running sync again is idempotent: an unchanged source records nothing new.
 
 ## Consequences
 
-**First slice** (implemented after the lead accepts this text):
+**First slice**
 
 - the index format in `capability`, and the named keyring form;
 - `grundyctl` writing release documents and the signed index, and requiring a display name;
