@@ -12,6 +12,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 
 HOST = "smackman@192.168.0.73"
@@ -141,6 +142,46 @@ def fetch_token():
     return matches[0]
 
 
+def open_tunnel(control, local_port):
+    """Starts the SSH port forward as a control master.
+
+    Keepalives close the tunnel about 30 s after Smackstation suspends, so a
+    request from the desktop fails at once (and triggers its wake, decision
+    0025) instead of hanging on a dead connection.
+    """
+    subprocess.run(
+        [*SSH, "-fNT", "-M", "-S", str(control), "-o", "ControlPersist=no",
+         "-o", "ExitOnForwardFailure=yes", "-o", "ServerAliveInterval=10",
+         "-o", "ServerAliveCountMax=3", "-L",
+         f"127.0.0.1:{local_port}:127.0.0.1:{REMOTE_PORT}", HOST],
+        check=True, timeout=15, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+    )
+
+
+def tunnel_alive(control):
+    return subprocess.run(
+        [*SSH, "-S", str(control), "-O", "check", HOST],
+        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
+    ).returncode == 0
+
+
+def keep_tunnel(control, local_port, stop, interval=3.0):
+    """Reopens the tunnel on the same local port whenever Smackstation is back.
+
+    Runs while the desktop is open. It never wakes the box itself: probing the
+    SSH port does not wake a suspended host, and only the desktop's wake (on a
+    human action) or the launcher's start-up wake sends magic packets.
+    """
+    while not stop.wait(interval):
+        try:
+            if tunnel_alive(control) or not reachable(timeout=1):
+                continue
+            open_tunnel(control, local_port)
+            print("Reconnected to Smackstation", flush=True)
+        except (OSError, subprocess.SubprocessError):
+            pass
+
+
 def check_runtime(port, token):
     connection = http.client.HTTPConnection("127.0.0.1", port, timeout=5)
     try:
@@ -216,22 +257,25 @@ def main():
         with os.fdopen(fd, "wb") as output:
             output.write(token + b"\n")
 
+        stop = threading.Event()
         try:
-            subprocess.run(
-                [*SSH, "-fNT", "-M", "-S", str(control), "-o", "ControlPersist=no",
-                 "-o", "ExitOnForwardFailure=yes", "-L",
-                 f"127.0.0.1:{local_port}:127.0.0.1:{REMOTE_PORT}", HOST],
-                check=True, timeout=15,
-            )
+            open_tunnel(control, local_port)
             check_runtime(local_port, token)
+            threading.Thread(target=keep_tunnel, args=(control, local_port, stop), daemon=True).start()
             command = [
                 sys.executable, str(launcher), "--remote", f"http://127.0.0.1:{local_port}",
                 "--token-file", str(token_file),
             ]
             # An already-running server may still have an older default.
             command.extend(["--model", args.model or DEFAULT_MODEL])
-            return subprocess.call(command, cwd=checkout)
+            env = dict(os.environ)
+            if not args.no_wake:
+                # The desktop wakes Smackstation when a request finds it asleep.
+                env["GRUNDYOKE_DESKTOP_WAKE_HOST"] = HOST_ADDRESS
+                env["GRUNDYOKE_DESKTOP_WAKE_MACS"] = ",".join(WAKE_MACS)
+            return subprocess.call(command, cwd=checkout, env=env)
         finally:
+            stop.set()
             if control.exists():
                 subprocess.run(
                     [*SSH, "-S", str(control), "-O", "exit", HOST],

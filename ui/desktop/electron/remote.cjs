@@ -10,6 +10,7 @@ const fs = require('node:fs');
 const http = require('node:http');
 const https = require('node:https');
 const { activeAttempt, receipt, validQuestion, validRunId } = require('./grundyoke.cjs');
+const { Waker, wakeConfig } = require('./wake.cjs');
 
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 const REQUEST_TIMEOUT_MS = 30000;
@@ -71,7 +72,9 @@ class RemoteGrundyokeRuns {
    * @param config From configFromEnvironment (with remoteUrl + remoteTokenFile/remoteToken).
    * @param publish Receives progress events for the window.
    */
-  constructor(config, publish, { reconnectMs = 1000, timeoutMs = REQUEST_TIMEOUT_MS } = {}) {
+  constructor(config, publish, {
+    reconnectMs = 1000, timeoutMs = REQUEST_TIMEOUT_MS, waker = undefined, tunnelWaitMs = 60000
+  } = {}) {
     this.mode = 'remote';
     this.config = config;
     this.publish = publish;
@@ -91,9 +94,59 @@ class RemoteGrundyokeRuns {
     } catch (error) {
       this.configError = error.message;
     }
+    // Wake a suspended host on demand (decision 0025). A bad wake setting
+    // disables wake without disabling the window.
+    this.waker = waker ?? null;
+    this.tunnelWaitMs = tunnelWaitMs;
+    if (waker === undefined) {
+      try {
+        const wake = wakeConfig(config.wake);
+        this.waker = wake ? new Waker(wake) : null;
+      } catch (error) {
+        console.error(`Grundyoke: wake disabled: ${error.message}`);
+      }
+    }
   }
 
-  requestJson(method, routePath, body = undefined) {
+  /**
+   * Sends one request. When it cannot reach the server and the host does not
+   * answer on SSH, the host is asleep: wake it, wait for the launcher to
+   * restore the tunnel, and send the request once more. A request that failed
+   * while the host was asleep never reached the server, so retrying it, even
+   * a POST, cannot repeat work. A failure while the host answers is reported
+   * as it is.
+   */
+  async requestJson(method, routePath, body = undefined) {
+    try {
+      return await this.requestOnce(method, routePath, body);
+    } catch (error) {
+      if (!error.unreachable || !this.waker || !(await this.waker.asleep())) throw error;
+    }
+    this.publish({ type: 'waking' });
+    try {
+      await this.waker.wake();
+      await this.waitForServer();
+    } finally {
+      this.publish({ type: 'awake' });
+    }
+    return this.requestOnce(method, routePath, body);
+  }
+
+  /** Polls /health until the restored tunnel reaches the server. */
+  async waitForServer() {
+    const deadline = Date.now() + this.tunnelWaitMs;
+    for (;;) {
+      try {
+        await this.requestOnce('GET', '/health');
+        return;
+      } catch (error) {
+        if (!error.unreachable || Date.now() >= deadline) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 1000));
+      }
+    }
+  }
+
+  requestOnce(method, routePath, body = undefined) {
     if (this.configError) return Promise.reject(new Error(this.configError));
     const url = new URL(`${this.baseUrl}${routePath}`);
     const transport = url.protocol === 'https:' ? https : http;
@@ -142,8 +195,12 @@ class RemoteGrundyokeRuns {
           reject(error);
         });
       });
-      req.on('timeout', () => req.destroy(new Error('Timed out waiting for Grundyoke server')));
-      req.on('error', (error) => reject(new Error(`Could not reach Grundyoke server: ${error.message}`)));
+      req.on('timeout', () => req.destroy(Object.assign(new Error('Timed out waiting for Grundyoke server'), { timedOut: true })));
+      req.on('error', (error) => {
+        const failure = new Error(error.timedOut ? error.message : `Could not reach Grundyoke server: ${error.message}`);
+        failure.unreachable = true;
+        reject(failure);
+      });
       if (payload !== null) req.write(payload);
       req.end();
     });

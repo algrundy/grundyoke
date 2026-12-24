@@ -29,7 +29,12 @@ function configFromEnvironment(env) {
     binary: env.GRUNDYOKE_DESKTOP_BINARY || '',
     state: env.GRUNDYOKE_DESKTOP_STATE || '',
     model: env.GRUNDYOKE_DESKTOP_MODEL || (remoteUrl ? '' : 'qwen3:32b-8k'),
-    fullImport: env.GRUNDYOKE_DESKTOP_FULL_IMPORT === '1'
+    fullImport: env.GRUNDYOKE_DESKTOP_FULL_IMPORT === '1',
+    // Remote mode only: wake a suspended runtime host (decision 0025).
+    wake: {
+      host: env.GRUNDYOKE_DESKTOP_WAKE_HOST || '',
+      macs: env.GRUNDYOKE_DESKTOP_WAKE_MACS || ''
+    }
   };
 }
 

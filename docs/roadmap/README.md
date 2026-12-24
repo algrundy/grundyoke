@@ -8,7 +8,7 @@ Last updated 2026-12-24.
 
 | Item | What is needed |
 |---|---|
-| [0025](../decisions/0025-smackstation-power-policy.md) ([plan 0023](../plans/active/0023-smackstation-power-policy.md)) | Run `sudo sh scripts/smackstation/install-power-policy.sh` on Smackstation, then accept 0025 or change it. Slices 1 and 3 are built and tested. Remaining: desktop self-wake (slice 2) and scheduled wake with the autonomy record (slice 4). |
+| [0025](../decisions/0025-smackstation-power-policy.md) ([plan 0023](../plans/active/0023-smackstation-power-policy.md)) | Accept 0025 or change it. Slices 1–3 (idle sleep, desktop wake, wired WoL) are installed and verified live. Slice 4 (scheduled wake) waits for the autonomy record. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
 | [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/active/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |

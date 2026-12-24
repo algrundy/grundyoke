@@ -68,7 +68,7 @@ A resume restarts the idle period. `run-smackstation.py` sends magic packets to 
 - **Keep the box awake** for something long that isn't a Grundyoke run: `systemd-inhibit --what=sleep --why='reason' COMMAND`.
 - **Turn it off:** `sudo systemctl disable --now smackstation-idle-suspend.timer`.
 - **Change the period or GPU level:** edit `/etc/smackstation/idle.conf`. It is read on each tick.
-- Root's `systemctl suspend` is not refused by inhibitors, so the script checks inhibitors and `serve` again right before suspending. An open desktop that makes no requests doesn't keep the box awake. After the box sleeps, run the launcher again to wake it and reconnect. Self-wake from an open desktop is 0025's slice 2.
+- Root's `systemctl suspend` is not refused by inhibitors, so the script checks inhibitors and `serve` again right before suspending. An open desktop that makes no requests doesn't keep the box awake. When the box is asleep, the next action in the desktop wakes it: the chip shows "Waking Smackstation…", the launcher reopens its tunnel when SSH answers, and the request is sent once more. This needs the desktop opened through `run-smackstation.py`, which supplies the wake settings and keeps the tunnel. Opening it with plain `run-grundyoke.py --remote` gives neither.
 
 ### Keep it running in `tmux` (hosts without the unit)
 

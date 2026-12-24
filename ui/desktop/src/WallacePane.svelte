@@ -16,6 +16,7 @@
   ];
 
   let status = $state(null);
+  let waking = $state(false);
   let loading = $state(true);
   let messages = $state([]);
   let draft = $state('');
@@ -180,6 +181,11 @@
   }
 
   function onProgress(event) {
+    // A suspended runtime host is being woken (decision 0025).
+    if (event.type === 'waking' || event.type === 'awake') {
+      waking = event.type === 'waking';
+      return;
+    }
     if (event.type === 'thread') {
       // The window's prompts form one thread (decision 0018).
       if (status) status = { ...status, thread: event.threadId };
@@ -294,7 +300,7 @@
     <div class="heading"><span class="wallace-symbol">◉</span><div><h1>Wallace</h1><p>Grundyoke <span> / {report?.profile.document.model ?? status?.model ?? '…'}</span>{#if status?.thread}<span class="thread-chip" title="This window's prompts are prompt runs of one thread">Thread {status.thread}</span>{/if}</p></div></div>
     <div class="header-actions">
       <span class="state-path" title={status?.state}>{status?.state ?? ''}</span>
-      <span class="connection" class:online={status?.ready}><i></i>{loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
+      <span class="connection" class:online={status?.ready}><i></i>{waking ? 'Waking Smackstation…' : loading ? 'Checking Grundyoke' : status?.ready ? (isRemote ? 'Remote runtime ready' : 'Local runtime ready') : 'Grundyoke not available'}</span>
       {#each ['threads','runs'] as side}
         <button class="quiet toggle" aria-pressed={drawer === side} onclick={() => drawer = drawer === side ? '' : side}>{side}</button>
       {/each}
