@@ -1,8 +1,8 @@
-# 0023 — Smackstation power policy (0025 slices 1–3)
+# 0023 — Smackstation power policy (0025)
 
-- Status: **active.** Slices 1–3 are built and verified live. The lead installed the timer and wired WoL on 2026-12-24. Slice 1's long-run protection and a wake proven to come over the wire are still open. Slice 4 waits for the autonomy record.
+- Status: **active.** Slices 1–3 are built and verified live. The lead installed the timer and wired WoL on 2026-12-24. Slice 1's long-run protection and a wake proven to come over the wire are still open. The lead revised 0025 the same day: there is no slice 4 (scheduled wake), and the setup is opt-in for a local Linux box.
 - Owner: development agent (Claude Code), directed by the human lead on 2026-12-24 (30 minutes; a busy GPU counts; Ethernet connected). Slice 2 followed the lead's report that "it sleeps but a prompt won't wake it".
-- Decision: [0025](../../decisions/0025-smackstation-power-policy.md) (Proposed). It builds on accepted [0024](../../decisions/0024-smackstation-service-and-wake.md).
+- Decision: [0025](../../decisions/0025-smackstation-power-policy.md) (Accepted 2026-12-24). It builds on accepted [0024](../../decisions/0024-smackstation-service-and-wake.md).
 - Runbook: [Remote Wallace execution, power policy](../../runbooks/remote.md#power-policy-sleep-when-idle-wake-on-demand).
 - Invariants:
   - 09 and 16: every tick logs its decision and reasons to the journal.
@@ -48,4 +48,3 @@ The times below are from the box's journal unless they are marked as Mac times.
 
 - Which interface did the waking. Wake-on is armed on both (`nmcli`: `magic`; sysfs `wakeup` enabled on both). Both devices' `wakeup_count` stayed at 0 across the wakes, so the wake source isn't visible without root (`/sys/kernel/debug/wakeup_sources`).
 - Run protection against the idle policy. No run has yet lasted past the threshold. The inhibitor path is the one 0024 verified, and the script checks inhibitors again right before suspending.
-- Scheduled wake (slice 4), with the autonomy record.
