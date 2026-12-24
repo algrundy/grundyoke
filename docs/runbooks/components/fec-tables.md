@@ -24,13 +24,7 @@ All tools are served over the same MCP connection as the [INDIV tools](fec-indiv
 
 ## Running the workflow
 
-From the checkout, run the launcher with Python 3, Rust, and a running Ollama instance with `qwen3.5:9b` installed.
-
-```bash
-./run-fec.py
-```
-
-The launcher builds Grundyoke once. Two Wallace runs infer and publish the 1980 Committee Master and 25 contribution rows. The launcher then links those revisions, appends the 1982 Committee Master under the validated definition, and verifies the pinned 1980 join. It prints the DuckDB table names and audit commands. For state directory defaults and existing data, see [Existing local state](../../../README.md#existing-local-state). Use `--state PATH` for an isolated run or `--full-indiv` for the full historical contributions archive. Set `OPENAI_BASE_URL`, `OPENAI_API_KEY`, and `--model` to use another provider. If a step fails, the Grundyoke run IDs printed during execution remain available for inspection.
+Ask Wallace in the desktop (`./run-grundyoke.py`). For example: "Find and retain the official FEC documentation and archive for committee_master for the cycle ending in 1980. Profile up to 100 rows, propose and validate the table with CMTE_ID as its key, publish it with fec_publish_table, and report the revision ID, row count and DuckDB table name." Then do the same for `individual_contributions` with `SUB_ID`, and ask Wallace to link the two revisions on `CMTE_ID`. A full publication needs the server's `--allow-full-import`. Every run is listed in the desktop and opens with `grundyoke inspect RUN --summary`. The former `run-fec.py` script, which hard-coded this sequence, was removed on 2026-12-24.
 
 A human runs the same steps with `grundyoke call`. Build as in the [workspace setup](../../../README.md#development). Each call is its own run.
 

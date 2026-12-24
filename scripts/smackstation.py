@@ -1,7 +1,12 @@
-#!/usr/bin/env python3
-"""Open Grundyoke on the Mac using the Wallace runtime on Smackstation."""
+"""Smackstation session for the desktop launcher (decisions 0014, 0024, 0025).
 
-import argparse
+`run-grundyoke.py` uses `session()` by default: wake Smackstation if it is
+asleep, start `grundyoke serve` there if it is not answering, fetch the bearer
+token, open an SSH port forward on an ephemeral local port, and keep that
+tunnel alive while the desktop is open.
+"""
+
+import contextlib
 import http.client
 import json
 import os
@@ -10,7 +15,6 @@ import re
 import shlex
 import socket
 import subprocess
-import sys
 import tempfile
 import threading
 import time
@@ -202,41 +206,25 @@ def check_runtime(port, token):
         connection.close()
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--model", metavar="TAG",
-        help=f"model for new threads (default: {DEFAULT_MODEL})",
-    )
-    parser.add_argument(
-        "--no-wake", action="store_true",
-        help="do not send Wake-on-LAN when Smackstation does not answer",
-    )
-    parser.add_argument(
-        "--pull", action="store_true",
-        help="pull the requested model on Smackstation before opening the desktop",
-    )
-    args = parser.parse_args()
-    if args.model is not None and (
-        args.model.startswith("-") or not re.fullmatch(r"[!-~]{1,256}", args.model)
-    ):
-        parser.error("--model must be a printable model tag without spaces or a leading hyphen")
-    if args.pull and args.model is None:
-        parser.error("--pull requires --model TAG")
+MODEL_TAG = re.compile(r"[!-~]{1,256}")
 
-    checkout = Path(__file__).resolve().parent
-    if not (checkout / "run-grundyoke.py").is_file():
-        checkout = Path.home() / "grundycraft" / "grundyoke"
-    launcher = checkout / "run-grundyoke.py"
-    if not launcher.is_file():
-        raise RuntimeError(f"Could not find the desktop launcher at {launcher}")
 
-    if not args.no_wake:
+def valid_model(tag):
+    return not tag.startswith("-") and MODEL_TAG.fullmatch(tag) is not None
+
+
+@contextlib.contextmanager
+def session(wake_enabled=True, pull_model=None):
+    """Yields `(url, token_file, env)` for a desktop connected to Smackstation.
+
+    `env` holds the desktop's wake settings (decision 0025, slice 2) unless
+    wake is disabled. The tunnel and token file are removed on exit.
+    """
+    if wake_enabled:
         wake()
-
-    if args.pull:
-        print(f"Pulling {args.model} on Smackstation", flush=True)
-        pull_command = shlex.join(["ollama", "pull", args.model])
+    if pull_model is not None:
+        print(f"Pulling {pull_model} on Smackstation", flush=True)
+        pull_command = shlex.join(["ollama", "pull", pull_model])
         subprocess.run(
             [*SSH, "-nT", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", HOST, pull_command],
             check=True,
@@ -262,18 +250,12 @@ def main():
             open_tunnel(control, local_port)
             check_runtime(local_port, token)
             threading.Thread(target=keep_tunnel, args=(control, local_port, stop), daemon=True).start()
-            command = [
-                sys.executable, str(launcher), "--remote", f"http://127.0.0.1:{local_port}",
-                "--token-file", str(token_file),
-            ]
-            # An already-running server may still have an older default.
-            command.extend(["--model", args.model or DEFAULT_MODEL])
-            env = dict(os.environ)
-            if not args.no_wake:
+            env = {}
+            if wake_enabled:
                 # The desktop wakes Smackstation when a request finds it asleep.
                 env["GRUNDYOKE_DESKTOP_WAKE_HOST"] = HOST_ADDRESS
                 env["GRUNDYOKE_DESKTOP_WAKE_MACS"] = ",".join(WAKE_MACS)
-            return subprocess.call(command, cwd=checkout, env=env)
+            yield f"http://127.0.0.1:{local_port}", token_file, env
         finally:
             stop.set()
             if control.exists():
@@ -281,16 +263,3 @@ def main():
                     [*SSH, "-S", str(control), "-O", "exit", HOST],
                     stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=5,
                 )
-
-
-if __name__ == "__main__":
-    try:
-        sys.exit(main())
-    except KeyboardInterrupt:
-        sys.exit(130)
-    except subprocess.CalledProcessError as error:
-        sys.exit(f"Smackstation SSH command exited with status {error.returncode}.")
-    except subprocess.TimeoutExpired:
-        sys.exit("The Smackstation SSH command timed out.")
-    except (OSError, http.client.HTTPException, RuntimeError) as error:
-        sys.exit(f"Could not open Grundyoke on Smackstation. {error}")

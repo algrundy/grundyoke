@@ -3,7 +3,7 @@
 - Status: Proposed
 - Date: 2026-12-24
 - Decided by: pending. The lead answered the open questions and directed slices 1 and 3 on 2026-12-24 (30 minutes; a busy GPU counts; Ethernet connected). The lead set the direction the same day: the box should sleep at times rather than run always on, the desktop should be able to wake it, and later Wallace will run semi-autonomously, so there needs to be a stable middle ground.
-- Subsystems: Smackstation host configuration, `grundyoke serve` (`/health`), `run-smackstation.py`, `ui/desktop` remote transport, `scripts/systemd`
+- Subsystems: Smackstation host configuration, `grundyoke serve` (`/health`), `run-grundyoke.py` and `scripts/smackstation.py` (launcher, formerly `run-smackstation.py`), `ui/desktop` remote transport, `scripts/systemd`
 - Invariants: 09, 13, 16, 20, 23, 25
 - Builds on: [0014](0014-remote-wallace-execution.md), [0024](0024-smackstation-service-and-wake.md)
 

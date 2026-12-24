@@ -4,19 +4,18 @@ Use the MacBook to ask Wallace questions and inspect evidence. Smackstation (`19
 
 | Where | What you do there |
 | --- | --- |
-| MacBook | Open the SSH tunnel, launch Electron, submit objectives, follow progress, and reopen runs. |
-| Smackstation | Build and run `grundyoke serve` in `tmux`, run Ollama, inspect local state, and register capabilities. |
+| MacBook | Launch the desktop, submit objectives, follow progress, and reopen runs. |
+| Smackstation | Runs `grundyoke serve` (a systemd user unit) and Ollama, sleeps when idle, and wakes on demand. Inspect local state and register capabilities here. |
 
 ## Start a session
 
-1. SSH to Smackstation as `smackman`. Build from the Grundyoke checkout, confirm the selected model is available in Ollama, and start the server in the `grundyoke-serve` tmux session using the runbook. Use the same server `--state` path each time you want to reopen the same history. The runbook uses `~/.local/state/grundyoke/remote-verify` for the test workspace. [Fedora launch commands](remote.md#1-launch-grundyoke-serve-on-smackstation-fedora)
-2. On the Mac, copy that state directory's bearer token to the private file in the runbook, then leave the tunnel running in its own terminal tab. [SSH and token setup](remote.md#2-open-the-ssh-tunnel-and-copy-the-token-on-the-mac)
-3. From the Mac checkout, open the desktop in remote mode:
+On the Mac, from the checkout:
 
-   ```sh
-   ./run-grundyoke.py --remote http://127.0.0.1:4810 \
-     --token-file ~/.config/grundyoke/smackstation.token
-   ```
+```sh
+./run-grundyoke.py
+```
+
+The launcher wakes Smackstation if needed, starts `serve` there if it isn't answering, and tunnels to it. A request from an open window wakes a sleeping box. First-time setup for both machines is in [install](install.md). Doing it by hand with a manual tunnel is still possible: see [remote](remote.md#2-open-the-ssh-tunnel-and-copy-the-token-on-the-mac).
 
 ## Run and inspect an investigation
 
@@ -27,9 +26,9 @@ Use the MacBook to ask Wallace questions and inspect evidence. Smackstation (`19
 
 ## Stop or update Smackstation
 
-Send Ctrl+C to the server's tmux pane to stop admission and let the active run finish. A second signal or the configured drain deadline requests cancellation. The server keeps its API up while CPM settles the run. If the run is still busy and health reports `recovery_error`, clear the blocking SQLite transaction or let the other CLI writer release `writer.lock`. Check the tmux log for a clean exit before starting another server on the same state directory.
+`systemctl --user stop grundyoke-serve` stops admission and lets the active run finish. The unit's stop timeout covers the drain and cancellation. If the run is still busy and health reports `recovery_error`, clear the blocking SQLite transaction or let the other CLI writer release `writer.lock`. Logs: `journalctl --user -u grundyoke-serve`.
 
-For a routine update, wait for the current investigation to finish before stopping the server. Rebuild from the intended checkout, relaunch with the same state path, and reconnect the Mac. After a forced stop, startup recovery marks unfinished runs `interrupted` and preserves committed receipts.
+For a routine update, push to `incoming`, reset the checkout, and re-run `scripts/smackstation/install-serve.sh`. It rebuilds and restarts `serve`, draining first. After a forced stop, startup recovery marks unfinished runs `interrupted` and preserves committed receipts.
 
 ## Where to make changes
 

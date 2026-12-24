@@ -7,9 +7,14 @@ Grundyoke is a component-oriented environment in which Wallace and human operato
 ![grundytimline](./docs/assets/grundy-timeline.png)
 ![grundyprompt](./docs/assets/grundy-prompt.png)
 
-## Status
+## Running it
 
-Run `./run-grundyoke.py` to open the live Grundyoke desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. See [Desktop setup](docs/runbooks/desktop.md).
+`./run-grundyoke.py` opens the Grundyoke desktop, an Electron window for asking Wallace questions, following their progress, cancelling them, and reopening recorded runs. By default it connects to Wallace on Smackstation: it wakes the box if it's asleep, starts `grundyoke serve` there, and tunnels over SSH. `--local` runs everything on this machine instead.
+
+- **First time:** [Installing Grundyoke](docs/runbooks/install.md) sets up the Mac and Smackstation, including the `serve` and power-policy install scripts in `scripts/smackstation/`.
+- **Day to day:** [Live desktop](docs/runbooks/desktop.md), plus [Remote Wallace execution](docs/runbooks/remote.md) for the server, sleep and wake.
+
+## Status
 
 The first runnable slice covers FEC individual contributions. Wallace and human operators can discover an official bulk archive, retain it, and import its rows through the same MCP tools. See the [FEC INDIV runbook](docs/runbooks/components/fec-indiv.md) for setup and verification.
 
@@ -17,15 +22,13 @@ Wallace and operators can also retain the official FEC documentation, propose ta
 
 Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `grundyoke runs`, `grundyoke inspect`, or `grundyoke mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/runbooks/components/queries.md).
 
-Run the historical workflow with `./run-fec.py`. It uses the existing local Ollama endpoint by default and prints commands to reopen the audit.
-
 An operator can also register signed [capability components](docs/runbooks/components/capabilities.md), built in capability repositories such as Vact and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
 The external Sact service path (independently running native services) was removed in favour of signed components only. See [decision 0016](docs/decisions/0016-retire-external-sact-services.md).
 
 ## Existing local state
 
-New checkouts default to `.grundyoke`. The CLI and both launchers reopen an existing `.codiak` directory when `.grundyoke` is absent. Specify `--state PATH` to select a directory. Existing `codiak.sqlite3` databases open in place when `grundyoke.sqlite3` is absent, so recorded runs, datasets, and artifacts stay available.
+New checkouts default to `.grundyoke`. The CLI and `run-grundyoke.py --local` reopen an existing `.codiak` directory when `.grundyoke` is absent. Specify `--state PATH` to select a directory. Existing `codiak.sqlite3` databases open in place when `grundyoke.sqlite3` is absent, so recorded runs, datasets, and artifacts stay available.
 
 Use `grundyoke` as the MCP executable and `./run-grundyoke.py` to start the desktop. The desktop settings use the `GRUNDYOKE_` prefix. MCP clients can read tool contracts at `_meta["grundyoke/contract"]`. The server also publishes the previous key for existing clients.
 

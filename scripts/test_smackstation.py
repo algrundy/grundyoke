@@ -1,37 +1,80 @@
-"""Verify the launcher selects the requested profile even on a warm server."""
+"""Desktop launcher tests: run-grundyoke.py and its Smackstation session."""
 
+import contextlib
 import itertools
 import runpy
+import sys
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from scripts import smackstation  # noqa: E402
+
+LAUNCHER = runpy.run_path(str(ROOT / "run-grundyoke.py"), run_name="launcher")
+
+
+def run_launcher(argv):
+    """Runs main() with Electron, the build and the session replaced by fakes."""
+    calls = {}
+
+    @contextlib.contextmanager
+    def session(wake_enabled=True, pull_model=None):
+        calls["session"] = {"wake_enabled": wake_enabled, "pull_model": pull_model}
+        env = {"GRUNDYOKE_DESKTOP_WAKE_HOST": "192.168.0.73"} if wake_enabled else {}
+        yield "http://127.0.0.1:5555", "/tmp/token", env
+
+    def remote(env, electron_args, state, url, token_file, model):
+        calls["remote"] = {"url": url, "token_file": token_file, "model": model, "env": dict(env)}
+        return 0
+
+    def local(env, electron_args, state, model, allow_full_import):
+        calls["local"] = {"model": model, "full": allow_full_import}
+        return 0
+
+    globals_ = LAUNCHER["main"].__globals__
+    with patch.object(smackstation, "session", session), \
+            patch.dict(globals_, launch_remote=remote, launch_local=local), \
+            patch("pathlib.Path.mkdir"):
+        assert LAUNCHER["main"](argv) == 0
+    return calls
 
 
 class LauncherTest(unittest.TestCase):
-    def test_new_thread_model(self):
-        launcher = runpy.run_path(str(ROOT / "run-smackstation.py"))
-        self.assertIn("--model qwen3:32b-8k", launcher["PREPARE_SERVER"])
-        for options, expected in [([], "qwen3:32b-8k"), (["--model", "other"], "other")]:
-            with self.subTest(options=options), patch("sys.argv", ["launcher", *options]), \
-                    patch.dict(launcher["main"].__globals__, fetch_token=lambda: b"test",
-                               check_runtime=lambda port, token: None, wake=lambda: None,
-                               keep_tunnel=lambda *args: None), \
-                    patch("subprocess.run"), patch("subprocess.call", return_value=0) as start:
-                self.assertEqual(launcher["main"](), 0)
-                self.assertEqual(start.call_args.args[0][-2:], ["--model", expected])
-                env = start.call_args.kwargs["env"]
-                self.assertEqual(env["GRUNDYOKE_DESKTOP_WAKE_HOST"], "192.168.0.73")
-                self.assertEqual(env["GRUNDYOKE_DESKTOP_WAKE_MACS"], "9C:6B:00:1D:8F:A7,22:63:A5:16:BE:6B")
+    def test_default_opens_smackstation_with_the_new_thread_model(self):
+        for argv, expected in [([], "qwen3:32b-8k"), (["--model", "other"], "other")]:
+            with self.subTest(argv=argv):
+                calls = run_launcher(argv)
+                self.assertNotIn("local", calls)
+                self.assertEqual(calls["remote"]["url"], "http://127.0.0.1:5555")
+                self.assertEqual(calls["remote"]["model"], expected)
+                self.assertEqual(calls["session"], {"wake_enabled": True, "pull_model": None})
+                self.assertEqual(calls["remote"]["env"]["GRUNDYOKE_DESKTOP_WAKE_HOST"], "192.168.0.73")
 
-    def test_managed_server_skips_tmux(self):
-        prepare = runpy.run_path(str(ROOT / "run-smackstation.py"))["PREPARE_SERVER"]
+    def test_modes_and_flags(self):
+        calls = run_launcher(["--local", "--allow-full-import"])
+        self.assertEqual(calls["local"], {"model": None, "full": True})
+        self.assertNotIn("session", calls)
+        calls = run_launcher(["--remote", "http://127.0.0.1:4810", "--token-file", "t"])
+        self.assertEqual(calls["remote"]["model"], None)
+        self.assertNotIn("session", calls)
+        calls = run_launcher(["--no-wake", "--model", "m", "--pull"])
+        self.assertEqual(calls["session"], {"wake_enabled": False, "pull_model": "m"})
+        self.assertNotIn("GRUNDYOKE_DESKTOP_WAKE_HOST", calls["remote"]["env"])
+        for bad in (["--allow-full-import"], ["--local", "--pull", "--model", "m"], ["--pull"],
+                    ["--token-file", "t"], ["--local", "--remote", "x"], ["--model", "-x"]):
+            with self.subTest(bad=bad), self.assertRaises(SystemExit), \
+                    patch("sys.stderr"):
+                LAUNCHER["parse_args"](bad)
+
+    def test_server_preparation(self):
+        prepare = smackstation.PREPARE_SERVER
+        self.assertIn("--model qwen3:32b-8k", prepare)
         self.assertIn("systemctl --user start grundyoke-serve.service", prepare)
         self.assertIn('if ! listening && [ "$managed" = 0 ]; then', prepare)
 
     def test_magic_packet(self):
-        launcher = runpy.run_path(str(ROOT / "run-smackstation.py"))
         sent = []
 
         class Socket:
@@ -42,7 +85,7 @@ class LauncherTest(unittest.TestCase):
             def sendto(self, payload, address): sent.append((payload, address))
 
         with patch("socket.socket", Socket):
-            launcher["send_magic_packet"]()
+            smackstation.send_magic_packet()
         payloads = {payload for payload, _ in sent}
         for mac in ("9C6B001D8FA7", "2263A516BE6B"):
             self.assertIn(b"\xff" * 6 + bytes.fromhex(mac) * 16, payloads)
@@ -50,23 +93,20 @@ class LauncherTest(unittest.TestCase):
         self.assertIn(("192.168.0.255", 9), [address for _, address in sent])
 
     def test_wake_waits_for_ssh(self):
-        launcher = runpy.run_path(str(ROOT / "run-smackstation.py"))
         answers = iter([False, False, True])
         packets = []
-        globals_ = launcher["wake"].__globals__
-        with patch.dict(globals_, reachable=lambda timeout=3.0: next(answers),
-                        send_magic_packet=lambda: packets.append(1)), patch("time.sleep"):
-            launcher["wake"](timeout=30)
+        with patch.object(smackstation, "reachable", lambda timeout=3.0: next(answers)), \
+                patch.object(smackstation, "send_magic_packet", lambda: packets.append(1)), \
+                patch("time.sleep"):
+            smackstation.wake(timeout=30)
         self.assertEqual(len(packets), 1)
-        with patch.dict(globals_, reachable=lambda timeout=3.0: False,
-                        send_magic_packet=lambda: None), patch("time.sleep"), \
+        with patch.object(smackstation, "reachable", lambda timeout=3.0: False), \
+                patch.object(smackstation, "send_magic_packet", lambda: None), patch("time.sleep"), \
                 patch("time.monotonic", side_effect=itertools.count(0, 2)):
             with self.assertRaises(RuntimeError):
-                launcher["wake"](timeout=5)
+                smackstation.wake(timeout=5)
 
     def test_keep_tunnel_reopens_only_when_the_box_is_back(self):
-        launcher = runpy.run_path(str(ROOT / "run-smackstation.py"))
-        globals_ = launcher["keep_tunnel"].__globals__
         opened = []
 
         class Stop:
@@ -76,20 +116,17 @@ class LauncherTest(unittest.TestCase):
                 self.ticks -= 1
                 return self.ticks < 0
 
-        # Tunnel down and the box asleep: nothing is opened, nothing is woken.
-        with patch.dict(globals_, tunnel_alive=lambda control: False, reachable=lambda timeout=3.0: False,
-                        open_tunnel=lambda control, port: opened.append(port)):
-            launcher["keep_tunnel"]("sock", 4321, Stop(3))
+        def run(alive, back, ticks):
+            with patch.object(smackstation, "tunnel_alive", lambda control: alive), \
+                    patch.object(smackstation, "reachable", lambda timeout=3.0: back), \
+                    patch.object(smackstation, "open_tunnel", lambda control, port: opened.append(port)):
+                smackstation.keep_tunnel("sock", 4321, Stop(ticks))
+
+        run(alive=False, back=False, ticks=3)   # asleep: nothing opened, nothing woken
         self.assertEqual(opened, [])
-        # Tunnel down and the box back: reopened on the same local port.
-        with patch.dict(globals_, tunnel_alive=lambda control: False, reachable=lambda timeout=3.0: True,
-                        open_tunnel=lambda control, port: opened.append(port)):
-            launcher["keep_tunnel"]("sock", 4321, Stop(1))
+        run(alive=False, back=True, ticks=1)    # back: reopened on the same port
         self.assertEqual(opened, [4321])
-        # Tunnel alive: left alone.
-        with patch.dict(globals_, tunnel_alive=lambda control: True, reachable=lambda timeout=3.0: True,
-                        open_tunnel=lambda control, port: opened.append(port)):
-            launcher["keep_tunnel"]("sock", 4321, Stop(2))
+        run(alive=True, back=True, ticks=2)     # alive: left alone
         self.assertEqual(opened, [4321])
 
 

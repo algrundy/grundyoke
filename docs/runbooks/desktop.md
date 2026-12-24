@@ -4,27 +4,33 @@ The desktop is an Electron window for asking Wallace questions over a local Grun
 
 ## Running it
 
-Run from the Grundyoke checkout with Python 3, Rust, Node.js 22 or newer with npm, and a running Ollama with `qwen3:32b-8k` or another tool-capable model selected with `--model`.
+Run from the Grundyoke checkout. First-time setup is in [Installing Grundyoke](install.md).
 
 ```bash
-./run-grundyoke.py
+./run-grundyoke.py                  # Wallace on Smackstation (the usual way)
+./run-grundyoke.py --model TAG      # same, with another model for new threads
+./run-grundyoke.py --local          # Grundyoke runtime and Ollama on this machine
+./run-grundyoke.py --remote URL --token-file FILE   # a serve you tunnelled yourself
 ```
 
-The launcher does the following:
+**Smackstation (default).** It needs Python 3, Node.js 22 or newer with npm, and the SSH key from [install](install.md#mac-desktop-client). The launcher:
 
-1. Builds Grundyoke.
-2. Installs the desktop's locked npm dependencies in `ui/desktop/` on first use, including Electron's binary.
-3. Builds the renderer.
-4. Opens the window on the same [state directory](../../README.md#existing-local-state) as `run-fec.py`.
+1. Sends Wake-on-LAN if Smackstation doesn't answer, unless `--no-wake` is given.
+2. Starts `grundyoke serve` there if nothing answers on port 4810: the systemd user unit if it's installed, otherwise a `grundyoke-remote` tmux session.
+3. Fetches the bearer token and opens an SSH tunnel on an ephemeral local port. The tunnel closes about 30 s after the box sleeps and is reopened when the box is back.
+4. Installs the desktop's locked npm dependencies on first use, builds the renderer, and opens the window. The window requests `qwen3:32b-8k`, or `--model`, for new threads. `--pull --model TAG` pulls the tag on Smackstation first.
+
+While the window is open, a request that finds Smackstation asleep wakes it ([0025](../decisions/0025-smackstation-power-policy.md)). Code lives in `run-grundyoke.py` and `scripts/smackstation.py`. See [remote](remote.md).
+
+**Local (`--local`).** It also needs Rust and a running Ollama with `qwen3:32b-8k`, or another tool-capable model selected with `--model`. The launcher builds Grundyoke and the renderer, then opens the window on the [state directory](../../README.md#existing-local-state).
 
 Electron keeps its profile and caches in `desktop-profile/` inside the selected state directory.
 
 Overrides:
 
-- `--state PATH` and `--model NAME` change the state directory and model.
-- `--remote URL` and `--token-file PATH` connect to a remote `grundyoke serve` loopback listener (over SSH port forwarding) without building Rust locally. See [Remote Wallace execution](remote.md).
-- `OPENAI_BASE_URL` and `OPENAI_API_KEY` select another compatible endpoint.
-- `--allow-full-import` lets the window authorize explicit full-import requests.
+- `--state PATH` changes the state directory (`--local`) or the Electron profile root (otherwise).
+- `OPENAI_BASE_URL` and `OPENAI_API_KEY` select another compatible endpoint (`--local`).
+- `--allow-full-import` lets the window authorize explicit full-import requests (`--local`; a server grants it with its own flag).
 - Options after `--` go to Electron. For example, `-- --user-data-dir=/path/to/profile` selects a different desktop profile.
 - On Wayland, the window uses software rendering. Set `GRUNDYOKE_LINUX_GRAPHICS=auto` for native GPU rendering or `x11` for XWayland.
 
@@ -55,14 +61,14 @@ In local mode the Mac runs the CLI and owns the state. In remote mode Smackstati
 
 | Part | File | Role |
 | --- | --- | --- |
-| Launcher | `run-grundyoke.py` | Builds Grundyoke and the renderer, then starts Electron with `GRUNDYOKE_DESKTOP_BINARY`, `GRUNDYOKE_DESKTOP_STATE`, `GRUNDYOKE_DESKTOP_MODEL`, and `GRUNDYOKE_DESKTOP_FULL_IMPORT`. |
+| Launcher | `run-grundyoke.py`, `scripts/smackstation.py` | By default, `smackstation.session()` wakes the box, prepares `serve`, and keeps the tunnel, then Electron starts with `GRUNDYOKE_DESKTOP_REMOTE_URL`, `…_REMOTE_TOKEN_FILE`, `…_MODEL`, `…_WAKE_HOST` and `…_WAKE_MACS`. With `--local`, it builds Grundyoke and the renderer and passes `GRUNDYOKE_DESKTOP_BINARY`, `…_STATE`, `…_MODEL` and `…_FULL_IMPORT`. |
 | Main process | `ui/desktop/electron/main.cjs` | Creates the sandboxed window and serves the bundle at `grundyoke://app/`. Denies navigation, pop-ups, and permissions. Handles the IPC calls. |
 | Runs (local) | `ui/desktop/electron/grundyoke.cjs` | Starts `grundyoke wallace` (`--model` for the window's first question, `--thread T` after it), reads `Grundyoke run N` and `Grundyoke thread T` from stderr, and polls `grundyoke inspect N --summary` for the active attempt. Sends SIGTERM on cancel and SIGKILL after 10 seconds. Reads the full `grundyoke inspect N` for the outcome and receipt. |
 | Runs (remote) | `ui/desktop/electron/remote.cjs` | Connects to `grundyoke serve` over loopback HTTP/SSE with a `0600` bearer token kept in the main process. Sends the window's thread with later questions. Closing the window detaches subscriptions without cancelling; only explicit **Cancel** sends `POST /runs/{id}/cancel`. |
 | Preload | `ui/desktop/electron/preload.cjs` | Bridges run status, question submission, cancellation, run receipts, saved views, and external links. |
 | Renderer | `ui/desktop/src/` | `WallacePane.svelte` owns selection, conversation, composer and Activity. `ThreadsSidebar.svelte` lists the directory. `threads.js` follows page cursors, sorts by activity and groups views. `TimelinePane.svelte` filters the selected timeline and `RunAnalytics.svelte` draws CPM counts. `ViewsPane.svelte` opens the unchanged result behind a view. |
 
-Only one question runs at a time. Grundyoke's writer lock allows one writer per state directory. While a question runs, `run-fec.py` or `grundyoke call` against the same state fails at once with "another Grundyoke process is using this state directory", and a question sent while another writer runs fails the same way. Reopening a run is read-only and works during a run.
+Only one question runs at a time. Grundyoke's writer lock allows one writer per state directory. While a question runs, `grundyoke call` against the same state fails at once with "another Grundyoke process is using this state directory", and a question sent while another writer runs fails the same way. Reopening a run is read-only and works during a run.
 
 ### Failure modes
 
@@ -76,7 +82,7 @@ Only one question runs at a time. Grundyoke's writer lock allows one writer per 
 
 - Add an IPC operation in `main.cjs`, `preload.cjs`, and the renderer together. Keep each operation fixed and validated. Do not expose a generic command runner.
 - The desktop uses the CLI's `thread`, `runs`, `observe`, `wallace` and `inspect` commands, the `Grundyoke run N` and `Grundyoke thread T` stderr lines, and `inspect`'s JSON. A change to any of those must update `grundyoke.cjs` and its tests.
-- To remove the desktop, delete `ui/desktop/` and `run-grundyoke.py`. Grundyoke's CLI is unaffected.
+- To remove the desktop, delete `ui/desktop/`, `run-grundyoke.py` and `scripts/smackstation.py`. Grundyoke's CLI is unaffected.
 
 ### Tests
 

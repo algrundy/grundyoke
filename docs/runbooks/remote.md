@@ -2,7 +2,7 @@
 
 Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `192.168.0.73`, Fedora, RTX 4090) hosts Ollama, Wallace, SQLite operational receipts, DuckDB datasets, and retained artifacts. Decision [0014](../decisions/0014-remote-wallace-execution.md) records the architecture.
 
-For the usual Mac workflow, run `python3 run-smackstation.py`. The launcher starts an absent server with `qwen3:32b-8k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
+For the usual Mac workflow, run `./run-grundyoke.py`; first-time setup is in [install](install.md). The launcher starts an absent server with `qwen3:32b-8k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
 
 The launcher also wakes Smackstation ([decision 0024](../decisions/0024-smackstation-service-and-wake.md)). If SSH doesn't answer, it broadcasts a Wake-on-LAN magic packet to the Wi-Fi MAC `22:63:A5:16:BE:6B`, resends it every 10 s, and waits up to 90 s for SSH. Pass `--no-wake` to skip this. If the systemd user unit below is installed, the launcher starts the server with `systemctl --user start grundyoke-serve`. Otherwise it uses the `grundyoke-remote` tmux session. Wake depends on NetworkManager keeping wake-on-WLAN armed for magic packets (`nmcli -g 802-11-wireless.wake-on-wlan connection show smokecrack` prints `0x8`). A powered-off box can't be woken over Wi-Fi.
 
@@ -10,7 +10,7 @@ The launcher also wakes Smackstation ([decision 0024](../decisions/0024-smacksta
 
 `grundyoke serve` binds **only** to loopback (`127.0.0.1:4810` by default) and creates a private `0600` bearer token at `<state>/serve.token` on first launch.
 
-Build once per checkout update. DuckDB's shared library is downloaded into `target/debug/deps` and must be on the loader path at run time:
+On Smackstation, `scripts/smackstation/install-serve.sh` does this section's build and systemd steps in one go ([install](install.md#smackstation-runtime-host)). By hand: build once per checkout update. DuckDB's shared library is downloaded into `target/debug/deps` and must be on the loader path at run time:
 
 ```bash
 ssh smackman@192.168.0.73
@@ -61,14 +61,14 @@ systemctl --user enable --now grundyoke-serve.service
 - someone typed in an SSH or tmux terminal;
 - the GPU was at or above `GPU_BUSY_PERCENT` (10).
 
-A resume restarts the idle period. `run-smackstation.py` sends magic packets to the wired MAC (`9C:6B:00:1D:8F:A7`) and the Wi-Fi MAC.
+A resume restarts the idle period. `run-grundyoke.py` sends magic packets to the wired MAC (`9C:6B:00:1D:8F:A7`) and the Wi-Fi MAC.
 
 - **Install or update** (lead, on Smackstation): `sudo sh ~/grundycraft/grundyoke/scripts/smackstation/install-power-policy.sh`. It installs the script, the units and `/etc/smackstation/idle.conf` (an existing config is kept). It enables the timer, sets `wake-on-lan magic` on "Wired connection 1", and prints a dry run.
 - **Watch it:** `journalctl -u smackstation-idle-suspend -f`. Each tick logs `awake`, `waiting` or `suspend` with its reasons. To see a decision without acting: `python3 -I /usr/local/libexec/smackstation-idle-suspend --dry-run` (as root, or as `smackman` with a config whose `STATE_FILE` is writable).
 - **Keep the box awake** for something long that isn't a Grundyoke run: `systemd-inhibit --what=sleep --why='reason' COMMAND`.
 - **Turn it off:** `sudo systemctl disable --now smackstation-idle-suspend.timer`.
 - **Change the period or GPU level:** edit `/etc/smackstation/idle.conf`. It is read on each tick.
-- Root's `systemctl suspend` is not refused by inhibitors, so the script checks inhibitors and `serve` again right before suspending. An open desktop that makes no requests doesn't keep the box awake. When the box is asleep, the next action in the desktop wakes it: the chip shows "Waking Smackstation…", the launcher reopens its tunnel when SSH answers, and the request is sent once more. This needs the desktop opened through `run-smackstation.py`, which supplies the wake settings and keeps the tunnel. Opening it with plain `run-grundyoke.py --remote` gives neither.
+- Root's `systemctl suspend` is not refused by inhibitors, so the script checks inhibitors and `serve` again right before suspending. An open desktop that makes no requests doesn't keep the box awake. When the box is asleep, the next action in the desktop wakes it: the chip shows "Waking Smackstation…", the launcher reopens its tunnel when SSH answers, and the request is sent once more. This needs the default launch, `./run-grundyoke.py`, which supplies the wake settings and keeps the tunnel. `--remote URL` gives neither.
 
 ### Keep it running in `tmux` (hosts without the unit)
 
