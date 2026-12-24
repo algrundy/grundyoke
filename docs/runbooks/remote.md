@@ -52,6 +52,24 @@ systemctl --user enable --now grundyoke-serve.service
 - **Stop it (drain):** `systemctl --user stop grundyoke-serve`.
 - Lingering is enabled for `smackman` (2026-12-24). The user unit starts at boot and runs with no login session.
 
+### Power policy: sleep when idle, wake on demand
+
+[Decision 0025](../decisions/0025-smackstation-power-policy.md) lets Smackstation sleep. Every minute, the root timer `smackstation-idle-suspend.timer` runs `scripts/smackstation/idle-suspend.py`. The script suspends the box after `IDLE_MINUTES` (30) in which none of the following happened:
+
+- a block sleep inhibitor was held (a Grundyoke run holds one);
+- `serve` was busy, or received a request (`idle_seconds` in `/health`, where `/health` itself doesn't count);
+- someone typed in an SSH or tmux terminal;
+- the GPU was at or above `GPU_BUSY_PERCENT` (10).
+
+A resume restarts the idle period. `run-smackstation.py` sends magic packets to the wired MAC (`9C:6B:00:1D:8F:A7`) and the Wi-Fi MAC.
+
+- **Install or update** (lead, on Smackstation): `sudo sh ~/grundycraft/grundyoke/scripts/smackstation/install-power-policy.sh`. It installs the script, the units and `/etc/smackstation/idle.conf` (an existing config is kept). It enables the timer, sets `wake-on-lan magic` on "Wired connection 1", and prints a dry run.
+- **Watch it:** `journalctl -u smackstation-idle-suspend -f`. Each tick logs `awake`, `waiting` or `suspend` with its reasons. To see a decision without acting: `python3 -I /usr/local/libexec/smackstation-idle-suspend --dry-run` (as root, or as `smackman` with a config whose `STATE_FILE` is writable).
+- **Keep the box awake** for something long that isn't a Grundyoke run: `systemd-inhibit --what=sleep --why='reason' COMMAND`.
+- **Turn it off:** `sudo systemctl disable --now smackstation-idle-suspend.timer`.
+- **Change the period or GPU level:** edit `/etc/smackstation/idle.conf`. It is read on each tick.
+- Root's `systemctl suspend` is not refused by inhibitors, so the script checks inhibitors and `serve` again right before suspending. An open desktop that makes no requests doesn't keep the box awake. After the box sleeps, run the launcher again to wake it and reconnect. Self-wake from an open desktop is 0025's slice 2.
+
 ### Keep it running in `tmux` (hosts without the unit)
 
 Run the same commands inside a detached `tmux` session so the server outlives the SSH login:

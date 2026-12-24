@@ -2,7 +2,7 @@
 
 - Status: Proposed
 - Date: 2026-12-24
-- Decided by: pending. The lead set the direction on 2026-12-24: the box should sleep at times rather than run always on, the desktop should be able to wake it, and later Wallace will run semi-autonomously, so there needs to be a stable middle ground.
+- Decided by: pending. The lead answered the open questions and directed slices 1 and 3 on 2026-12-24 (30 minutes; a busy GPU counts; Ethernet connected). The lead set the direction the same day: the box should sleep at times rather than run always on, the desktop should be able to wake it, and later Wallace will run semi-autonomously, so there needs to be a stable middle ground.
 - Subsystems: Smackstation host configuration, `grundyoke serve` (`/health`), `run-smackstation.py`, `ui/desktop` remote transport, `scripts/systemd`
 - Invariants: 09, 13, 16, 20, 23, 25
 - Builds on: [0014](0014-remote-wallace-execution.md), [0024](0024-smackstation-service-and-wake.md)
@@ -54,8 +54,10 @@ Facts found on 2026-12-24:
 - Checks: unit tests for the script's decision function (each condition alone keeps the box awake) and for `idle_seconds`. Live evidence on Smackstation. The suspend itself can't run in CI. That gap goes in the [invariant map](../invariant-checks.md).
 - Removal: disable the timer, delete the script and config, and drop `idle_seconds`. The box returns to always on.
 
-## Open questions for the lead
+## Lead's answers (2026-12-24)
 
-- Is 30 minutes the right idle threshold?
-- Should the GPU check stay? A loaded but unused model keeps utilization at 0 %, so it doesn't block sleep.
-- Connect Ethernet now, so slice 3 lands with slice 1?
+- The idle threshold is 30 minutes.
+- A busy GPU counts as activity. Today Wallace is the GPU's main user.
+- Ethernet is connected (`enp3s0`, 2.5 Gb/s, `192.168.0.250`), so slice 3 ships with slice 1.
+
+Implementation is recorded in [plan 0023](../plans/active/0023-smackstation-power-policy.md).
