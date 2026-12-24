@@ -1,0 +1,28 @@
+# Systemd user unit for `grundyoke serve` on Smackstation (decision 0024).
+# Install: see docs/runbooks/remote.md, "Run as a systemd user service".
+[Unit]
+Description=Grundyoke serve (remote Wallace runtime on 127.0.0.1:4810)
+Wants=ollama.service
+After=network-online.target ollama.service
+StartLimitIntervalSec=120
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=%h/grundycraft/grundyoke
+Environment=LD_LIBRARY_PATH=%h/grundycraft/grundyoke/target/debug/deps
+Environment=OPENAI_BASE_URL=http://127.0.0.1:11434/v1
+Environment=OPENAI_API_KEY=ollama
+ExecStart=%h/grundycraft/grundyoke/target/debug/grundyoke --state %h/.local/state/grundyoke/remote-verify serve --bind 127.0.0.1:4810 --model qwen3:32b-8k --inhibit-sleep-during-runs
+# SIGTERM goes to serve alone, which drains (up to --shutdown-drain-seconds,
+# default 300), then cancels and waits for CPM to settle the run. Workers run
+# in their own process groups and must not receive SIGTERM directly, or a
+# stop would cancel the run instead of draining it. Anything still alive
+# after TimeoutStopSec is killed.
+KillMode=mixed
+TimeoutStopSec=360
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

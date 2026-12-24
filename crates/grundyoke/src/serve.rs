@@ -101,6 +101,8 @@ pub(crate) struct ServeConfig {
     pub token_file: Option<PathBuf>,
     pub cancel_grace: Duration,
     pub shutdown_drain: Duration,
+    /// Hold a logind sleep inhibitor while a run occupies the slot.
+    pub inhibit_sleep: bool,
     pub worker_exe: PathBuf,
 }
 
@@ -821,6 +823,7 @@ async fn supervise_run(
     mut cancel_rx: oneshot::Receiver<()>,
     events_tx: watch::Sender<RunSnapshot>,
 ) {
+    let inhibitor = SleepInhibitor::acquire(state.config.inhibit_sleep, run_id).await;
     let mut poll = tokio::time::interval(POLL_INTERVAL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -909,6 +912,98 @@ async fn supervise_run(
         let _ = events_tx.send(terminal);
     }
     state.slot_changed.notify_waiters();
+    // Sleep is allowed again only once the run is settled and the slot is idle.
+    drop(inhibitor);
+}
+
+/// A logind sleep inhibitor held for one run (`--inhibit-sleep-during-runs`).
+///
+/// The lock belongs to a `systemd-inhibit --what=sleep --mode=block` child that
+/// runs `cat` on a pipe from this process. Dropping the guard kills the child,
+/// and if the server dies the pipe closes and `cat` exits, so the lock never
+/// outlives the server. Failure to take the lock is logged and the run goes on:
+/// the inhibitor protects a run from idle suspend, it is not a precondition.
+struct SleepInhibitor {
+    child: Option<Child>,
+    run_id: i64,
+}
+
+impl SleepInhibitor {
+    async fn acquire(enabled: bool, run_id: i64) -> Self {
+        let none = Self {
+            child: None,
+            run_id,
+        };
+        if !enabled {
+            return none;
+        }
+        let mut command = Command::new("systemd-inhibit");
+        command
+            .arg("--what=sleep")
+            .arg("--mode=block")
+            .arg("--who=grundyoke serve")
+            .arg(format!("--why=Wallace run {run_id} is active"))
+            .arg("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        // Like the worker, keep it out of the terminal's job so Ctrl+C during
+        // a drain does not release the lock early.
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!(
+                    "grundyoke serve: run {run_id}: could not hold a sleep inhibitor: {error}"
+                );
+                return none;
+            }
+        };
+        // systemd-inhibit exits at once if logind or polkit refuses the lock.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        match child.try_wait() {
+            Ok(None) => {
+                eprintln!("grundyoke serve: run {run_id}: sleep inhibitor held");
+                Self {
+                    child: Some(child),
+                    run_id,
+                }
+            }
+            Ok(Some(status)) => {
+                let mut message = String::new();
+                if let Some(mut stderr) = child.stderr.take() {
+                    let _ =
+                        tokio::io::AsyncReadExt::read_to_string(&mut stderr, &mut message).await;
+                }
+                eprintln!(
+                    "grundyoke serve: run {run_id}: sleep inhibitor refused ({status}): {}",
+                    message.trim()
+                );
+                none
+            }
+            Err(error) => {
+                eprintln!("grundyoke serve: run {run_id}: sleep inhibitor state unknown: {error}");
+                Self {
+                    child: Some(child),
+                    run_id,
+                }
+            }
+        }
+    }
+}
+
+impl Drop for SleepInhibitor {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.start_kill();
+            eprintln!(
+                "grundyoke serve: run {}: sleep inhibitor released",
+                self.run_id
+            );
+        }
+    }
 }
 
 /// Retries settlement until CPM records a terminal status for `run_id`.
@@ -2065,6 +2160,7 @@ sleep 60
                 token_file: None,
                 cancel_grace: Duration::from_millis(600),
                 shutdown_drain: Duration::from_secs(5),
+                inhibit_sleep: false,
                 worker_exe: worker,
             },
             token: token.clone(),
