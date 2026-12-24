@@ -12,8 +12,15 @@ import socket
 import subprocess
 import sys
 import tempfile
+import time
 
 HOST = "smackman@192.168.0.73"
+HOST_ADDRESS = "192.168.0.73"
+# Magic packets go to both interfaces: wired enp3s0 first (decision 0025),
+# then Wi-Fi, whose connection pins this MAC with wake-on-WLAN armed (0024).
+WAKE_MACS = ("9C:6B:00:1D:8F:A7", "22:63:A5:16:BE:6B")
+WAKE_TIMEOUT_SECONDS = 90
+SERVICE = "grundyoke-serve.service"
 REMOTE_PORT = 4810
 DEFAULT_MODEL = "qwen3:32b-8k"
 SSH = [
@@ -28,7 +35,21 @@ listening() {{
     curl --noproxy '*' -s --max-time 1 -o /dev/null http://127.0.0.1:{REMOTE_PORT}/health
 }}
 
-if ! listening; then
+# A host with the user unit installed is managed by systemd only; the tmux
+# path below is the fallback for hosts without it.
+managed=0
+if systemctl --user cat {SERVICE} >/dev/null 2>&1; then
+    managed=1
+fi
+if ! listening && [ "$managed" = 1 ]; then
+    systemctl --user start {SERVICE}
+    for attempt in 1 2 3 4 5 6 7 8 9 10; do
+        if listening; then break; fi
+        sleep 1
+    done
+fi
+
+if ! listening && [ "$managed" = 0 ]; then
     cd "$HOME/grundycraft/grundyoke"
     if [ ! -x ./target/debug/grundyoke ]; then
         printf '%s\n' 'Build once on Smackstation from ~/grundycraft/grundyoke:' \
@@ -51,7 +72,8 @@ if ! listening; then
 fi
 
 if ! listening; then
-    printf '%s\n' 'Grundyoke did not start on Smackstation. Check the grundyoke-remote tmux session.' >&2
+    printf '%s\n' 'Grundyoke did not start on Smackstation.' \
+        'Check: systemctl --user status {SERVICE} (or the grundyoke-remote tmux session).' >&2
     exit 1
 fi
 test -r "$state/serve.token" || {{
@@ -62,6 +84,50 @@ printf '\nGrundyoke bearer: '
 cat "$state/serve.token"
 printf '\n'
 """
+
+
+def reachable(timeout=3.0):
+    """Whether Smackstation's SSH port accepts a connection."""
+    try:
+        with socket.create_connection((HOST_ADDRESS, 22), timeout=timeout):
+            return True
+    except OSError:
+        return False
+
+
+def send_magic_packet(macs=WAKE_MACS):
+    """Broadcasts a Wake-on-LAN magic packet (6 x 0xFF, then the MAC 16 times) per MAC."""
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sender:
+        sender.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for mac in macs:
+            payload = b"\xff" * 6 + bytes.fromhex(mac.replace(":", "")) * 16
+            for target in ("255.255.255.255", HOST_ADDRESS.rsplit(".", 1)[0] + ".255", HOST_ADDRESS):
+                for port in (9, 7):
+                    try:
+                        sender.sendto(payload, (target, port))
+                    except OSError:
+                        pass
+
+
+def wake(timeout=WAKE_TIMEOUT_SECONDS):
+    """Wakes a suspended Smackstation and waits until SSH answers."""
+    if reachable():
+        return
+    print("Smackstation is not answering; sending Wake-on-LAN", flush=True)
+    deadline = time.monotonic() + timeout
+    resend = 0.0
+    while time.monotonic() < deadline:
+        if time.monotonic() >= resend:
+            send_magic_packet()
+            resend = time.monotonic() + 10
+        if reachable(timeout=2):
+            print("Smackstation is awake", flush=True)
+            return
+        time.sleep(1)
+    raise RuntimeError(
+        f"Smackstation did not answer within {timeout} s of Wake-on-LAN. "
+        "It may be powered off, or wake-on-WLAN may be disarmed."
+    )
 
 
 def fetch_token():
@@ -102,6 +168,10 @@ def main():
         help=f"model for new threads (default: {DEFAULT_MODEL})",
     )
     parser.add_argument(
+        "--no-wake", action="store_true",
+        help="do not send Wake-on-LAN when Smackstation does not answer",
+    )
+    parser.add_argument(
         "--pull", action="store_true",
         help="pull the requested model on Smackstation before opening the desktop",
     )
@@ -119,6 +189,9 @@ def main():
     launcher = checkout / "run-grundyoke.py"
     if not launcher.is_file():
         raise RuntimeError(f"Could not find the desktop launcher at {launcher}")
+
+    if not args.no_wake:
+        wake()
 
     if args.pull:
         print(f"Pulling {args.model} on Smackstation", flush=True)

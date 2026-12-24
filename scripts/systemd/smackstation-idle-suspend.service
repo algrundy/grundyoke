@@ -1,0 +1,11 @@
+# Decision 0025: one idle check; suspends only after the configured idle period.
+# Installed by scripts/smackstation/install-power-policy.sh.
+[Unit]
+Description=Suspend Smackstation when idle (decision 0025)
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 -I /usr/local/libexec/smackstation-idle-suspend --config /etc/smackstation/idle.conf
+RuntimeDirectory=smackstation-idle
+RuntimeDirectoryPreserve=yes

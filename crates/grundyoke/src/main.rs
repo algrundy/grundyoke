@@ -112,6 +112,11 @@ enum Command {
         /// Seconds to wait for an active run to finish during planned shutdown before cancelling it.
         #[arg(long, default_value_t = 300)]
         shutdown_drain_seconds: u64,
+        /// Hold a systemd sleep inhibitor (`systemd-inhibit --what=sleep`)
+        /// while a run occupies the slot, so idle suspend cannot freeze it.
+        /// Linux with logind only; elsewhere the server logs and runs without it.
+        #[arg(long)]
+        inhibit_sleep_during_runs: bool,
     },
     /// Call one of the same MCP tools directly with JSON arguments.
     Call {
@@ -392,6 +397,7 @@ async fn main() -> Result<()> {
         token_file,
         cancel_grace_seconds,
         shutdown_drain_seconds,
+        inhibit_sleep_during_runs,
     } = cli.command
     {
         return serve::run(serve::ServeConfig {
@@ -407,6 +413,7 @@ async fn main() -> Result<()> {
             token_file,
             cancel_grace: Duration::from_secs(cancel_grace_seconds),
             shutdown_drain: Duration::from_secs(shutdown_drain_seconds),
+            inhibit_sleep: inhibit_sleep_during_runs,
             worker_exe: std::env::current_exe().context("locate current grundyoke executable")?,
         })
         .await;

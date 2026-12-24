@@ -27,7 +27,7 @@ Both fitness scripts passed on the Mac. The edge check covered 12 crates, and th
 
 ## Thread context acceptance
 
-The lead accepted decision 0018, including its thread-local notepad and deterministic history selection. All five slices are present. For the other slices see [thread records](0015-threads.md#verification), [viewer and summary snapshots](../completed/0016-thread-viewer.md#verification), [profile controls](0017-thread-controls.md#verification) and [catalog isolation](0020-claude-handoff.md#task-3-evidence).
+The lead accepted decision 0018, including its thread-local notepad and deterministic history selection. All five slices are present. For the other slices see [thread records](0015-threads.md#verification), [viewer and summary snapshots](../completed/0016-thread-viewer.md#verification), [profile controls](../completed/0017-thread-controls.md#verification) and [catalog isolation](0020-claude-handoff.md#task-3-evidence).
 
 The desktop receipt now has **What Wallace received**. Open an earlier prompt to read the reply or failure carried into the run. A reduced entry contains the prompt, status and references. The same receipt shows the notes available at admission, any handoff and the original run ID for a replay. The raw receipt remains available for inspection.
 

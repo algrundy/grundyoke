@@ -1,0 +1,11 @@
+# Decision 0025: check for idleness once a minute.
+[Unit]
+Description=Check Smackstation idleness every minute (decision 0025)
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=1min
+AccuracySec=5s
+
+[Install]
+WantedBy=timers.target

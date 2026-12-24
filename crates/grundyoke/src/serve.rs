@@ -49,7 +49,7 @@ use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail, ensure};
 use axum::body::Body;
@@ -101,6 +101,8 @@ pub(crate) struct ServeConfig {
     pub token_file: Option<PathBuf>,
     pub cancel_grace: Duration,
     pub shutdown_drain: Duration,
+    /// Hold a logind sleep inhibitor while a run occupies the slot.
+    pub inhibit_sleep: bool,
     pub worker_exe: PathBuf,
 }
 
@@ -112,6 +114,12 @@ struct AppState {
     draining: AtomicBool,
     slot_changed: Notify,
     shutdown_rx: watch::Receiver<bool>,
+    /// When a client last acted (any authenticated request except
+    /// `GET /health`) or a run last settled. `/health` reports the time since
+    /// as `idle_seconds` for the host's idle policy (decision 0025); the
+    /// server itself makes no power decision. `Instant` does not advance
+    /// while the host is suspended, so only awake idle time counts.
+    last_activity: Mutex<Instant>,
 }
 
 enum SlotState {
@@ -283,6 +291,7 @@ pub(crate) async fn run(config: ServeConfig) -> Result<()> {
         draining: AtomicBool::new(false),
         slot_changed: Notify::new(),
         shutdown_rx,
+        last_activity: Mutex::new(Instant::now()),
     });
 
     eprintln!(
@@ -351,7 +360,28 @@ async fn require_bearer(
         );
         return response;
     }
+    // The idle checker polls /health; counting it would keep the host awake.
+    if request.uri().path() != "/health" {
+        state.touch_activity();
+    }
     next.run(request).await
+}
+
+impl AppState {
+    fn touch_activity(&self) {
+        *self.last_activity.lock().expect("activity lock poisoned") = Instant::now();
+    }
+
+    fn idle_seconds(&self, busy: bool) -> u64 {
+        if busy {
+            return 0;
+        }
+        self.last_activity
+            .lock()
+            .expect("activity lock poisoned")
+            .elapsed()
+            .as_secs()
+    }
 }
 
 async fn health(State(state): State<Arc<AppState>>) -> Response {
@@ -383,6 +413,7 @@ async fn health(State(state): State<Arc<AppState>>) -> Response {
         "active_run_id": active_run_id,
         "active_state": active_state,
         "recovery_error": recovery_error,
+        "idle_seconds": state.idle_seconds(busy),
     }))
     .into_response()
 }
@@ -821,6 +852,7 @@ async fn supervise_run(
     mut cancel_rx: oneshot::Receiver<()>,
     events_tx: watch::Sender<RunSnapshot>,
 ) {
+    let inhibitor = SleepInhibitor::acquire(state.config.inhibit_sleep, run_id).await;
     let mut poll = tokio::time::interval(POLL_INTERVAL);
     poll.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
 
@@ -905,10 +937,103 @@ async fn supervise_run(
     {
         let mut slot = state.slot.lock().expect("slot lock poisoned");
         *slot = SlotState::Idle;
+        state.touch_activity();
         let terminal = RunSnapshot::from_report(run_id, false, final_report, true);
         let _ = events_tx.send(terminal);
     }
     state.slot_changed.notify_waiters();
+    // Sleep is allowed again only once the run is settled and the slot is idle.
+    drop(inhibitor);
+}
+
+/// A logind sleep inhibitor held for one run (`--inhibit-sleep-during-runs`).
+///
+/// The lock belongs to a `systemd-inhibit --what=sleep --mode=block` child that
+/// runs `cat` on a pipe from this process. Dropping the guard kills the child,
+/// and if the server dies the pipe closes and `cat` exits, so the lock never
+/// outlives the server. Failure to take the lock is logged and the run goes on:
+/// the inhibitor protects a run from idle suspend, it is not a precondition.
+struct SleepInhibitor {
+    child: Option<Child>,
+    run_id: i64,
+}
+
+impl SleepInhibitor {
+    async fn acquire(enabled: bool, run_id: i64) -> Self {
+        let none = Self {
+            child: None,
+            run_id,
+        };
+        if !enabled {
+            return none;
+        }
+        let mut command = Command::new("systemd-inhibit");
+        command
+            .arg("--what=sleep")
+            .arg("--mode=block")
+            .arg("--who=grundyoke serve")
+            .arg(format!("--why=Wallace run {run_id} is active"))
+            .arg("cat")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .kill_on_drop(true);
+        // Like the worker, keep it out of the terminal's job so Ctrl+C during
+        // a drain does not release the lock early.
+        #[cfg(unix)]
+        command.process_group(0);
+        let mut child = match command.spawn() {
+            Ok(child) => child,
+            Err(error) => {
+                eprintln!(
+                    "grundyoke serve: run {run_id}: could not hold a sleep inhibitor: {error}"
+                );
+                return none;
+            }
+        };
+        // systemd-inhibit exits at once if logind or polkit refuses the lock.
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        match child.try_wait() {
+            Ok(None) => {
+                eprintln!("grundyoke serve: run {run_id}: sleep inhibitor held");
+                Self {
+                    child: Some(child),
+                    run_id,
+                }
+            }
+            Ok(Some(status)) => {
+                let mut message = String::new();
+                if let Some(mut stderr) = child.stderr.take() {
+                    let _ =
+                        tokio::io::AsyncReadExt::read_to_string(&mut stderr, &mut message).await;
+                }
+                eprintln!(
+                    "grundyoke serve: run {run_id}: sleep inhibitor refused ({status}): {}",
+                    message.trim()
+                );
+                none
+            }
+            Err(error) => {
+                eprintln!("grundyoke serve: run {run_id}: sleep inhibitor state unknown: {error}");
+                Self {
+                    child: Some(child),
+                    run_id,
+                }
+            }
+        }
+    }
+}
+
+impl Drop for SleepInhibitor {
+    fn drop(&mut self) {
+        if let Some(mut child) = self.child.take() {
+            let _ = child.start_kill();
+            eprintln!(
+                "grundyoke serve: run {}: sleep inhibitor released",
+                self.run_id
+            );
+        }
+    }
 }
 
 /// Retries settlement until CPM records a terminal status for `run_id`.
@@ -2065,6 +2190,7 @@ sleep 60
                 token_file: None,
                 cancel_grace: Duration::from_millis(600),
                 shutdown_drain: Duration::from_secs(5),
+                inhibit_sleep: false,
                 worker_exe: worker,
             },
             token: token.clone(),
@@ -2073,6 +2199,7 @@ sleep 60
             draining: AtomicBool::new(false),
             slot_changed: Notify::new(),
             shutdown_rx,
+            last_activity: Mutex::new(Instant::now()),
         });
 
         let listener = TcpListener::bind("127.0.0.1:0").await?;
@@ -2084,6 +2211,43 @@ sleep 60
 
         let client = reqwest::Client::builder().no_proxy().build()?;
         let base = format!("http://{addr}");
+
+        // idle_seconds: /health polls do not count as activity; other
+        // authenticated requests do (decision 0025).
+        *app_state.last_activity.lock().unwrap() = Instant::now() - Duration::from_secs(120);
+        let idle = |health: &Value| health["idle_seconds"].as_u64().unwrap();
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .bearer_auth(&token)
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert!(idle(&health) >= 120, "{health}");
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .bearer_auth(&token)
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert!(
+            idle(&health) >= 120,
+            "a /health poll reset the idle time: {health}"
+        );
+        client
+            .get(format!("{base}/runs"))
+            .bearer_auth(&token)
+            .send()
+            .await?;
+        let health: Value = client
+            .get(format!("{base}/health"))
+            .bearer_auth(&token)
+            .send()
+            .await?
+            .json()
+            .await?;
+        assert!(idle(&health) < 5, "{health}");
 
         // Submit run 1.
         let resp: Value = client

@@ -4,6 +4,8 @@ Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `
 
 For the usual Mac workflow, run `python3 run-smackstation.py`. The launcher starts an absent server with `qwen3:32b-8k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
 
+The launcher also wakes Smackstation ([decision 0024](../decisions/0024-smackstation-service-and-wake.md)). If SSH doesn't answer, it broadcasts a Wake-on-LAN magic packet to the Wi-Fi MAC `22:63:A5:16:BE:6B`, resends it every 10 s, and waits up to 90 s for SSH. Pass `--no-wake` to skip this. If the systemd user unit below is installed, the launcher starts the server with `systemctl --user start grundyoke-serve`. Otherwise it uses the `grundyoke-remote` tmux session. Wake depends on NetworkManager keeping wake-on-WLAN armed for magic packets (`nmcli -g 802-11-wireless.wake-on-wlan connection show smokecrack` prints `0x8`). A powered-off box can't be woken over Wi-Fi.
+
 ## 1. Launch `grundyoke serve` on Smackstation (Fedora)
 
 `grundyoke serve` binds **only** to loopback (`127.0.0.1:4810` by default) and creates a private `0600` bearer token at `<state>/serve.token` on first launch.
@@ -28,7 +30,47 @@ export OPENAI_API_KEY=ollama
   --model qwen3:32b-8k
 ```
 
-### Keep it running in `tmux`
+### Run as a systemd user service (Smackstation's setup)
+
+`scripts/systemd/grundyoke-serve.service` runs the command above as a user unit, beside Ollama's. Its additions:
+
+- `--inhibit-sleep-during-runs` holds a logind sleep inhibitor while a run occupies the slot. That covers the worker, cancellation and settlement. A plain `systemctl suspend`, or any idle policy that respects inhibitors, can't freeze a run in progress. An idle server lets the box sleep.
+- `KillMode=mixed` sends a stop's SIGTERM to `serve` alone, so it drains instead of cancelling.
+- `Restart=on-failure` restarts a crashed server.
+
+Install or update the unit:
+
+```bash
+mkdir -p ~/.config/systemd/user
+cp ~/grundycraft/grundyoke/scripts/systemd/grundyoke-serve.service ~/.config/systemd/user/
+systemctl --user daemon-reload
+systemctl --user enable --now grundyoke-serve.service
+```
+
+- **Deploy new code:** push to `incoming`, run `git reset --hard incoming`, then `DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke`, then `systemctl --user restart grundyoke-serve`. A restart drains an active run first (up to 300 s).
+- **Check it:** `systemctl --user status grundyoke-serve`. Logs: `journalctl --user -u grundyoke-serve -f`. During a run, `systemd-inhibit --list` shows `grundyoke serve … Wallace run N is active`. The journal logs `sleep inhibitor held`, `released`, or `refused`. A refused lock leaves the run going, but unprotected.
+- **Stop it (drain):** `systemctl --user stop grundyoke-serve`.
+- Lingering is enabled for `smackman` (2026-12-24). The user unit starts at boot and runs with no login session.
+
+### Power policy: sleep when idle, wake on demand
+
+[Decision 0025](../decisions/0025-smackstation-power-policy.md) lets Smackstation sleep. Every minute, the root timer `smackstation-idle-suspend.timer` runs `scripts/smackstation/idle-suspend.py`. The script suspends the box after `IDLE_MINUTES` (30) in which none of the following happened:
+
+- a block sleep inhibitor was held (a Grundyoke run holds one);
+- `serve` was busy, or received a request (`idle_seconds` in `/health`, where `/health` itself doesn't count);
+- someone typed in an SSH or tmux terminal;
+- the GPU was at or above `GPU_BUSY_PERCENT` (10).
+
+A resume restarts the idle period. `run-smackstation.py` sends magic packets to the wired MAC (`9C:6B:00:1D:8F:A7`) and the Wi-Fi MAC.
+
+- **Install or update** (lead, on Smackstation): `sudo sh ~/grundycraft/grundyoke/scripts/smackstation/install-power-policy.sh`. It installs the script, the units and `/etc/smackstation/idle.conf` (an existing config is kept). It enables the timer, sets `wake-on-lan magic` on "Wired connection 1", and prints a dry run.
+- **Watch it:** `journalctl -u smackstation-idle-suspend -f`. Each tick logs `awake`, `waiting` or `suspend` with its reasons. To see a decision without acting: `python3 -I /usr/local/libexec/smackstation-idle-suspend --dry-run` (as root, or as `smackman` with a config whose `STATE_FILE` is writable).
+- **Keep the box awake** for something long that isn't a Grundyoke run: `systemd-inhibit --what=sleep --why='reason' COMMAND`.
+- **Turn it off:** `sudo systemctl disable --now smackstation-idle-suspend.timer`.
+- **Change the period or GPU level:** edit `/etc/smackstation/idle.conf`. It is read on each tick.
+- Root's `systemctl suspend` is not refused by inhibitors, so the script checks inhibitors and `serve` again right before suspending. An open desktop that makes no requests doesn't keep the box awake. After the box sleeps, run the launcher again to wake it and reconnect. Self-wake from an open desktop is 0025's slice 2.
+
+### Keep it running in `tmux` (hosts without the unit)
 
 Run the same commands inside a detached `tmux` session so the server outlives the SSH login:
 
@@ -123,7 +165,8 @@ Failure modes:
 - **Planned server shutdown (`SIGTERM`/`SIGINT`, including Ctrl+C in the server's terminal):** New submissions receive `503 Service Unavailable` (`code: "draining"`). The worker can finish during the drain window. A second signal or the drain timeout requests cancellation. The server exits after CPM records a terminal result. A terminal interrupt reaches the server's process group, while the worker runs in its own group.
 - **Settlement blocked after a worker exits:** If CPM cannot record the run's terminal status (for example, another SQLite connection holds the write lock, or an operator CLI took `writer.lock`), the server logs the error, keeps the slot busy, and retries recovery after 250 ms, doubling to at most 5 s between attempts. Meanwhile `GET /health` and `409 busy` responses carry `recovery_error`, active SSE observers receive a `recovery_error` event, and no `terminal` frame is sent until the run is `completed`, `failed`, `cancelled`, or `interrupted`. During planned shutdown the same retries continue, so release the external lock and let the drain finish. After a forced stop, startup recovery marks a still-running run `interrupted`.
 - **Unexpected server crash (`SIGKILL` / host reboot):** The child's private stdin watchdog exits (`137`) without recording `cancelled`, releasing `writer.lock`. The next `grundyoke serve` startup calls `cpm::recover`, marking the run and unfinished attempts `interrupted` and removing `.tmp*` partial files while keeping earlier committed attempts intact.
-- **Deferred operations and untested live edges:** `systemd` service setup, GitLab deployment, Wake-on-LAN, and concurrent recorded runs are deferred; unexpected `SIGKILL` recovery and live mid-run auto-reattach were verified through automated integration and desktop tests rather than killing a live GPU run ([plan 0014](../plans/completed/0014-remote-wallace.md#unverified--limitations)).
+- **Box suspended:** with the unit installed, an active run holds a sleep inhibitor, so idle suspend waits until the run settles. A suspended box answers SSH with "No route to host" until the launcher's magic packet wakes it.
+- **Deferred operations and untested live edges:** GitLab deployment and concurrent recorded runs are deferred (systemd and Wake-on-LAN: [0024](../decisions/0024-smackstation-service-and-wake.md)); unexpected `SIGKILL` recovery and live mid-run auto-reattach were verified through automated integration and desktop tests rather than killing a live GPU run ([plan 0014](../plans/completed/0014-remote-wallace.md#unverified--limitations)).
 
 ### Extending or removing
 
