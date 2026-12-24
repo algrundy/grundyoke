@@ -50,11 +50,11 @@ Then, once:
    ```bash
    sh ~/grundycraft/grundyoke/scripts/smackstation/install-serve.sh
    ```
-4. **Power policy** (sudo). Installs idle suspend after 30 minutes and wired Wake-on-LAN ([0025](../decisions/0025-smackstation-power-policy.md)):
+4. **Power policy** (optional, sudo). Installs idle suspend after 30 minutes and wired Wake-on-LAN ([0025](../decisions/0025-smackstation-power-policy.md)). It's for a Linux box with systemd that should sleep when idle. Skip it, and step 5, on a host that stays on:
    ```bash
    sudo sh ~/grundycraft/grundyoke/scripts/smackstation/install-power-policy.sh
    ```
-5. **Wi-Fi wake** (fallback). The Wi-Fi connection must keep wake-on-WLAN armed for magic packets. Check that this prints `0x8`; if it doesn't, set it with `sudo nmcli connection modify smokecrack 802-11-wireless.wake-on-wlan magic`:
+5. **Wi-Fi wake** (optional, the fallback to wired wake). The Wi-Fi connection must keep wake-on-WLAN armed for magic packets. Check that this prints `0x8`; if it doesn't, set it with `sudo nmcli connection modify smokecrack 802-11-wireless.wake-on-wlan magic`:
    ```bash
    nmcli -g 802-11-wireless.wake-on-wlan connection show smokecrack
    ```
