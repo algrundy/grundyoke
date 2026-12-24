@@ -8,7 +8,7 @@ Last updated 2026-12-24.
 
 | Item | What is needed |
 |---|---|
-| [0024](../decisions/0024-smackstation-service-and-wake.md) ([plan 0022](../plans/completed/0022-smackstation-service-and-wake.md)) | Review the systemd user unit, the sleep inhibitor during runs, and Wake-on-LAN. They are deployed on Smackstation and verified. Optionally enable lingering (`sudo loginctl enable-linger smackman`) so `serve` starts without a login session. |
+| [0025](../decisions/0025-smackstation-power-policy.md) | Review the power policy: idle threshold, GPU check, and whether to connect Ethernet for wired wake. The sudo steps (timer, config, wired WoL) are the lead's. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
 | [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/active/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |

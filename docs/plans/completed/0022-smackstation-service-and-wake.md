@@ -1,6 +1,6 @@
 # 0022 — Smackstation service, sleep during runs, and wake
 
-- Status: **completed 2026-12-24.** Owner: development agent (Claude Code), directed by the human lead ("do the 14 follow-ups"). [Decision 0024](../../decisions/0024-smackstation-service-and-wake.md) is Proposed and awaits the lead's review. Implementation is verified below.
+- Status: **completed 2026-12-24.** Owner: development agent (Claude Code), directed by the human lead ("do the 14 follow-ups"). [Decision 0024](../../decisions/0024-smackstation-service-and-wake.md) was accepted by the lead the same day. Implementation is verified below.
 - Implements: 0024, the systemd and Wake-on-LAN items that [0014](../../decisions/0014-remote-wallace-execution.md) deferred. GitLab deployment stays deferred.
 - Runbook: [Remote Wallace execution](../../runbooks/remote.md#run-as-a-systemd-user-service-smackstations-setup).
 - Invariants: 09 and 16 (inhibitor held, released and refused are logged; the 409 busy refusal still works), 17 (verified through the launcher and the HTTP API the desktop uses), 20 (only the deferred items 0014 named; the flag is off by default), and 23 (removal is listed in 0024). The inhibitor's test gap is recorded in the [invariant map](../../invariant-checks.md).
@@ -36,7 +36,7 @@ Plan [0017](0017-thread-controls.md)'s live check ran on the same deployment (ru
 
 ## Not verified
 
-- The inhibitor actually blocking GNOME's idle suspend in the middle of a run. Both runs finished in under a minute, well before the idle timeout. The lock was observed, but not a suspend attempt against it.
-- Reboot behavior. The unit is enabled for `default.target`, but lingering is off, so it starts with the user's session. No reboot was performed.
+- A suspend attempt made while the inhibitor was held. The lock was observed, but nothing tried to suspend against it. The box has no automatic idle suspend (see 0024's correction).
+- Reboot behavior. The lead enabled lingering, so the unit should start at boot, but no reboot was performed.
 - A stop or restart of the unit during an active run. The drain under `KillMode=mixed` follows 0014's tested SIGTERM path, but it was not exercised under systemd.
 - Waking from a full power-off, which Wi-Fi can't do. Waking from a different network was not tried either.

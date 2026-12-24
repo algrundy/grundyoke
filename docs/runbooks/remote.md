@@ -34,7 +34,7 @@ export OPENAI_API_KEY=ollama
 
 `scripts/systemd/grundyoke-serve.service` runs the command above as a user unit, beside Ollama's. Its additions:
 
-- `--inhibit-sleep-during-runs` holds a logind sleep inhibitor while a run occupies the slot. That covers the worker, cancellation and settlement. GNOME's idle suspend can't freeze a run in progress, and an idle server lets the box sleep.
+- `--inhibit-sleep-during-runs` holds a logind sleep inhibitor while a run occupies the slot. That covers the worker, cancellation and settlement. A plain `systemctl suspend`, or any idle policy that respects inhibitors, can't freeze a run in progress. An idle server lets the box sleep.
 - `KillMode=mixed` sends a stop's SIGTERM to `serve` alone, so it drains instead of cancelling.
 - `Restart=on-failure` restarts a crashed server.
 
@@ -50,7 +50,7 @@ systemctl --user enable --now grundyoke-serve.service
 - **Deploy new code:** push to `incoming`, run `git reset --hard incoming`, then `DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke`, then `systemctl --user restart grundyoke-serve`. A restart drains an active run first (up to 300 s).
 - **Check it:** `systemctl --user status grundyoke-serve`. Logs: `journalctl --user -u grundyoke-serve -f`. During a run, `systemd-inhibit --list` shows `grundyoke serve … Wallace run N is active`. The journal logs `sleep inhibitor held`, `released`, or `refused`. A refused lock leaves the run going, but unprotected.
 - **Stop it (drain):** `systemctl --user stop grundyoke-serve`.
-- User units run while `smackman` has a session. A desktop login keeps one. To run with no session at all, the lead can enable lingering with `sudo loginctl enable-linger smackman`. That is not done.
+- Lingering is enabled for `smackman` (2026-12-24). The user unit starts at boot and runs with no login session.
 
 ### Keep it running in `tmux` (hosts without the unit)
 
