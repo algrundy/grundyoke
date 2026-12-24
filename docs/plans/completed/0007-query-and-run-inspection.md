@@ -1,6 +1,7 @@
 # 0007 — Query published data and inspect runs
 
-- Status **active** since 2026-12-13. Owner: development agent (Claude Code), on instruction from the human lead.
+- Status: **completed 2026-12-24** (closed at the lead's direction; active since 2026-12-13). Verified below through `tests/dataset-query/mcp_client.py` and Wallace runs. Partly superseded by [plan 0009](0009-saved-results-and-query-executors.md) ([decision 0009](../../decisions/0009-saved-results-and-query-executors.md)), which replaced `QueryDialect` with `DialectDescriptor` and the `QueryExecutor` registry, lowered the response bound from 256 KiB to 32 KiB with saved Parquet results, widened the DuckDB guard, added `dataset_catalog` and `result_page` to the read-only observer, and removed the prescribed ranking statement from the Wallace preamble. Later extended by accepted [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (pinned-link joins in `dataset_query`, verified in [plan 0010](../active/0010-wallace-investigation-views.md#pinned-links-decision-0019-2026-12-23)); source-specific preamble wording was removed under [decision 0020](0020-transient-data-configurable-tools.md) ([plan 0019](../active/0019-gemini-handoff.md#task-4-evidence)), and configurable query ceilings are proposed in [decision 0023](../../decisions/0023-hard-coding-review.md). The Electron desktop window was exercised later in [plan 0010](../active/0010-wallace-investigation-views.md#verification), [plan 0014](0014-remote-wallace.md#verification-2026-12-22-macbook--smackstation-fedora-45--rtx-4090), and [plan 0018](../active/0018-context-notes-temperament.md#thread-context-acceptance). Full-cycle donor ranking stays in [backlog 0006](../backlog/0006-full-cycle-donor-ranking.md), unstructured retrieval is active in [plan 0008](../active/0008-unstructured-retrieval.md), and open query limits moved to the [queries runbook](../../runbooks/components/queries.md#failure-modes-and-known-limits).
+- Owner: development agent (Claude Code), on instruction from the human lead.
 - Related: [0006 — Full-cycle donor ranking](../backlog/0006-full-cycle-donor-ranking.md) (this slice supplies its query tool for the sample; the full-cycle part stays there), [0004](0004-fec-committee-history.md) (revisions and the DuckDB layout this reads), [decision 0006](../../decisions/0006-duckdb-dataset-storage.md).
 - Decision record: [0008 — Read-only dataset queries, run inspection, and capability contracts](../../decisions/0008-dataset-queries-and-capability-contracts.md) (Proposed).
 - Runbook: [Dataset queries and run inspection](../../runbooks/components/queries.md).
@@ -28,7 +29,7 @@ A second caller can inspect an active run while it works. Every capability can a
 | `wallace` | Preamble: check the catalog before acquiring data, query instead of re-downloading, report coverage and exact values, explain runs only from receipts. |
 | Tests and docs | Unit tests per crate, plus an external MCP client in `tests/dataset-query/` for timeouts, rejections, and concurrent inspection. Decision 0008, the runbook, ARCHITECTURE, README, the 0006 update, and a backlog item for the unstructured-data slice. |
 
-Out of scope: publishing a complete 2026 revision (0006), retrieval or extraction capabilities (backlog [0008](0008-unstructured-retrieval.md)), streaming result sets, desktop UI changes, and changes to the writer lock.
+Out of scope: publishing a complete 2026 revision (0006), retrieval or extraction capabilities (backlog [0008](../active/0008-unstructured-retrieval.md)), streaming result sets, desktop UI changes, and changes to the writer lock.
 
 ## Decisions
 
@@ -50,7 +51,7 @@ Implemented on 2026-12-13 and awaiting human review: decision 0008 is Proposed, 
 - Docs:
   - [Decision 0008](../../decisions/0008-dataset-queries-and-capability-contracts.md).
   - The [runbook](../../runbooks/components/queries.md), including how to add a query executor or a retrieval capability.
-  - Backlog [0008](0008-unstructured-retrieval.md) for the unstructured-data slice.
+  - Backlog [0008](../active/0008-unstructured-retrieval.md) for the unstructured-data slice.
   - Updates to [0006](../backlog/0006-full-cycle-donor-ranking.md), ARCHITECTURE §5/§7/§10/§11, README, and tests/README.
 - Tests: unit tests in `sact`, `crules`, `cruntime`, and `cpm`, plus the external client `tests/dataset-query/mcp_client.py`.
 - Concurrent work: `docs/runbooks/desktop.md`, `run-grundyoke.py`, and `ui/desktop/electron/main.cjs` had uncommitted changes from someone else and were not touched.

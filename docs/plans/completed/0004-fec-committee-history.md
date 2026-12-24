@@ -1,6 +1,6 @@
 # 0004 — Infer and link FEC committee history
 
-- Status **active** since 2026-12-12. Owner: development agent (Claude Code), on instruction from the human lead. See [Implementation](#implementation).
+- Status: **completed 2026-12-24** (closed at the lead's direction; active since 2026-12-12). Owner: development agent (Claude Code), on instruction from the human lead. See [Implementation](#implementation). The completion checks are met by [Verification](#verification) and the [typed DuckDB follow-up](#typed-duckdb-follow-up). The modern-cycle benchmark is carried by [backlog 0006](../backlog/0006-full-cycle-donor-ranking.md). The other items under [Not verified or still open](#not-verified-or-still-open) stay unaddressed.
 - Related work [0003 — FEC INDIV through Vact](../backlog/0003-fec-indiv-through-vact.md). Use its retained archives, signed normalizer and receipt boundaries. The two-cycle proof can start with the working INDIV path while bounded Vact I/O is in progress.
 
 ## Objective

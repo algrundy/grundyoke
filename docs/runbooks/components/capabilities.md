@@ -188,6 +188,8 @@ State on disk: `artifacts/<algorithm>/<hex>` (read-only files) and the `artifact
 - An approved release cannot yet be revoked from the CLI, although the policy already refuses any status other than `approved`.
 - Concurrent component calls do not overlap a running FEC call's database work. The FEC path still holds the SQLite mutex for its whole import.
 - Artifact garbage collection is not implemented.
+- Host capabilities beyond read, write, progress, log and clock are not supported.
+- Fuel, memory and timeout failures have not been triggered with a real guest. Their mapping was ported unchanged from Vworker ([plan 0002](../../plans/completed/0002-reuse-vact-and-sact.md#not-verified--pending)).
 
 ## Removal
 

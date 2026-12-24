@@ -1,7 +1,7 @@
 # 0010 — Wallace investigation views
 
 - Status **first slice implemented and verified**. Owner: Codex, 2026-12-13.
-- Builds on [0009 saved results](0009-saved-results-and-query-executors.md) and the [desktop](../../runbooks/desktop.md). Document retrieval builds on [0008](0008-unstructured-retrieval.md).
+- Builds on [0009 saved results](../completed/0009-saved-results-and-query-executors.md) and the [desktop](../../runbooks/desktop.md). Document retrieval builds on [0008](0008-unstructured-retrieval.md).
 
 ## Objective
 

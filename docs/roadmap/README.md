@@ -2,7 +2,7 @@
 
 Implementation sequencing: what comes next and what it depends on. This is a proposal kept current by agents; **the human lead sets priorities**. Decisions live in [../decisions/](../decisions/README.md), and the work itself in [../plans/](../plans/README.md). Update this file when a plan starts, finishes, or changes order.
 
-Last updated 2026-12-23.
+Last updated 2026-12-24.
 
 ## Awaiting the lead's review
 
@@ -25,6 +25,8 @@ Last updated 2026-12-23.
 ## Backlog
 
 [0003 FEC INDIV through Vact](../plans/backlog/0003-fec-indiv-through-vact.md), [0006 full-cycle donor ranking](../plans/backlog/0006-full-cycle-donor-ranking.md).
+
+Closed 2026-12-24 at the lead's direction: [0002 reuse Vact and Sact](../plans/completed/0002-reuse-vact-and-sact.md) (slice 4 withdrawn under 0016), [0004 FEC committee history](../plans/completed/0004-fec-committee-history.md) (its modern-cycle benchmark moves to 0006), [0007 query and run inspection](../plans/completed/0007-query-and-run-inspection.md) (extended by 0009 and 0019), [0009 saved results and query executors](../plans/completed/0009-saved-results-and-query-executors.md) (views built in 0010/0016; linked sources in 0019; isolation in 0018/0020), and [0014 remote Wallace execution](../plans/completed/0014-remote-wallace.md) (extended for threads under 0018; ops items deferred).
 
 ## Invariant gaps
 

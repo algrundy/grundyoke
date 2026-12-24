@@ -3,7 +3,7 @@
 - Status: Proposed. The second-caller design (a read-only observer path) was decided by the human lead on 2026-12-13. The rest is the development agent's recommendation.
 - Date: 2026-12-13
 - Decided by: pending (second-caller path: human lead)
-- Work item: [0007](../plans/active/0007-query-and-run-inspection.md). Runbook: [Dataset queries and run inspection](../runbooks/components/queries.md).
+- Work item: [0007](../plans/completed/0007-query-and-run-inspection.md). Runbook: [Dataset queries and run inspection](../runbooks/components/queries.md).
 - Partly superseded by [0009](0009-saved-results-and-query-executors.md) (2026-12-13). The `QueryDialect` enum and the deferred executor trait became `DialectDescriptor` and `QueryExecutor`. The 256 KiB response bound became 32 KiB plus saved results. The guard admits more of DuckDB's grammar. The Wallace preamble no longer prescribes a statement. The rest stands.
 
 ## Context
