@@ -42,7 +42,7 @@ This is something I would absolutely preserve from Valle. We don't want Wallace 
 
 ### 25 — Data is transient; tools are configurable and reusable, not hard-coded.
 
-*Added by [decision 0020](docs/decisions/0020-transient-data-configurable-tools.md) (Accepted 2026-12-23).*
+*Added by [decision 0020](docs/plans/completed/0020-transient-data-configurable-tools.md) (Accepted 2026-12-23).*
 
 The datasets, schemas, sources, and questions Grundyoke works with change and may be short-lived. Code must not encode a particular dataset, schema, column name, value, label format, or sequence of steps.
 

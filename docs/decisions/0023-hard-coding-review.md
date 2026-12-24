@@ -5,11 +5,11 @@
 - Decided by: pending. The review was directed by the human lead through [plan 0019](../plans/active/0019-gemini-handoff.md), task 4. The plan requires a Proposed record before any new configuration contract or change of authority. The preamble change it also directed is already done (plan 0019, "Task 4 evidence") and is not part of this record.
 - Subsystems: `sact` (tool contracts), `cpm::local`, `cruntime::fec`, `cruntime::analytical`, `components/fec-indiv`, CLI, `crules` (unchanged)
 - Invariants: 08, 12, 13, 16, 17, 23, 25
-- Builds on: [0002](0002-fec-indiv-slice.md), [0005](0005-table-definitions-and-dataset-revisions.md), [0008](0008-dataset-queries-and-capability-contracts.md), [0009](0009-saved-results-and-query-executors.md), [0020](0020-transient-data-configurable-tools.md)
+- Builds on: [0002](0002-fec-indiv-slice.md), [0005](0005-table-definitions-and-dataset-revisions.md), [0008](0008-dataset-queries-and-capability-contracts.md), [0009](0009-saved-results-and-query-executors.md), [0020](../plans/completed/0020-transient-data-configurable-tools.md)
 
 ## Context
 
-[0020](0020-transient-data-configurable-tools.md) listed existing hard-coding to review under invariant 25. [Plan 0019's inventory](../plans/active/0019-gemini-handoff.md#task-4-inventory) records each item: file and symbol, current behavior, owner, and whether it is a safeguard, an operator choice, or a decision Wallace can make. Three findings change an MCP contract or add configuration, so CONTRIBUTING's threshold applies:
+[0020](../plans/completed/0020-transient-data-configurable-tools.md) listed existing hard-coding to review under invariant 25. [Plan 0019's inventory](../plans/active/0019-gemini-handoff.md#task-4-inventory) records each item: file and symbol, current behavior, owner, and whether it is a safeguard, an operator choice, or a decision Wallace can make. Three findings change an MCP contract or add configuration, so CONTRIBUTING's threshold applies:
 
 1. **`fec_import`** loads the 21 INDIV fields into a fixed SQLite table, `fec_indiv`, through a WASM normalizer (`components/fec-indiv`). No tool reads that table. `fec_publish_table` covers the same ground generically: a definition checked against the retained documentation, typed DuckDB storage, append-only revisions, and stated coverage. `fec_import` is also the last tool that takes a silent sample: without `max_rows` it keeps the first 1000 rows (`DEFAULT_SAMPLE_ROWS`).
    - **Consumers:** the `Capability::Import` arm in `cpm::local`; `cruntime::fec::import`; the CLI's `--component` flag and `Coordinator::open`'s component path; a desktop test fixture that uses the tool name as text; a run-inspection test that uses the name as text.

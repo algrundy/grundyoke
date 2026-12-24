@@ -45,6 +45,7 @@
   let transcript;
 
   const isRemote = $derived(status?.mode === 'remote');
+  import PromptContext from './PromptContext.svelte';
   import Notepad from './Notepad.svelte';
   import ThreadSettings from './ThreadSettings.svelte';
   import ThreadsSidebar from './ThreadsSidebar.svelte';
@@ -381,7 +382,7 @@
           <textarea id="wallace-message" bind:value={draft} maxlength="12000" placeholder="Ask Wallace…" rows="3" onkeydown={(event) => { if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) { event.preventDefault(); void send(); } }}></textarea>
           <div class="composer-bottom"><span>{status?.thread ? `Each question is a prompt run of thread ${status.thread}` : 'The first question starts a thread'}<span class="keyboard-hint">{' · Shift + Enter for a new line'}</span></span><button class="send" disabled={busy || !draft.trim() || !status?.ready}>{working ? 'Working…' : 'Send ↑'}</button></div>
         </form>
-        <p class="composer-note">{isRemote && !status?.threadContext ? 'This server does not carry context between prompts.' : 'Wallace uses recent prompts and notes in this thread. Older runs may be summarized or omitted.'}</p>
+        <p class="composer-note">{isRemote && !status?.threadContext ? 'This server does not carry context between prompts.' : 'Wallace uses recent prompts and notes in this thread. Open a receipt to see which earlier prompts and notes were included.'}</p>
         <p class="composer-note">{isRemote ? 'Remote runs continue on the server if you close this window; use Cancel to stop a run.' : 'Answers and receipts are read from Grundyoke’s run record.'}</p>
       </div>
     </section>
@@ -428,9 +429,7 @@
           </div>
           <p class="objective">{selected.objective}</p>
           {#if selected.input}
-            <details><summary>Context &amp; temperament</summary>
-              <pre class="input">{JSON.stringify(selected.input, null, 2)}</pre>
-            </details>
+            <PromptContext input={selected.input} />
           {/if}
           <dl>
             <dt>Started</dt><dd>{recordedTime(selected.startedAt)}</dd>
@@ -555,8 +554,6 @@
   .chip.failed,.chip.denied{border-color:#8a5a52;color:#f0b4a5}
   .chip.cancelled,.chip.interrupted,.chip.stopped{border-color:#7a6740;color:#e5cf96}
   .chip.running,.chip.queued{border-color:#6e5b85;color:#cbb2ed}
-  details{font-size:11px}
-  .input{white-space:pre-wrap;overflow-wrap:anywhere}
   .activity-head{display:flex;gap:8px;align-items:center;font-size:12px}
   .objective{font-size:11px;line-height:1.6;color:#c4cfdf;margin:8px 0;overflow-wrap:anywhere}
   dl{display:grid;grid-template-columns:auto 1fr;gap:2px 10px;font-size:10px;color:#879bb3;margin:0 0 8px}

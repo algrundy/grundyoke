@@ -70,6 +70,8 @@ Each run record (`GET /runs/{id}`, `grundyoke inspect`, `run_inspect`) gains `th
 
 ### Desktop
 
+Open a run’s receipt and expand **What Wallace received**. Each entry shows the earlier prompt and whether its reply or failure was carried. Notes show their author and cited run. A rerun identifies its original run. Expand **Recorded input and temperament** to compare the context digest, tier changes and handoff notices. This is the recorded history supplied at admission. Tool responses observed later in the run are in its attempts.
+
 A window starts with no selection. Before the first local writer, an existing empty state directory lists zero threads without creating a database. Choose a thread to restore its conversation and continue on its profile, or choose New thread. Use **Edit thread & model** in Runs to append a new title, labels or model through the same event path as `thread change`. The directory sorts all ID pages by last activity. The runs column filters by status, model or tool. See [desktop](../desktop.md).
 
 ### Summary snapshots
