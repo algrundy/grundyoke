@@ -108,6 +108,16 @@ Failed, incomplete, interrupted, or partially successful work must be represente
 
 This applies equally to the application itself and Wallace's interpretation of its results.
 
+### 26 — Statistical claims carry their model.
+
+*Added by [decision 0026](docs/decisions/0026-statistical-claims-carry-their-model.md) (Proposed; binding once accepted).*
+
+Any probability, score, or statistical conclusion produced by Grundyoke or Wallace records what produced it: the priors and where they came from, where the likelihoods came from, which pieces of evidence were combined, whether they were treated as independent, and the sample size.
+
+Evidence must not be combined as independent unless that assumption is stated and justified.
+
+Results are reported with their uncertainty, not as bare point estimates. A computation that cannot produce a valid result fails visibly rather than producing a number.
+
 ## V. Development and maintainability
 These might be the most consequential invariants given our experience with Valle.
 
