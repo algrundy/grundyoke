@@ -39,6 +39,7 @@ use sact::{ComponentArgs, ComponentTool, DERIVE_ARTIFACT, component_tool_name};
 use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
+use crate::documents;
 use crate::local::{Actor, Coordinator, Run, database_path, finish_attempt};
 
 impl Coordinator {
@@ -503,6 +504,13 @@ impl Coordinator {
         let published = result
             .map_err(|failure| json!({"code": failure.code, "message": failure.message, "retryable": failure.retryable}))
             .and_then(|completed| {
+                for output in &completed.outputs {
+                    if output.contract.as_str() == sact::document::TEXT_CONTRACT {
+                        documents::parse(&output.bytes).map_err(|error| {
+                            json!({"code": "invalid_document_text", "message": error.to_string(), "retryable": false})
+                        })?;
+                    }
+                }
                 let outputs = completed
                     .outputs
                     .iter()
@@ -758,6 +766,15 @@ pub fn read_artifact(state: &Path, digest: &str) -> Result<Vec<u8>> {
 
 /// Reads a recorded artifact through an open connection and verifies it.
 pub(crate) fn read_recorded(state: &Path, db: &Connection, digest: &str) -> Result<Vec<u8>> {
+    read_recorded_bounded(state, db, digest, u64::MAX)
+}
+
+pub(crate) fn read_recorded_bounded(
+    state: &Path,
+    db: &Connection,
+    digest: &str,
+    max_bytes: u64,
+) -> Result<Vec<u8>> {
     let digest = vact::parse_label(digest)?;
     let bytes: u64 = db
         .query_row(
@@ -767,6 +784,10 @@ pub(crate) fn read_recorded(state: &Path, db: &Connection, digest: &str) -> Resu
         )
         .optional()?
         .with_context(|| format!("Grundyoke holds no artifact {}", vact::label(&digest)))?;
+    ensure!(
+        bytes <= max_bytes,
+        "artifact is too large to read ({bytes} bytes, limit {max_bytes})"
+    );
     let content = vact::read_capped(&artifact_path(state, &digest), bytes)?;
     vact::verify_bytes(&content, &digest, bytes)?;
     Ok(content)

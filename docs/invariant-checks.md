@@ -81,6 +81,16 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | 23 Amenable to removal | Review only | Each runbook's "Changing or removing it" section | — |
 | 24 Architectural change begins as a decision | Review only | The decision index; CONTRIBUTING's threshold | — |
 
+### Retained document retrieval
+
+[0028](decisions/0028-retained-document-retrieval.md) is Proposed overall. The reader and signed extraction have [local workflow evidence](plans/active/0008-unstructured-retrieval.md#verification). Search, OCR, and desktop citation opening are later slices.
+
+| Invariants | Checks and coverage | Still to verify |
+|---|---|---|
+| 04, 09, 12, 13, 15 | `input_handles_require_the_read_grant_and_stay_in_scope`, `artifacts_are_content_addressed_and_idempotent`, `artifacts_endpoint_serves_only_recorded_digests`. The [document workflow test](../tests/document-retrieval/mcp_case.py) checks signed source approval, deduplicated HTML text that cites two distinct originals, and physical PDF page citations. | Opening citations from a Wallace answer in the desktop. |
+| 07, 08, 10, 13, 14, 16, 25 | `every_capability_has_a_contract_with_its_attempt_reference`, `document_contract_rejects_invalid_pages_and_spans`, `catalogs_list_only_the_active_threads_saved_work`. The workflow test checks Unicode offsets, invalid pages, read bounds, malformed documents and mismatched receipts. | Verify thread search scope and exhausted search budgets when that capability lands. |
+| 17, 19–22, 24 | Both fitness scripts and the [completion evidence requirements](plans/README.md#completion-requires-evidence). CLI and MCP attempts are recorded in plan 0008. | Compare search and OCR measurements against host bounds. |
+
 ### Further sections of INVARIANTS.md
 
 | Invariant | Coverage | Checks | Not covered |

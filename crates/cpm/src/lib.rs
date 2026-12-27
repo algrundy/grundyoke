@@ -48,6 +48,7 @@
 mod bounds;
 mod components;
 mod datasets;
+mod documents;
 mod local;
 mod memory;
 pub use memory::{replay_target, thread_note};
