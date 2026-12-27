@@ -39,6 +39,7 @@
 //! See `ARCHITECTURE.md` at the repository root.
 
 pub mod contract;
+pub mod document;
 pub mod query;
 pub mod table;
 pub mod thread;
@@ -80,6 +81,7 @@ pub enum Capability {
     Link,
     Join,
     SourceLines,
+    ArtifactRead,
     SecCompanyConcept,
     DatasetQuery,
     RunList,
@@ -93,7 +95,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Search,
         Self::Documentation,
         Self::Download,
@@ -105,6 +107,7 @@ impl Capability {
         Self::Link,
         Self::Join,
         Self::SourceLines,
+        Self::ArtifactRead,
         Self::SecCompanyConcept,
         Self::DatasetQuery,
         Self::RunList,
@@ -146,6 +149,7 @@ impl Capability {
             Self::Link => "table_link",
             Self::Join => "table_join",
             Self::SourceLines => "fec_source_lines",
+            Self::ArtifactRead => "artifact_read",
             Self::SecCompanyConcept => "sec_company_concept",
             Self::DatasetQuery => "dataset_query",
             Self::RunList => "run_list",
@@ -194,6 +198,9 @@ impl Capability {
             Self::SourceLines => {
                 "Reopen physical lines of a retained FEC archive by its SHA-256 and one-based line number, after verifying the archive's digest."
             }
+            Self::ArtifactRead => {
+                "Read up to 4096 Unicode characters from a retained document-text-v1 page by its output digest and one-based page number. Use next_offset to continue. Supply the extractor's attempt ID in extraction_attempt_id to get a citation to the original artifact. Page 1 is the entire extracted text of a static webpage."
+            }
             Self::SecCompanyConcept => {
                 "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations. Report each value with its exact digits and reported unit, and cite its accession and the retained source digest."
             }
@@ -231,7 +238,11 @@ impl Capability {
         match self {
             Self::Search => "network_read",
             Self::Documentation | Self::Download | Self::SecCompanyConcept => "retain_source",
-            Self::Profile | Self::DatasetCatalog | Self::Join | Self::SourceLines => "read_source",
+            Self::Profile
+            | Self::DatasetCatalog
+            | Self::Join
+            | Self::SourceLines
+            | Self::ArtifactRead => "read_source",
             Self::ProposeTable | Self::Link => "record_evidence",
             Self::Import | Self::PublishTable => "write_dataset",
             Self::DatasetQuery => "query_dataset",
@@ -258,6 +269,7 @@ impl Capability {
             Self::Link => schema_for!(LinkArgs).to_value(),
             Self::Join => schema_for!(JoinArgs).to_value(),
             Self::SourceLines => schema_for!(SourceLinesArgs).to_value(),
+            Self::ArtifactRead => schema_for!(document::ArtifactReadArgs).to_value(),
             Self::SecCompanyConcept => schema_for!(SecCompanyConceptArgs).to_value(),
             Self::DatasetQuery => schema_for!(DatasetQueryArgs).to_value(),
             Self::RunList => schema_for!(RunListArgs).to_value(),
@@ -373,6 +385,17 @@ impl Capability {
                 vec![
                     reference(R::ArchiveSha256, "/result/sha256"),
                     reference(R::SourceLine, "/result/lines/0/line"),
+                ],
+                None,
+            ),
+            Self::ArtifactRead => (
+                vec![
+                    Accepts::artifact("digest", vec![document::TEXT_CONTRACT.to_owned()]),
+                    Accepts::new(T::Attempt, "extraction_attempt_id"),
+                ],
+                vec![
+                    reference(R::ArtifactDigest, "/result/text_digest"),
+                    reference(R::TextLocation, "/result/citation"),
                 ],
                 None,
             ),

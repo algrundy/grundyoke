@@ -140,6 +140,8 @@ pub enum ReferenceKind {
     ArtifactDigest,
     /// A one-based physical line of a retained archive.
     SourceLine,
+    /// A page and text range tied to a completed extraction attempt.
+    TextLocation,
     /// An official source URL.
     SourceUrl,
     /// A saved query result ID.

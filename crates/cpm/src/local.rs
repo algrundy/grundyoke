@@ -20,7 +20,7 @@ use serde_json::{Value, json};
 
 use crate::components::{put_reader, read_recorded};
 use crate::datasets::{self, Denied};
-use crate::{results, runs, threads, views};
+use crate::{documents, results, runs, threads, views};
 
 #[derive(Clone, Copy)]
 pub enum Actor {
@@ -563,6 +563,10 @@ impl Coordinator {
                         "lines": lines.into_iter().map(|(line, text)| json!({"line": line, "text": text})).collect::<Vec<_>>(),
                     }))
                 })
+            }
+            Capability::ArtifactRead => {
+                let args = serde_json::from_value(arguments)?;
+                complete(db, attempt, |tx| documents::read(&self.state, tx, args))
             }
         }
     }

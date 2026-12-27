@@ -2,7 +2,7 @@
 
 Implementation sequencing: what comes next and what it depends on. This is a proposal kept current by agents; **the human lead sets priorities**. Decisions live in [../decisions/](../decisions/README.md), and the work itself in [../plans/](../plans/README.md). Update this file when a plan starts, finishes, or changes order.
 
-Last updated 2026-12-24.
+Last updated 2026-12-26.
 
 ## Awaiting the lead's review
 
@@ -10,11 +10,12 @@ Last updated 2026-12-24.
 |---|---|
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
 | [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/active/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
+| [0028](../decisions/0028-retained-document-retrieval.md) ([plan 0008](../plans/active/0008-unstructured-retrieval.md)) | Review the later slices for search, OCR, and desktop citations. The reader and signed extraction are verified locally. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |
 
 ## Next, in proposed order
 
-**Next session (2026-12-24): [documents — retrieve, OCR, extract and search](../plans/active/0008-unstructured-retrieval.md).** The lead chose to expand capability. Start with slice 0, a Proposed record for the text format, derivation links, search index and where OCR runs, and stop for review. Then build in order: `artifact_read`, a PDF text-layer component, search, OCR (measure inside a component first), and Wallace end to end.
+**Active: [documents — retrieve, OCR, extract and search](../plans/active/0008-unstructured-retrieval.md).** `artifact_read` and signed extraction of retained webpages and PDF text layers are [verified locally](../plans/active/0008-unstructured-retrieval.md#verification). Thread-local search is the next slice, followed by OCR and the desktop citation workflow under [0028](../decisions/0028-retained-document-retrieval.md).
 
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) include a [real-model handoff and replay](../plans/active/0018-context-notes-temperament.md#thread-context-acceptance) under accepted decision 0018. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 

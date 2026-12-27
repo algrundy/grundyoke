@@ -1,8 +1,8 @@
 # 0008 — Documents: retrieve, OCR, extract and search
 
-- Status: **active, starting 2026-12-24.** Moved from the backlog on 2026-12-23 at the lead's direction ("we are at a spot where we are suited to expand capability; focus on search, OCR, extraction"). First proposed 2026-12-13 as the follow-on to [0007](../completed/0007-query-and-run-inspection.md).
-- Owner: development agent (Claude), with the human lead reviewing each decision gate.
-- Decisions: implements a new record still to be written (**slice 0** below). Builds on [0008](../../decisions/0008-dataset-queries-and-capability-contracts.md) (capability contracts), [0012](../../decisions/0012-capability-contract-in-grundyoke.md) (one component contract), [0016](../../decisions/0016-retire-external-sact-services.md) (components only; a service is a daemon with a component as its routine, under its own record) and [0020](../completed/0020-transient-data-configurable-tools.md) (configurable tools). [0022](../../decisions/0022-capability-sources-component-only.md) helps once several extractors exist but does not block this plan: `grundyoke register` already admits one signed release at a time.
+- Status: **active.** Slices 1 and 2 are verified locally. The lead directed them on 2026-12-26, starting with webpages and reusing Vextract under 0022 and 0016. First proposed 2026-12-13 as the follow-on to [0007](../completed/0007-query-and-run-inspection.md).
+- Owner: development agent (Codex) for slices 1 and 2.
+- Decisions: implements Proposed [0028](../../decisions/0028-retained-document-retrieval.md). Builds on [0008](../../decisions/0008-dataset-queries-and-capability-contracts.md) (capability contracts), [0012](../../decisions/0012-capability-contract-in-grundyoke.md) (one component contract), [0016](../../decisions/0016-retire-external-sact-services.md) (components only), [0018](../../decisions/0018-thread-centric-analytics.md) (thread scope), and [0020](../completed/0020-transient-data-configurable-tools.md) (configurable tools). Use [0022](../../decisions/0022-capability-sources-component-only.md) for capability sources or use `grundyoke register` to admit an individual signed release.
 - Rejected and removed, not to be reintroduced: the external Sact service path (the original version of this plan routed extraction through it), building from Git, a central registry service.
 
 ## Objective
@@ -12,40 +12,33 @@ A human or Wallace gives Grundyoke a document (PDF, HTML, a scan) or points at d
 ## The pipeline
 
 ```
-retained bytes ──extract──▶ text with page locators ──index──▶ search hits ──▶ answer cites page + span
+retained bytes ──extract──▶ text with page locators ──search──▶ search hits ──▶ answer cites page + span
        │                         ▲
        └──OCR (no text layer)────┘
 ```
 
-Every arrow is a capability with a contract, a policy effect and a receipt. Each derived artifact is retained by digest, with a **derivation link** back to its input, so a search hit leads to the original page.
+Extraction and search are recorded capabilities. Each derived artifact is retained by digest. The extraction attempt links the text to its source so a search hit leads to the original page.
 
 ## Slices, in order
 
-### Slice 0 — Proposed decision record (stop for review)
+### Slice 0 — Decision record and lead direction
 
-New tool shapes, a derivation-link table and a search index cross the decision threshold ([CONTRIBUTING](../../../CONTRIBUTING.md)). The record answers:
-
-1. **Text format.** One `document-text-v1` JSON shape for every extractor and for OCR: pages, spans with character offsets, and for OCR a bounding box and confidence per span.
-2. **Derivation links.** A new CPM table (input digest, output digest, release, attempt), or a generalization of `table_links`. Recommendation: a new table, since `table_links` joins revisions, not artifacts.
-3. **Search index.** DuckDB full-text search over a derived table in the analytical sandbox (recommended: no new dependency, results can be saved like any query), or Tantivy (better ranking, a new dependency and storage format).
-4. **Search scope.** Everything retained in the thread, or only the digests named in the call. Recommendation: the thread, following 0018 §4's isolation.
-5. **Where OCR runs.** Inside a component if it fits the host limits (see slice 4). Otherwise a local daemon driven by a component, following the lead's note on 0016.
-6. **Tool names and shapes:** `artifact_read`, `artifact_search`, and the extractors as component tools (`vact_pdf_text`, …).
+[0028](../../decisions/0028-retained-document-retrieval.md) specifies the page format, the existing component receipt as the derivation link, thread-scoped literal search, and where to measure OCR. The lead directed the reader and extraction slices. The remaining slices stay Proposed.
 
 ### Slice 1 — Read a retained artifact (built-in)
 
-`artifact_read {digest, page?, offset, length}` returns a bounded text window with its media type, never raw binary into the model. Effect `read_source`. Gives Wallace a way to quote what it cites.
+`artifact_read {digest, page, offset, length, extraction_attempt_id?}` returns a bounded page text window. Effect `read_source`. Verify it through `grundyoke call` on a retained `document-text-v1` fixture with non-ASCII text. When the caller supplies an extraction attempt, resolve the original document through its receipt.
 
-### Slice 2 — PDF text-layer extraction (signed component)
+### Slice 2 — HTML first, then PDF text layer (signed component)
 
-A Vact function `pdf-text` in pure Rust (for example `lopdf`, compiled to `wasm32`) that turns a PDF into `document-text-v1`. It uses the same derive-artifact shape as `csv-to-json`. It is published with `grundyctl` and registered with `grundyoke register`. The derivation link is recorded. This replaces the retired Vextract service for born-digital PDFs.
+A Vact component turns retained source bytes into `document-text-v1` using the same derive-artifact shape as `csv-to-json`. Start with UTF-8 HTML, using the HTML parser from Vextract's Xberg path and its original invoice fixture. Then extract PDF text by physical page. Publish with `grundyctl`, sync a local capability source, and explicitly approve the staged release. The component receipt links the source and output. Its guest has no network or subprocess access.
 
 - Host limits it must fit: 64 MiB memory, 30 s, 8 MiB output (`cruntime::vact::DEFAULT_LIMITS`); release objects up to 64 MiB.
-- Regression documents: a generated one-page PDF with known text, and one real public filing (C.H. Robinson's 10-K, already used by the SEC work).
+- Regression documents: Vextract's HTML invoice, a generated three-page PDF with a blank middle page, and the C.H. Robinson 2022 annual report containing its Form 10-K.
 
 ### Slice 3 — Search
 
-`artifact_search {query, limit}` over the thread's extracted text. Each hit returns a snippet, the text artifact's digest and page/span, and the source document's digest through the derivation link. A new `text_location` reference kind lets `run_inspect` show hits with no special case.
+`artifact_search {query, limit}` matches literal text across completed extractions in the thread. Each hit returns a snippet and a `text_location` reference containing the extraction attempt, both digests, and page and span. Measure a representative collection before proposing a persistent search index.
 
 ### Slice 4 — OCR for scans without a text layer
 
@@ -60,11 +53,11 @@ Give Wallace a PDF and a scan in one thread, ask a question answerable only from
 
 ## Affected crates, contracts and documents
 
-`sact` (new tool contracts and reference kind), `cpm` (derivation links, search), `cruntime::analytical` (if DuckDB FTS), Vact (`functions/pdf-text`, later OCR), `wallace` (nothing source-specific, per 0020), the runbooks for queries, capabilities and SEC. The [SEC runbook](../../runbooks/components/sec.md#extraction-and-table-inference) still points narrative extraction at Vextract through the removed service path; slice 2 rewrites that paragraph.
+`sact` defines the reader's contract and citation references. `cpm` reads artifacts, validates the document contract, and resolves extraction receipts using the existing `crules` read policy. The guest lives in Vact under `functions/document-text`. See the [document runbook](../../runbooks/components/documents.md) and the [SEC runbook](../../runbooks/components/sec.md#extraction-and-table-inference). Thread search, OCR, and the desktop citation viewer follow.
 
 ## Invariants touched
 
-04 (component primacy: slices 2 and 4), 09 and 15 (every derivation and hit traceable to its source bytes), 12 (derived artifacts and links append-only), 13 (extractors are operator-approved releases), 16 (a failed page is reported, never skipped silently), 17 and 21 (slice 5), 22 (crate edges), 25 (no source names in the preamble). Checks are named per slice in [invariant-checks.md](../../invariant-checks.md) as they land.
+See [0028](../../decisions/0028-retained-document-retrieval.md) for the invariants and the [check map](../../invariant-checks.md#retained-document-retrieval) for current coverage and planned workflow checks.
 
 ## Open questions for the lead
 
@@ -78,7 +71,22 @@ Embedding or vector search, remote document stores, audio and video, and the 002
 ## Progress
 
 - 2026-12-23: moved to active and rewritten after 0016's removal. Nothing built.
+- 2026-12-26: drafted [0028](../../decisions/0028-retained-document-retrieval.md) from this plan and the existing component decisions. Awaiting review before implementation.
+- 2026-12-26: implemented slices 1–2 at the lead's direction. Reused Vextract's HTML parser and fixture from Sact at `f7fab9a`, with Lopdf for in-guest PDF text extraction. Vact's component source is commit `f6a9fa9` on local branch `document-text-0028` in `.grundyoke/vact-0028`. The patch is `.grundyoke/vact-document-text-0028.patch` and applies to the Vact capability branch at `30ae111`.
 
 ## Verification
 
-Nothing verified yet. Each slice records tests, its demonstration IDs, documentation and what was not verified, per [the plans README](../README.md#completion-requires-evidence).
+### Local Mac verification, 2026-12-26
+
+Ran the Rust workspace tests and Clippy with warnings denied, plus both fitness scripts. Built the Vact guest for `wasm32-unknown-unknown`. The wrapped component imported only `grundy:capability/host@1.0.0` and exported the corresponding guest interface. [CLI and MCP workflow test](../../../tests/document-retrieval/mcp_case.py)
+
+| Check | Recorded evidence |
+|---|---|
+| Signed source under 0022 | Source runs 1–3 in `.grundyoke/0028-html-proof/full-state` added the source, staged release 1, and approved it. |
+| Bounded CLI read | Run 4, attempt 3 read `é𐐷` at Unicode offsets `[1, 3)` and returned `next_offset: 3`. |
+| HTML provenance | MCP run 5, attempts 4 and 5 produced the same text digest for two distinct retained copies of the invoice. Read attempts 6 and 7 each resolved to the corresponding original HTML digest. |
+| PDF physical pages | MCP attempt 8 extracted a generated three-page PDF. Read 9 returned `no_text` for page 2. Read 10 returned the known passage on page 3 and `run_inspect` reported its `text_location`. Attempts 11–14 recorded failures for invalid page, excess length, mismatched extraction attempt, and raw HTML passed to the text reader. `artifact get` reopened the original PDF byte for byte. |
+| Public PDF | MCP attempt 15 extracted 82 physical pages of the [C.H. Robinson 2022 annual report](https://s25.q4cdn.com/568306620/files/doc_financials/2022/ar/chrw-2022-annual-report-10-k.pdf). Read 16 cited physical page 2. macOS PDFKit independently counted 82 pages and confirmed the page heading. |
+| Public HTML | The HTML-only release extracted [RFC 20](https://www.rfc-editor.org/rfc/rfc20.html) in run 6, attempt 5, in `.grundyoke/0028-html-proof/state`. Run 7, attempt 6 reopened a passage with the original HTML digest. |
+
+The full component took 58 seconds through its first extraction in the Mac debug host, with a compiled-cache miss. In the same MCP process, the 82-page PDF took about 0.6 seconds with the cache warm. A size-optimized build passed the same workflow in `.grundyoke/0028-html-proof/size-state` and still took 52 seconds cold. The publishing script keeps the default release profile. The guest timeout starts after compilation. No deployment or cold-load measurement on Smackstation has been made. PDF reading order and rendering fidelity across other filings, live-model use, desktop page opening, search, and OCR remain unverified.

@@ -4,6 +4,8 @@
 
 This directory is reserved for **cross-crate and user-facing workflow tests**: tests that exercise Grundyoke through the same operational interfaces available to users (invariant 17). Unit tests and crate-level integration tests belong inside the relevant crate under `crates/`.
 
+[`document-retrieval/mcp_case.py`](document-retrieval/mcp_case.py) takes a signed Vextract release directory, its keyring, and a fresh state directory. It verifies staging and approval, bounded Unicode reads through the CLI, HTML and PDF extraction through MCP, and citations that reopen the retained original. See [plan 0008](../docs/plans/active/0008-unstructured-retrieval.md#verification) for the run evidence.
+
 ## Note on Cargo
 
 The repository root is a virtual workspace manifest, so **Cargo does not compile or run `.rs` files placed directly in this directory.** When the first workflow test is written, a home has to be chosen, for example a dedicated test crate in the workspace or the `grundyoke` crate's own `tests/` directory. Record that choice as a decision.
