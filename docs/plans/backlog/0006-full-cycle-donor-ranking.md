@@ -35,4 +35,4 @@ Work item [0007](../completed/0007-query-and-run-inspection.md) added `dataset_q
 
 ## Open questions
 
-- Whether `fec_import` should stay visible to Wallace while its component is not built. The 0003 cutover would remove it. Since 0007, the Wallace preamble calls it a legacy demo path that must not be used to answer questions, but the tool is still listed. In run 13, before 0007, Wallace downloaded the archive again and called `fec_import`, although revision 1 was already published.
+- *Settled 2026-12-27: `fec_import` was removed ([plan 0024](../active/0024-source-capabilities-leave.md)).* Whether `fec_import` should stay visible to Wallace while its component is not built. The 0003 cutover would remove it. Since 0007, the Wallace preamble calls it a legacy demo path that must not be used to answer questions, but the tool is still listed. In run 13, before 0007, Wallace downloaded the archive again and called `fec_import`, although revision 1 was already published.

@@ -19,6 +19,9 @@
 //! 4. Publish output bytes by digest, then commit outputs, receipt, and the
 //!    attempt's final status in one short transaction.
 //!
+//! Steps 3 and 4 first check that the attempt and its run are still open, so
+//! work that finishes after a cancellation records nothing.
+//!
 //! A process that stops between steps leaves a `queued` or `running`
 //! attempt; the next writer marks it `interrupted`.
 
@@ -40,7 +43,7 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 use crate::documents;
-use crate::local::{Actor, Coordinator, Run, database_path, finish_attempt};
+use crate::local::{Actor, Coordinator, Run, database_path, ensure_unsettled, finish_attempt};
 
 impl Coordinator {
     /// Copies a local file into the artifact store and records it. Returns
@@ -288,19 +291,8 @@ impl Coordinator {
         let slot = self.host.acquire().await;
         let acquired = epoch_ms();
         let active = slot.active_at_start;
-        self.blocking(move |_, db| {
-            db.execute(
-                "UPDATE attempts SET status='running' WHERE id=?1",
-                [attempt_id],
-            )?;
-            db.execute(
-                "UPDATE component_calls SET started_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?1 / 1000.0, 'unixepoch'),
-                    active_at_start=?2 WHERE attempt_id=?3",
-                params![acquired, active as i64, attempt_id],
-            )?;
-            Ok(())
-        })
-        .await?;
+        self.blocking(move |_, db| start(db, attempt_id, acquired, active))
+            .await?;
 
         let descriptor = &admitted.release.descriptor;
         let component_path = artifact_path(&self.state, descriptor.artifact.digest());
@@ -526,7 +518,10 @@ impl Coordinator {
                     .collect::<Vec<_>>()))
             });
 
+        // A cancellation recorded meanwhile keeps its status. Output bytes
+        // stay in the content-addressed store without an output row.
         let tx = db.transaction()?;
+        ensure_unsettled(&tx, attempt_id, "running")?;
         tx.execute(
             "UPDATE component_calls SET released_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?1 / 1000.0, 'unixepoch')
              WHERE attempt_id=?2",
@@ -606,6 +601,23 @@ impl Coordinator {
         .await
         .context("CPM worker ended unexpectedly")?
     }
+}
+
+/// Marks a queued call as running once it holds an execution slot.
+fn start(db: &mut Connection, attempt_id: i64, acquired: i64, active: usize) -> Result<()> {
+    let tx = db.transaction()?;
+    ensure_unsettled(&tx, attempt_id, "queued")?;
+    tx.execute(
+        "UPDATE attempts SET status='running' WHERE id=?1",
+        [attempt_id],
+    )?;
+    tx.execute(
+        "UPDATE component_calls SET started_at=strftime('%Y-%m-%dT%H:%M:%fZ', ?1 / 1000.0, 'unixepoch'),
+            active_at_start=?2 WHERE attempt_id=?3",
+        params![acquired, active as i64, attempt_id],
+    )?;
+    tx.commit()?;
+    Ok(())
 }
 
 /// The component ABI this host links against.
@@ -880,6 +892,110 @@ mod tests {
         assert!(path.ends_with(format!("artifacts/blake3/{}", digest.hex())));
         put_reader(state.path(), &mut &b"cik,name\n1,a\n"[..])?;
         assert!(put_bytes(state.path(), b"other", &digest).is_err());
+        Ok(())
+    }
+
+    /// Admits one component call without a real release, up to `queued`.
+    fn queued_call(c: &Coordinator) -> Result<(Run, i64)> {
+        let run = c.begin(Actor::Human, "late work", false)?;
+        let (input, bytes) = put_reader(&c.state, &mut &b"a,b\n"[..])?;
+        let label = vact::label(&input);
+        let db = c.lock()?;
+        db.execute(
+            "INSERT OR IGNORE INTO artifacts(digest, bytes, origin) VALUES(?1, ?2, 'test')",
+            params![label, bytes],
+        )?;
+        db.execute(
+            "INSERT OR IGNORE INTO component_releases(id, component_id, version, tool, abi, effect,
+                 descriptor_digest, artifact_digest, wit_digest, signing_key_id, signing_public_key,
+                 release, approved_by, approved_at)
+             VALUES(1, 'test.late', '1', 'test_late', 'x', 'derive_artifact', ?1, ?1, ?1, 'k', 'k',
+                 '{}', 'operator', '2026-12-27')",
+            [&label],
+        )?;
+        db.execute(
+            "INSERT INTO attempts(run_id, capability, version, arguments, effect, status)
+             VALUES(?1, 'test_late', '1', '{}', 'derive_artifact', 'queued')",
+            [run.id],
+        )?;
+        let attempt = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO component_calls(attempt_id, release_id, input_digest, input_bytes, input_contract)
+             VALUES(?1, 1, ?2, ?3, 'document.csv')",
+            params![attempt, label, bytes],
+        )?;
+        Ok((run, attempt))
+    }
+
+    fn finished_work() -> Completed {
+        Completed {
+            outputs: vec![vact::ComponentOutput {
+                contract: ContractId::declared("document.json").unwrap(),
+                bytes: b"[]".to_vec().into(),
+                emitted_records: 1,
+            }],
+            compiled_cache: vact::CacheUse::Miss,
+            fuel_consumed: 1,
+            limits: vact::DEFAULT_LIMITS,
+        }
+    }
+
+    #[test]
+    fn work_that_finishes_after_cancellation_records_nothing() -> Result<()> {
+        let dir = tempfile::tempdir()?;
+        let c = crate::thread_isolation::open(dir.path())?;
+        let outputs = |c: &Coordinator| -> Result<i64> {
+            Ok(c.lock()?
+                .query_row("SELECT count(*) FROM component_outputs", [], |r| r.get(0))?)
+        };
+
+        // The same steps record an outcome when nothing intervenes.
+        let (_, attempt) = queued_call(&c)?;
+        start(&mut *c.lock()?, attempt, 0, 1)?;
+        c.complete(&mut *c.lock()?, attempt, 0, Ok(finished_work()))?;
+        assert_eq!(outputs(&c)?, 1);
+
+        // Cancelled while it ran: the receipt is unchanged, with no output row.
+        let (run, attempt) = queued_call(&c)?;
+        start(&mut *c.lock()?, attempt, 0, 1)?;
+        assert!(crate::cancel(
+            dir.path(),
+            run.id,
+            "stopped by the operator"
+        )?);
+        let before = crate::inspect(dir.path(), run.id)?;
+        assert_eq!(before["attempts"][0]["status"], "cancelled");
+        for late in [
+            Ok(finished_work()),
+            Err(ComponentFailure {
+                code: "timeout".into(),
+                message: "too slow".into(),
+                retryable: true,
+            }),
+        ] {
+            let error = c
+                .complete(&mut *c.lock()?, attempt, 0, late)
+                .unwrap_err()
+                .to_string();
+            assert!(error.contains("recorded cancelled"), "{error}");
+        }
+        assert!(finish_attempt(&*c.lock()?, attempt, "completed", &json!({})).is_err());
+        assert!(c.finish(&run, true, "done").is_err());
+        assert_eq!(crate::inspect(dir.path(), run.id)?, before);
+        assert_eq!(outputs(&c)?, 1);
+
+        // Cancelled while it waited for a slot: it never starts.
+        let (run, attempt) = queued_call(&c)?;
+        assert!(crate::cancel(
+            dir.path(),
+            run.id,
+            "stopped by the operator"
+        )?);
+        assert!(start(&mut *c.lock()?, attempt, 0, 1).is_err());
+        assert_eq!(
+            crate::inspect(dir.path(), run.id)?["attempts"][0]["status"],
+            "cancelled"
+        );
         Ok(())
     }
 }

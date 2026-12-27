@@ -2,7 +2,7 @@
 
 - Status: **Proposed**
 - Date: 2026-12-23
-- Decided by: pending. The review was directed by the human lead through [plan 0019](../plans/active/0019-gemini-handoff.md), task 4. The plan requires a Proposed record before any new configuration contract or change of authority. The preamble change it also directed is already done (plan 0019, "Task 4 evidence") and is not part of this record.
+- Decided by: pending, except §1 (retire `fec_import`), accepted on 2026-12-27 through [0030](0030-source-capabilities-leave-grundyoke.md) §5. 0030 also replaces §3. §2 (ceilings) is still open. The review was directed by the human lead through [plan 0019](../plans/active/0019-gemini-handoff.md), task 4. The plan requires a Proposed record before any new configuration contract or change of authority. The preamble change it also directed is already done (plan 0019, "Task 4 evidence") and is not part of this record.
 - Subsystems: `sact` (tool contracts), `cpm::local`, `cruntime::fec`, `cruntime::analytical`, `components/fec-indiv`, CLI, `crules` (unchanged)
 - Invariants: 08, 12, 13, 16, 17, 23, 25
 - Builds on: [0002](0002-fec-indiv-slice.md), [0005](0005-table-definitions-and-dataset-revisions.md), [0008](0008-dataset-queries-and-capability-contracts.md), [0009](0009-saved-results-and-query-executors.md), [0020](../plans/completed/0020-transient-data-configurable-tools.md)

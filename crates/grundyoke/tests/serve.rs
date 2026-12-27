@@ -1,5 +1,4 @@
 use std::fs;
-use std::net::TcpListener as StdTcpListener;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
@@ -21,9 +20,14 @@ fn grundyoke_bin() -> PathBuf {
     PathBuf::from(env!("CARGO_BIN_EXE_grundyoke"))
 }
 
-fn free_loopback_addr() -> String {
-    let listener = StdTcpListener::bind("127.0.0.1:0").expect("bind ephemeral port");
-    listener.local_addr().unwrap().to_string()
+/// The server binds port 0 itself and prints the address it owns. Choosing a
+/// port here and handing it over would let another parallel test take it first.
+const ANY_LOOPBACK_PORT: &str = "127.0.0.1:0";
+
+/// The base URL in the server's ready line.
+fn listening_url(line: &str) -> Option<String> {
+    let rest = line.split_once("Grundyoke server listening on ")?.1;
+    Some(rest.split_whitespace().next()?.to_owned())
 }
 
 struct MockLlm {
@@ -178,14 +182,13 @@ impl TestServer {
     }
 
     async fn spawn(state: &Path, llm_url: &str, extra_args: &[&str], own_group: bool) -> Self {
-        let bind = free_loopback_addr();
         let token_path = state.join("serve.token");
         let mut cmd = Command::new(grundyoke_bin());
         cmd.arg("--state")
             .arg(state)
             .arg("serve")
             .arg("--bind")
-            .arg(&bind)
+            .arg(ANY_LOOPBACK_PORT)
             .arg("--model")
             .arg("test-model")
             .args(extra_args)
@@ -218,17 +221,16 @@ impl TestServer {
                     n > 0,
                     "grundyoke serve exited prematurely; its stderr was:\n{startup_stderr}"
                 );
-                if line.contains("Grundyoke server listening on ") {
-                    break;
+                if let Some(url) = listening_url(&line) {
+                    break url;
                 }
                 startup_stderr.push_str(&line);
             }
         })
         .await;
-        assert!(
-            started.is_ok(),
-            "timed out waiting for server startup; its stderr was:\n{startup_stderr}"
-        );
+        let base_url = started.unwrap_or_else(|_| {
+            panic!("timed out waiting for server startup; its stderr was:\n{startup_stderr}")
+        });
 
         tokio::spawn(async move {
             let mut sink = String::new();
@@ -243,7 +245,7 @@ impl TestServer {
             .to_owned();
         Self {
             child,
-            base_url: format!("http://{bind}"),
+            base_url,
             token,
             token_path,
         }
@@ -1225,7 +1227,7 @@ async fn refuses_non_loopback_bind_and_loose_token_permissions() {
             .arg(dir.path())
             .arg("serve")
             .arg("--bind")
-            .arg(free_loopback_addr())
+            .arg(ANY_LOOPBACK_PORT)
             .arg("--token-file")
             .arg(&loose)
             .output()

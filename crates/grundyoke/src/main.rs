@@ -47,12 +47,10 @@ use rmcp::model::{CallToolRequestParams, ClientInfo, JsonObject};
 use serde_json::{Value, json};
 
 #[derive(Parser)]
-#[command(about = "Grundyoke's FEC INDIV workflow and registered tools")]
+#[command(about = "Grundyoke's tools, Wallace runs, and recorded state")]
 struct Cli {
     #[arg(long, default_value_os_t = default_state_path())]
     state: PathBuf,
-    #[arg(long, default_value = "target/fec-indiv.component.wasm")]
-    component: PathBuf,
     #[arg(long, default_value_t = 4096)]
     max_download_mib: u64,
     #[arg(long)]
@@ -402,7 +400,6 @@ async fn main() -> Result<()> {
     {
         return serve::run(serve::ServeConfig {
             state: cli.state,
-            component: cli.component,
             max_download_mib: cli.max_download_mib,
             allow_full_import: cli.allow_full_import,
             execution_slots: cli.execution_slots,
@@ -429,7 +426,6 @@ async fn main() -> Result<()> {
     }
     let coordinator = Arc::new(Coordinator::open(
         &cli.state,
-        cli.component,
         cli.max_download_mib * 1024 * 1024,
         HostConfig {
             execution_slots: cli.execution_slots,
@@ -581,7 +577,11 @@ async fn main() -> Result<()> {
             Ok(())
         }
         Err(error) => {
-            coordinator.finish(&run, false, &format!("{error:#}"))?;
+            // The run's own error is the one to report, even if CPM already
+            // holds another outcome for it.
+            if let Err(kept) = coordinator.finish(&run, false, &format!("{error:#}")) {
+                eprintln!("Grundyoke: {kept:#}");
+            }
             Err(error).with_context(|| format!("run {}", run.id))
         }
     }

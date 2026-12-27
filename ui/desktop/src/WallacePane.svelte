@@ -186,6 +186,12 @@
       waking = event.type === 'waking';
       return;
     }
+    if (event.type === 'unconfirmed') {
+      // A submission's reply was lost (decision 0029): show what was recorded
+      // before the person decides to send it again.
+      void refresh();
+      return;
+    }
     if (event.type === 'thread') {
       // The window's prompts form one thread (decision 0018).
       if (status) status = { ...status, thread: event.threadId };

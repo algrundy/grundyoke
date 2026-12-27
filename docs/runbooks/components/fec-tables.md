@@ -4,7 +4,7 @@ Wallace or a human retains the official FEC documentation and archives, proposes
 
 ## Tools
 
-All tools are served over the same MCP connection as the [INDIV tools](fec-indiv.md) and go through CPM's attempt record and `policies/local-fec.star`.
+All tools are served over the same MCP connection as the other tools and go through CPM's attempt record and `policies/local-fec.star`.
 
 | Tool | Effect | What it does |
 | --- | --- | --- |
@@ -20,7 +20,7 @@ All tools are served over the same MCP connection as the [INDIV tools](fec-indiv
 | `table_join` | `read_source` | Returns a page of left-joined rows with both source lines. Set `verify` to recompute the full result digest. `dataset_query {"revision": N, "link": L}` now reads the same join with SQL; `table_join` is kept until the launcher and runbooks move ([decision 0019](../../decisions/0019-pinned-links-as-query-sources.md)). |
 | `fec_source_lines` | `read_source` | Reopens physical lines of a retained archive by SHA-256 and line number. |
 
-`fec_import` remains the legacy fixed-schema INDIV path. See [fec-indiv.md](fec-indiv.md).
+The older `fec_import` tool was removed. See [fec-indiv.md](fec-indiv.md#the-retired-fec_import-tool) for reading what it recorded.
 
 ## Running the workflow
 

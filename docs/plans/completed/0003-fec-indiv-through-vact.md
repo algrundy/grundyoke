@@ -1,6 +1,6 @@
 # Move FEC INDIV normalization to Vact
 
-Status: proposed. Owner: unassigned.
+Status: **closed 2026-12-27 without being built.** Replaced by [plan 0024](../active/0024-source-capabilities-leave.md) under [decision 0030](../../decisions/0030-source-capabilities-leave-grundyoke.md): FEC moves to a component in `grundy-barn`, not Vact, and publishes through a generic path. The bounded-read and row-comparison requirements below carry over.
 
 ## Objective
 

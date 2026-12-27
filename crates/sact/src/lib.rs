@@ -74,7 +74,6 @@ pub enum Capability {
     Documentation,
     Download,
     Profile,
-    Import,
     ProposeTable,
     PublishTable,
     DatasetCatalog,
@@ -95,12 +94,11 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Self; 22] = [
+    pub const ALL: [Self; 21] = [
         Self::Search,
         Self::Documentation,
         Self::Download,
         Self::Profile,
-        Self::Import,
         Self::ProposeTable,
         Self::PublishTable,
         Self::DatasetCatalog,
@@ -142,7 +140,6 @@ impl Capability {
             Self::Documentation => "fec_documentation",
             Self::Download => "fec_download",
             Self::Profile => "fec_profile",
-            Self::Import => "fec_import",
             Self::ProposeTable => "fec_propose_table",
             Self::PublishTable => "fec_publish_table",
             Self::DatasetCatalog => "dataset_catalog",
@@ -172,13 +169,10 @@ impl Capability {
                 "Retain the official FEC file description page and header file for a dataset and return their artifact digests and the documented fields: header name, position, nullability, documented data type, and description."
             }
             Self::Download => {
-                "Download a FEC bulk archive for a dataset and a cycle returned by fec_search. Returns the retained source SHA-256. Always fetches the archive again, which can take minutes: call dataset_catalog first, because a published revision may already answer the question. An import row limit does not limit download bytes."
+                "Download a FEC bulk archive for a dataset and a cycle returned by fec_search. Returns the retained source SHA-256. Always fetches the archive again, which can take minutes: call dataset_catalog first, because a published revision may already answer the question. A row limit given to a later publication does not limit download bytes."
             }
             Self::Profile => {
                 "Measure a bounded prefix of a retained FEC archive without loading it: field counts, and per field position the longest value, empty values, distinct values, and which types every value parses as. Values stay in Grundyoke."
-            }
-            Self::Import => {
-                "Legacy fixed-schema INDIV import into the fec_indiv table, kept as a demonstration: no other tool reads that table, so do not use it to answer questions. To publish rows under a proposed table definition, use fec_publish_table instead. Returns a committed import receipt with row count and provenance. Specify max_rows for a sample, or full only when the operator has enabled a full import."
             }
             Self::ProposeTable => {
                 "Propose a table definition for a retained FEC archive, one entry per header field in order. Retain the documentation with fec_documentation and measure the archive with fec_profile first, then derive each claim from the documented field and check it against the profile. Deterministic checks compare every claim with the retained official documentation and a profile of the archive, and record the claims, documented values, and measurements. Types: text (max_length = documented VARCHAR2 width), integer (NUMBER(p): max_length p), decimal (NUMBER(p,s): max_length p, scale s), date_mmddyyyy (DATE, max_length 8). required is true exactly when the documentation says the field cannot be null. key names the field that identifies a row uniquely, if any. Returns the definition ID when every check passes; otherwise the failed checks."
@@ -244,7 +238,7 @@ impl Capability {
             | Self::SourceLines
             | Self::ArtifactRead => "read_source",
             Self::ProposeTable | Self::Link => "record_evidence",
-            Self::Import | Self::PublishTable => "write_dataset",
+            Self::PublishTable => "write_dataset",
             Self::DatasetQuery => "query_dataset",
             Self::NoteWrite => "write_notes",
             Self::NoteRead
@@ -262,7 +256,6 @@ impl Capability {
             Self::Documentation => schema_for!(DocumentationArgs).to_value(),
             Self::Download => schema_for!(DownloadArgs).to_value(),
             Self::Profile => schema_for!(ProfileArgs).to_value(),
-            Self::Import => schema_for!(ImportArgs).to_value(),
             Self::ProposeTable => schema_for!(ProposeTableArgs).to_value(),
             Self::PublishTable => schema_for!(PublishTableArgs).to_value(),
             Self::DatasetCatalog => schema_for!(DatasetCatalogArgs).to_value(),
@@ -313,14 +306,6 @@ impl Capability {
             Self::Profile => (
                 vec![archive("sha256")],
                 vec![reference(R::ArchiveSha256, "/result/sha256")],
-                None,
-            ),
-            Self::Import => (
-                vec![archive("sha256")],
-                vec![
-                    reference(R::ImportId, "/result/import_id"),
-                    reference(R::ArchiveSha256, "/result/sha256"),
-                ],
                 None,
             ),
             Self::ProposeTable => (
@@ -713,22 +698,7 @@ pub struct SourceLinesArgs {
     pub count: Option<u64>,
 }
 
-pub const DEFAULT_SAMPLE_ROWS: u64 = 1000;
 pub const MAX_SAMPLE_ROWS: u64 = 100_000;
-
-#[derive(Deserialize, JsonSchema)]
-#[serde(deny_unknown_fields)]
-pub struct ImportArgs {
-    /// Cycle returned by fec_download.
-    pub cycle: u16,
-    /// SHA-256 returned by fec_download for that cycle.
-    pub sha256: String,
-    /// Number of initial rows to persist for a sample. Defaults to 1000, maximum 100000.
-    pub max_rows: Option<u64>,
-    /// Set true to request the entire archive. Requires operator permission and excludes max_rows.
-    #[serde(default)]
-    pub full: bool,
-}
 
 #[derive(Debug, Serialize)]
 pub struct Archive {
@@ -744,19 +714,6 @@ pub struct Source {
     pub url: String,
     pub bytes: u64,
     pub member: String,
-}
-
-#[derive(Debug, Serialize)]
-pub struct ImportReceipt {
-    pub import_id: i64,
-    pub cycle: u16,
-    pub sha256: String,
-    pub url: String,
-    pub member: String,
-    pub component_sha256: String,
-    pub rows: u64,
-    pub coverage: &'static str,
-    pub max_rows: Option<u64>,
 }
 
 /// Effect of a registered component call: it reads one pinned artifact and

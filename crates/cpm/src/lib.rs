@@ -55,6 +55,8 @@ pub use memory::{replay_target, thread_note};
 mod queries;
 mod results;
 #[cfg(test)]
+mod retired_imports;
+#[cfg(test)]
 mod retired_services;
 mod runs;
 mod sources;

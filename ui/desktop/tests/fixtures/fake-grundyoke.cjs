@@ -66,7 +66,7 @@ if (question === 'answer') {
     process.exit(0);
   }, 400);
 } else if (question === 'fail') {
-  record.attempts[0] = attempt(1, 'fec_import', 'failed', { error: 'read FEC component at target/fec-indiv.component.wasm: No such file or directory (os error 2)' });
+  record.attempts[0] = attempt(1, 'fec_publish_table', 'failed', { error: 'attempt 1: no table definition 4' });
   run.status = 'failed';
   run.result = 'the model ended without a final report; inspect this run for the work it committed';
   save(record);

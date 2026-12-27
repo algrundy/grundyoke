@@ -67,6 +67,72 @@ test('a request that finds the host asleep wakes it and is sent once more', asyn
   }
 });
 
+/** Accepts requests, then drops the connection: before any reply, or partway through it. */
+function losesReplies(seen, partial = false) {
+  return new Promise((resolve) => {
+    const server = http.createServer((req, res) => {
+      req.resume();
+      req.on('end', () => {
+        seen.push(`${req.method} ${req.url}`);
+        if (!partial) { req.socket.destroy(); return; }
+        res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Length': 100 });
+        res.write('{"run_id":');
+        setTimeout(() => req.socket.destroy(), 20);
+      });
+    });
+    server.listen(0, '127.0.0.1', () => resolve(server));
+  });
+}
+
+for (const partial of [false, true]) {
+  test(`a mutation whose reply was lost ${partial ? 'partway' : 'entirely'} is not sent again`, async () => {
+    const seen = [];
+    const events = [];
+    const server = await losesReplies(seen, partial);
+    // The host fell asleep after accepting the request, so a later probe
+    // cannot tell that the request arrived.
+    let woke = 0;
+    const waker = { asleep: async () => true, wake: async () => { woke += 1; } };
+    const runs = client(server.address().port, waker, events);
+    try {
+      await assert.rejects(runs.ask('How many rows?'), (error) => {
+        assert.equal(error.outcomeUnknown, true);
+        assert.match(error.message, /may already have it/);
+        return true;
+      });
+      await assert.rejects(runs.note(3, 'a note'), /may already have it/);
+      assert.deepEqual(seen, ['POST /runs', 'POST /threads/3/notes']);
+      assert.equal(woke, 0);
+      assert.deepEqual(events, ['unconfirmed', 'unconfirmed']);
+    } finally {
+      await new Promise((done) => server.close(done));
+    }
+  });
+}
+
+test('a read whose reply was lost still wakes the host and is sent again', async () => {
+  const seen = [];
+  const server = await losesReplies(seen);
+  const { port } = server.address();
+  const events = [];
+  let restored = null;
+  const waker = {
+    asleep: async () => true,
+    wake: async () => {
+      await new Promise((done) => server.close(done));
+      restored = await restoreTunnel(port, seen);
+    }
+  };
+  try {
+    const { body } = await client(port, waker, events).requestJson('GET', '/runs/9');
+    assert.deepEqual(body, { run_id: 9 });
+    assert.deepEqual(seen, ['GET /runs/9', 'GET /health', 'GET /runs/9']);
+    assert.deepEqual(events, ['waking', 'awake']);
+  } finally {
+    await new Promise((done) => restored.close(done));
+  }
+});
+
 test('a failure while the host answers is reported, not retried', async () => {
   const port = await closedPort();
   let woke = false;

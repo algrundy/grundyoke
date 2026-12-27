@@ -298,7 +298,7 @@ impl Attempt {
 pub(crate) fn references(tool: &str, output: &Value) -> Vec<Value> {
     let declared: Vec<Reference> = match Capability::from_name(tool) {
         Some(capability) => capability.contract().returns,
-        None => contract::registered_returns(),
+        None => contract::retired_returns(tool),
     };
     let mut found = Vec::new();
     for reference in declared.iter().filter(|r| r.pointer != "/attempt_id") {

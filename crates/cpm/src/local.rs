@@ -10,11 +10,11 @@ use rusqlite::{
     Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, params,
 };
 use sact::{
-    Capability, DEFAULT_JOIN_ROWS, DEFAULT_PROFILE_ROWS, DEFAULT_SAMPLE_ROWS, Dataset,
-    DatasetCatalogArgs, DocumentationArgs, DownloadArgs, ImportArgs, JoinArgs, LinkArgs,
-    MAX_JOIN_ROWS, MAX_PROFILE_ROWS, MAX_SAMPLE_ROWS, MAX_SOURCE_LINES, ProfileArgs,
-    ProposeTableArgs, PublishTableArgs, QuerySaveArgs, ResultPageArgs, RunInspectArgs, RunListArgs,
-    SearchArgs, Source, SourceLinesArgs, TableDefinition, ViewCatalogArgs, ViewSaveArgs,
+    Capability, DEFAULT_JOIN_ROWS, DEFAULT_PROFILE_ROWS, Dataset, DatasetCatalogArgs,
+    DocumentationArgs, DownloadArgs, JoinArgs, LinkArgs, MAX_JOIN_ROWS, MAX_PROFILE_ROWS,
+    MAX_SAMPLE_ROWS, MAX_SOURCE_LINES, ProfileArgs, ProposeTableArgs, PublishTableArgs,
+    QuerySaveArgs, ResultPageArgs, RunInspectArgs, RunListArgs, SearchArgs, Source,
+    SourceLinesArgs, TableDefinition, ViewCatalogArgs, ViewSaveArgs,
 };
 use serde_json::{Value, json};
 
@@ -56,7 +56,6 @@ pub struct Coordinator {
     _state_lock: File,
     pub(crate) state: PathBuf,
     artifacts: PathBuf,
-    component: PathBuf,
     max_download_bytes: u64,
     policy_sha256: String,
     pub(crate) component_policy_sha256: String,
@@ -151,12 +150,7 @@ pub fn recover(state: &Path) -> Result<()> {
 }
 
 impl Coordinator {
-    pub fn open(
-        state: &Path,
-        component: PathBuf,
-        max_download_bytes: u64,
-        host: HostConfig,
-    ) -> Result<Self> {
+    pub fn open(state: &Path, max_download_bytes: u64, host: HostConfig) -> Result<Self> {
         let host = VactHost::new(host)?;
         let prepared = prepare_state(state)?;
         Ok(Self {
@@ -164,7 +158,6 @@ impl Coordinator {
             _state_lock: prepared.state_lock,
             state: state.to_owned(),
             artifacts: state.join("archives"),
-            component,
             max_download_bytes,
             policy_sha256: prepared.policy_sha256,
             component_policy_sha256: prepared.component_policy_sha256,
@@ -226,16 +219,24 @@ impl Coordinator {
         ))
     }
 
+    /// Records how a run ended. A run that already has an outcome, such as an
+    /// operator's cancellation, keeps it, and this returns an error.
     pub fn finish(&self, run: &Run, success: bool, output: &str) -> Result<()> {
         let status = if success { "completed" } else { "failed" };
         let db = self
             .db
             .lock()
             .map_err(|_| anyhow::anyhow!("CPM state lock poisoned"))?;
-        db.execute(
-            "UPDATE runs SET status=?1, result=?2, finished_at=CURRENT_TIMESTAMP WHERE id=?3",
+        let recorded = db.execute(
+            "UPDATE runs SET status=?1, result=?2, finished_at=CURRENT_TIMESTAMP
+             WHERE id=?3 AND status='running'",
             params![status, output, run.id],
         )?;
+        ensure!(
+            recorded == 1,
+            "run {} already has a recorded outcome; {status} was not recorded",
+            run.id
+        );
         Ok(())
     }
 
@@ -270,7 +271,7 @@ impl Coordinator {
         )?;
         let attempt_id = db.last_insert_rowid();
 
-        let full_requested = matches!(capability, Capability::Import | Capability::PublishTable)
+        let full_requested = capability == Capability::PublishTable
             && arguments.get("full").and_then(Value::as_bool) == Some(true);
         let decision = crules::decide(
             run.actor.name(),
@@ -384,32 +385,12 @@ impl Coordinator {
                     Ok(json!(fec::profile(&self.artifacts, &source, rows)?))
                 })
             }
-            Capability::Import => {
-                let args: ImportArgs = serde_json::from_value(arguments)?;
-                let limit = row_limit(args.full, args.max_rows)?;
-                complete(db, attempt, |tx| {
-                    let source = resolve_source(tx, args.cycle, &args.sha256)?;
-                    Ok(json!(fec::import(
-                        tx,
-                        &self.artifacts,
-                        &self.component,
-                        &source,
-                        limit
-                    )?))
-                })
-            }
             Capability::ProposeTable => {
                 let args: ProposeTableArgs = serde_json::from_value(arguments)?;
                 complete(db, attempt, |tx| self.propose(tx, run, args, attempt))
             }
             Capability::PublishTable => {
                 let args: PublishTableArgs = serde_json::from_value(arguments)?;
-                // No silent sample default: a partial reference table would
-                // turn into misses in every later link.
-                ensure!(
-                    args.full || args.max_rows.is_some(),
-                    "state the coverage: max_rows for a sample, or full for every row"
-                );
                 let limit = row_limit(args.full, args.max_rows)?;
                 let source = resolve_source(db, args.cycle, &args.sha256)?;
                 let definition = datasets::definition(db, args.definition)?;
@@ -722,12 +703,16 @@ fn complete(
     Ok(output)
 }
 
+/// The rows a publication covers: `None` for every row. Coverage has no
+/// default, because a silent sample used as a reference table would turn into
+/// misses in every later link.
 pub(crate) fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
     if full {
         ensure!(max_rows.is_none(), "full and max_rows cannot be combined");
         return Ok(None);
     }
-    let limit = max_rows.unwrap_or(DEFAULT_SAMPLE_ROWS);
+    let limit =
+        max_rows.context("state the coverage: max_rows for a sample, or full for every row")?;
     ensure!(
         (1..=MAX_SAMPLE_ROWS).contains(&limit),
         "max_rows must be between 1 and {MAX_SAMPLE_ROWS}"
@@ -797,11 +782,35 @@ fn remove_partial_files(state: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Records an attempt's outcome. An attempt that already has one, such as an
+/// operator's cancellation, keeps it: the error rolls back the caller's
+/// transaction, and any output rows written in it.
 pub(crate) fn finish_attempt(db: &Connection, id: i64, status: &str, output: &Value) -> Result<()> {
-    db.execute(
-        "UPDATE attempts SET status=?1, output=?2, finished_at=CURRENT_TIMESTAMP WHERE id=?3",
+    let recorded = db.execute(
+        "UPDATE attempts SET status=?1, output=?2, finished_at=CURRENT_TIMESTAMP
+         WHERE id=?3 AND status IN ('queued', 'running')",
         params![status, output.to_string(), id],
     )?;
+    ensure!(
+        recorded == 1,
+        "attempt {id} already has a recorded outcome; {status} was not recorded"
+    );
+    Ok(())
+}
+
+/// Checks that supervised work may still start or publish: its attempt is in
+/// `expected` status and its run has not ended. Work that ran outside the
+/// database lock calls this inside the transaction that commits its rows.
+pub(crate) fn ensure_unsettled(db: &Connection, attempt: i64, expected: &str) -> Result<()> {
+    let (status, run): (String, String) = db.query_row(
+        "SELECT a.status, r.status FROM attempts a JOIN runs r ON r.id=a.run_id WHERE a.id=?1",
+        [attempt],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    ensure!(
+        status == expected && run == "running",
+        "attempt {attempt} is recorded {status} in a {run} run; its late work was not recorded"
+    );
     Ok(())
 }
 

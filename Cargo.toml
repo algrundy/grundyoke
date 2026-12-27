@@ -14,7 +14,6 @@ members = [
     "crates/capability",
     "crates/capability-sdk",
     "crates/grundyctl",
-    "components/fec-indiv",
 ]
 
 [workspace.package]

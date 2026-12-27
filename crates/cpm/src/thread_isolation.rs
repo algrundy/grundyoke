@@ -22,7 +22,6 @@ const COUNTS: &str = "SELECT NAME AS label, count(*) AS n FROM dataset GROUP BY 
 pub(crate) fn open(state: &std::path::Path) -> Result<Arc<Coordinator>> {
     Ok(Arc::new(Coordinator::open(
         state,
-        "missing.wasm".into(),
         1024,
         crate::HostConfig {
             execution_slots: 1,

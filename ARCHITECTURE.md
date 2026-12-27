@@ -2,7 +2,7 @@
 
 > **Status: DRAFT, pending human review.**
 > Last revised 2026-12-22 for decisions [0015](docs/decisions/0015-temperament.md), [0016](docs/decisions/0016-retire-external-sact-services.md) and [0017](docs/decisions/0017-decisions-before-implementation.md).
-> The [FEC INDIV slice](docs/runbooks/components/fec-indiv.md) and [signed capability components](docs/runbooks/components/capabilities.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
+> [FEC tables](docs/runbooks/components/fec-tables.md) and [signed capability components](docs/runbooks/components/capabilities.md) are runnable. The broader design remains proposed. Section 11 records what is implemented.
 > Binding requirements are in [INVARIANTS.md](INVARIANTS.md). Where this document and the invariants disagree, the invariants win. Report the disagreement; don't settle it silently.
 
 ## 1. Overview
@@ -26,7 +26,7 @@ The architecture separates five concerns:
 | Path | Purpose |
 |---|---|
 | `crates/` | The Rust workspace crates (see §3). |
-| `components/` | Local WASM component code, including the initial FEC INDIV implementation. |
+| `components/` | A description of the component model. Component code lives in `grundy-barn` ([0030](docs/decisions/0030-source-capabilities-leave-grundyoke.md)). |
 | `services/` | Guidance for independently managed capabilities. |
 | `recipes/` | Persistent Starlark recipe definitions (none yet). |
 | `policies/` | Starlark policy definitions. |
@@ -176,8 +176,9 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | Cargo workspace, edition 2024, resolver 3: `grundyoke`, `cpm`, `sact`, `cruntime`, `crules`, `cmcp`, `wallace`, `capability`, `capability-sdk`, `grundyctl`, `preference` | **Implemented** |
 | `grundyoke` binary | **Implemented** for local Wallace, loopback remote server (`grundyoke serve`), direct tool calls, MCP stdio, and run inspection. |
 | Crate-level documentation of responsibilities and boundaries | **Implemented** |
-| FEC INDIV | **Implemented** with Rig, MCP, Starlark, SQLite, and a hosted WASM parser. See the [slice decision](docs/decisions/0002-fec-indiv-slice.md). |
-| Table definitions, dataset revisions, and links | **Implemented** for FEC Committee Master and INDIV in SQLite: documentation retention, validated proposals, policy-gated append-only snapshots, and pinned links. See [0005](docs/decisions/0005-table-definitions-and-dataset-revisions.md) and the [runbook](docs/runbooks/components/fec-tables.md). |
+| FEC and SEC tools | **Built in, leaving.** Eight tools still name a source. [0030](docs/decisions/0030-source-capabilities-leave-grundyoke.md) (Accepted) moves them to signed components in `grundy-barn`. The first slice's `fec_import` and WASM parser are removed. See [plan 0024](docs/plans/active/0024-source-capabilities-leave.md). |
+| Schemas for data nobody prepared | **Accepted, not started** ([0031](docs/decisions/0031-wallace-defines-schemas.md), stretch goal). See [plan 0025](docs/plans/active/0025-wallace-defines-schemas.md). |
+| Table definitions, dataset revisions, and links | **Implemented** for FEC Committee Master and INDIV: documentation retention, validated proposals, policy-gated append-only snapshots, and pinned links. CPM tracks revisions in SQLite, and their typed rows live in DuckDB ([0006](docs/decisions/0006-duckdb-dataset-storage.md)). See [0005](docs/decisions/0005-table-definitions-and-dataset-revisions.md) and the [runbook](docs/runbooks/components/fec-tables.md). |
 | Signed capability components | **Implemented** for local release directories: `grundyctl` publishing, operator registration, MCP discovery and calls, bounded in-process execution, durable receipts. See [0003](docs/decisions/0003-vact-component-hosting.md) and [0012](docs/decisions/0012-capability-contract-in-grundyoke.md). |
 | Capability sources (registry) | **Local directories verified** under [0013](docs/decisions/0013-capability-registry.md) as amended by [0022](docs/decisions/0022-capability-sources-component-only.md). Component-only sources (a component may be the routine that uses a service), a signed index, trusted sources auto-approve and others stage, component IDs bound to their first signing key, and required human-readable names. See [verification](docs/plans/completed/0021-capability-sources.md#verification) and the [operator workflow](docs/runbooks/components/capabilities.md#operator-workflow). |
 | Documentation structure and fitness checks | **Implemented** ([0021](docs/decisions/0021-documentation-structure-and-completion-evidence.md), Proposed; directed by the lead): docs split by purpose, a decision index with implementation status and rejected options, [invariant checks](docs/invariant-checks.md), `scripts/check-crate-edges.py` and `scripts/check-doc-links.py`, and the required checks in AGENTS.md. |
@@ -190,3 +191,4 @@ A new crate, component, or recipe never on its own justifies a new process, a ne
 | Decisions-first contribution process | **Proposed** in [0017](docs/decisions/0017-decisions-before-implementation.md): invariant 24, [CONTRIBUTING.md](CONTRIBUTING.md), AGENTS.md "Decisions first". |
 | Broader runtime, recipes, persistent agent memory, and desktop integration | **Proposed** |
 | Retained document text, search, and citations | **Reader and signed HTML/PDF extraction verified** under [0028](docs/decisions/0028-retained-document-retrieval.md). Citations resolve through CPM's existing component input and output receipts. Thread search, OCR, and desktop page opening are later slices. See [verification](docs/plans/active/0008-unstructured-retrieval.md#verification) and the [runbook](docs/runbooks/components/documents.md). |
+| Cleanup of existing workflows | **§1–4 of [0029](docs/decisions/0029-stabilize-existing-workflows.md) implemented** through [plan 0024](docs/plans/active/0024-source-capabilities-leave.md#verification-2026-12-27). The live desktop demonstration is open. |
