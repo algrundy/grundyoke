@@ -1,10 +1,10 @@
 # 0032 — Run diagnostics: inspect, count and export what Wallace did
 
-- Status: Proposed. The lead directed implementation of slices 1 and 2 on 2026-12-27; acceptance is still the lead's to record.
+- Status: Accepted by the lead on 2026-12-27. Accepted is not Verified.
 - Implementation: slices 1 and 2 built on branch `diagnostic`, not yet Verified (see below). Slices 3 to 6 not started.
 - Owner: development agent
 - Date: 2026-12-27
-- Decided by: pending. The lead asked for a diagnostic dashboard to inspect, export and keep statistics on runs. A development agent wrote the details.
+- Decided by: the lead. The lead asked for a diagnostic dashboard to inspect, export and keep statistics on runs. A development agent wrote the details.
 - Subsystems: `cpm` (read-only queries), `grundyoke` CLI and `serve`, `ui/desktop`
 - Invariants: 08, 09, 10, 12, 14, 15, 16, 20, 21, 25, 26
 - Builds on: [0007](../../decisions/0007-electron-desktop.md), [0009](../../decisions/0009-saved-results-and-query-executors.md), [0014](../../decisions/0014-remote-wallace-execution.md), [0018](../../decisions/0018-thread-centric-analytics.md)
