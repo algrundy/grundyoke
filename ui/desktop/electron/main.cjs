@@ -4,7 +4,7 @@
 // renderer has no Node access; it reaches Grundyoke only through the IPC
 // operations below, and this process owns the `grundyoke` child.
 
-const { app, BrowserWindow, Menu, ipcMain, net, protocol, shell } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, net, protocol, shell } = require('electron');
 const fs = require('node:fs');
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
@@ -14,6 +14,7 @@ const { GrundyokeRuns, validRunId, configFromEnvironment } = require('./grundyok
 const { RemoteGrundyokeRuns } = require('./remote.cjs');
 
 const { validateChange } = require('./thread-change.cjs');
+const { validateFilter } = require('./diagnostics-filter.cjs');
 const bundleRoot = path.join(__dirname, '..', 'dist');
 const appUrl = 'grundyoke://app/';
 let mainWindow = null;
@@ -166,6 +167,31 @@ app.whenReady().then(() => {
   ipcMain.handle('grundyoke:open-view', (event, viewId) => {
     fromWindow(event);
     return runs.openView(viewId);
+  });
+  ipcMain.handle('grundyoke:diagnostics', (event, id) => {
+    fromWindow(event);
+    return runs.diagnostics(threadId(id));
+  });
+  ipcMain.handle('grundyoke:attempt', (event, id) => {
+    fromWindow(event);
+    return runs.attempt(validRunId(id, 'attempt'));
+  });
+  // The operator chooses where an export is written; it can hold source data.
+  ipcMain.handle('grundyoke:export-diagnostics', async (event, id, filter) => {
+    fromWindow(event);
+    const thread = threadId(id);
+    const { jsonl } = await runs.exportDiagnostics(thread, validateFilter(filter));
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+      defaultPath: `grundyoke-thread-${thread}.jsonl`
+    });
+    if (canceled || !filePath) return null;
+    fs.writeFileSync(filePath, jsonl, { mode: 0o600 });
+    return { path: filePath, rows: JSON.parse(jsonl.slice(0, jsonl.indexOf('\n'))).export.rows };
+  });
+  ipcMain.handle('grundyoke:copy', (event, text) => {
+    fromWindow(event);
+    if (typeof text !== 'string') throw new Error('Only text can be copied');
+    clipboard.writeText(text);
   });
   ipcMain.handle('grundyoke:open-link', (event, href) => {
     fromWindow(event);

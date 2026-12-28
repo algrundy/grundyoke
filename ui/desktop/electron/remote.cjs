@@ -513,6 +513,20 @@ class RemoteGrundyokeRuns {
     return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}?run_offset=${offset}`)).body;
   }
 
+  async diagnostics(thread) {
+    return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}/diagnostics`)).body;
+  }
+
+  async attempt(id) {
+    return (await this.requestJson('GET', `/attempts/${validRunId(id, 'attempt')}`)).body;
+  }
+
+  async exportDiagnostics(thread, filter) {
+    const params = new URLSearchParams(filter);
+    const query = params.size ? '?' + params : '';
+    return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}/diagnostics/export${query}`)).body;
+  }
+
   async note(thread, text, supersedes) {
     return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/notes`, { text, supersedes })).body;
   }

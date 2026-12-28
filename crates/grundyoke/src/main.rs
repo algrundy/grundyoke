@@ -156,6 +156,11 @@ enum Command {
         #[command(subcommand)]
         command: ThreadCommand,
     },
+    /// Inspect and export a thread's attempts (operator only, read-only).
+    Diagnostics {
+        #[command(subcommand)]
+        command: DiagnosticsCommand,
+    },
     /// Read a persisted run and its ordered tool attempts.
     Inspect {
         run_id: i64,
@@ -186,6 +191,29 @@ enum Command {
     Artifact {
         #[command(subcommand)]
         command: ArtifactCommand,
+    },
+}
+
+#[derive(Subcommand)]
+enum DiagnosticsCommand {
+    /// Runs, attempts, and per-tool counts of one thread.
+    Thread { thread: i64 },
+    /// One whole attempt, with its arguments, output, and policy.
+    Attempt { attempt: i64 },
+    /// JSON Lines: a header, then one whole attempt per line.
+    Export {
+        #[arg(long)]
+        thread: i64,
+        #[arg(long)]
+        run: Option<i64>,
+        #[arg(long)]
+        tool: Option<String>,
+        #[arg(long)]
+        status: Option<String>,
+        #[arg(long)]
+        outcome: Option<String>,
+        #[arg(long)]
+        class: Option<String>,
     },
 }
 
@@ -330,6 +358,35 @@ async fn main() -> Result<()> {
                 serde_json::from_str(arguments).context("tool arguments must be a JSON object")?,
             );
             return print_json(&cpm::observe(&cli.state, tool, arguments)?);
+        }
+        Command::Diagnostics { command } => {
+            return match command {
+                DiagnosticsCommand::Thread { thread } => {
+                    print_json(&cpm::diagnostics_thread(&cli.state, *thread)?)
+                }
+                DiagnosticsCommand::Attempt { attempt } => {
+                    print_json(&cpm::diagnostics_attempt(&cli.state, *attempt)?)
+                }
+                DiagnosticsCommand::Export {
+                    thread,
+                    run,
+                    tool,
+                    status,
+                    outcome,
+                    class,
+                } => {
+                    let filter = cpm::DiagnosticsFilter {
+                        run: *run,
+                        tool: tool.clone(),
+                        status: status.clone(),
+                        outcome: outcome.clone(),
+                        class: class.clone(),
+                    };
+                    let text = cpm::diagnostics_export(&cli.state, *thread, &filter)?;
+                    std::io::stdout().write_all(text.as_bytes())?;
+                    Ok(())
+                }
+            };
         }
         Command::Inspect { run_id, summary } => {
             let mut report = cpm::inspect(&cli.state, *run_id)?;

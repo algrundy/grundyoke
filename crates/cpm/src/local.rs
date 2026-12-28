@@ -20,6 +20,7 @@ use serde_json::{Value, json};
 
 use crate::components::{put_reader, read_recorded};
 use crate::datasets::{self, Denied};
+use crate::diagnostics::{InvalidArguments, ensure_argument, error_output, parsed};
 use crate::{documents, results, runs, threads, views};
 
 #[derive(Clone, Copy)]
@@ -103,6 +104,7 @@ pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
     tx.execute_batch(include_str!("schema.sql"))?;
     crate::results::migrate(&tx)?;
     crate::threads::migrate(&tx)?;
+    crate::diagnostics::migrate(&tx)?;
     cruntime::fec::migrate(&tx)?;
     tx.execute_batch(
         "UPDATE attempts SET status='interrupted', finished_at=CURRENT_TIMESTAMP WHERE status IN ('queued', 'running');
@@ -319,12 +321,7 @@ impl Coordinator {
             bail!("attempt {attempt_id} {denied}");
         }
         if let Err(error) = &result {
-            finish_attempt(
-                &db,
-                attempt_id,
-                "failed",
-                &json!({"error": format!("{error:#}")}),
-            )?;
+            finish_attempt(&db, attempt_id, "failed", &error_output(error))?;
         }
         result.with_context(|| format!("attempt {attempt_id}"))
     }
@@ -339,18 +336,18 @@ impl Coordinator {
     ) -> Result<Value> {
         match capability {
             Capability::Search => {
-                let args: SearchArgs = serde_json::from_value(arguments)?;
+                let args: SearchArgs = parsed(serde_json::from_value(arguments))?;
                 let catalog = fec::search(args.dataset, args.cycle)?;
                 complete(db, attempt, |_| Ok(json!(catalog)))
             }
             Capability::Documentation => {
-                let args: DocumentationArgs = serde_json::from_value(arguments)?;
+                let args: DocumentationArgs = parsed(serde_json::from_value(arguments))?;
                 self.documentation(db, args.dataset, attempt)
             }
             Capability::Download => {
                 // Download before opening the SQL transaction. Its content-addressed
                 // file is published first, then made visible as a source by SQL.
-                let args: DownloadArgs = serde_json::from_value(arguments)?;
+                let args: DownloadArgs = parsed(serde_json::from_value(arguments))?;
                 let source = fec::download(
                     &self.artifacts,
                     args.dataset,
@@ -374,9 +371,9 @@ impl Coordinator {
                 })
             }
             Capability::Profile => {
-                let args: ProfileArgs = serde_json::from_value(arguments)?;
+                let args: ProfileArgs = parsed(serde_json::from_value(arguments))?;
                 let rows = args.max_rows.unwrap_or(DEFAULT_PROFILE_ROWS);
-                ensure!(
+                ensure_argument!(
                     (1..=MAX_PROFILE_ROWS).contains(&rows),
                     "max_rows must be between 1 and {MAX_PROFILE_ROWS}"
                 );
@@ -386,11 +383,11 @@ impl Coordinator {
                 })
             }
             Capability::ProposeTable => {
-                let args: ProposeTableArgs = serde_json::from_value(arguments)?;
+                let args: ProposeTableArgs = parsed(serde_json::from_value(arguments))?;
                 complete(db, attempt, |tx| self.propose(tx, run, args, attempt))
             }
             Capability::PublishTable => {
-                let args: PublishTableArgs = serde_json::from_value(arguments)?;
+                let args: PublishTableArgs = parsed(serde_json::from_value(arguments))?;
                 let limit = row_limit(args.full, args.max_rows)?;
                 let source = resolve_source(db, args.cycle, &args.sha256)?;
                 let definition = datasets::definition(db, args.definition)?;
@@ -424,14 +421,14 @@ impl Coordinator {
                 })
             }
             Capability::DatasetCatalog => {
-                let args: DatasetCatalogArgs = serde_json::from_value(arguments)?;
+                let args: DatasetCatalogArgs = parsed(serde_json::from_value(arguments))?;
                 let scope = threads::discovery_scope(db, run.id, run.actor)?;
                 complete(db, attempt, |tx| {
                     results::catalog(&self.state, tx, &args, scope)
                 })
             }
             Capability::RunList => {
-                let mut args: RunListArgs = serde_json::from_value(arguments)?;
+                let mut args: RunListArgs = parsed(serde_json::from_value(arguments))?;
                 if matches!(run.actor, Actor::Wallace) {
                     let own: Option<i64> =
                         db.query_row("SELECT thread_id FROM runs WHERE id=?", [run.id], |r| {
@@ -446,7 +443,7 @@ impl Coordinator {
                 complete(db, attempt, |tx| runs::list(tx, &args))
             }
             Capability::RunInspect => {
-                let args: RunInspectArgs = serde_json::from_value(arguments)?;
+                let args: RunInspectArgs = parsed(serde_json::from_value(arguments))?;
                 if matches!(run.actor, Actor::Wallace) {
                     ensure!(db.prepare("SELECT 1 FROM runs a JOIN runs b ON a.thread_id=b.thread_id WHERE a.id=? AND b.id=?")?.exists([run.id,args.run])?,
                         "run_inspect is scoped to the active thread");
@@ -454,31 +451,31 @@ impl Coordinator {
                 complete(db, attempt, |tx| runs::inspect(tx, &args))
             }
             Capability::QuerySave => {
-                let args: QuerySaveArgs = serde_json::from_value(arguments)?;
+                let args: QuerySaveArgs = parsed(serde_json::from_value(arguments))?;
                 let scope = threads::discovery_scope(db, run.id, run.actor)?;
                 complete(db, attempt, |tx| {
                     results::save_query(tx, &args, attempt, scope)
                 })
             }
             Capability::ResultPage => {
-                let args: ResultPageArgs = serde_json::from_value(arguments)?;
+                let args: ResultPageArgs = parsed(serde_json::from_value(arguments))?;
                 complete(db, attempt, |tx| results::page(&self.state, tx, &args))
             }
             Capability::NoteRead | Capability::NoteWrite => complete(db, attempt, |tx| {
                 crate::memory::tool(tx, run.id, attempt, capability, arguments)
             }),
             Capability::ViewSave => {
-                let args: ViewSaveArgs = serde_json::from_value(arguments)?;
+                let args: ViewSaveArgs = parsed(serde_json::from_value(arguments))?;
                 complete(db, attempt, |tx| views::save(tx, &args, run.id, attempt))
             }
             Capability::ViewCatalog => {
-                let args: ViewCatalogArgs = serde_json::from_value(arguments)?;
+                let args: ViewCatalogArgs = parsed(serde_json::from_value(arguments))?;
                 let scope = threads::discovery_scope(db, run.id, run.actor)?;
                 complete(db, attempt, |tx| views::catalog(tx, &args, scope))
             }
             Capability::DatasetQuery => unreachable!("refused at the start of call"),
             Capability::SecCompanyConcept => {
-                let fetched = sec::fetch(serde_json::from_value(arguments)?)?;
+                let fetched = sec::fetch(parsed(serde_json::from_value(arguments))?)?;
                 let (digest, bytes) = put_reader(&self.state, &mut fetched.bytes.as_slice())?;
                 let digest = cruntime::vact::label(&digest);
                 complete(db, attempt, |tx| {
@@ -493,7 +490,7 @@ impl Coordinator {
                 })
             }
             Capability::Link => {
-                let args: LinkArgs = serde_json::from_value(arguments)?;
+                let args: LinkArgs = parsed(serde_json::from_value(arguments))?;
                 complete(db, attempt, |tx| {
                     datasets::link(
                         tx,
@@ -507,9 +504,9 @@ impl Coordinator {
                 })
             }
             Capability::Join => {
-                let args: JoinArgs = serde_json::from_value(arguments)?;
+                let args: JoinArgs = parsed(serde_json::from_value(arguments))?;
                 let limit = args.limit.unwrap_or(DEFAULT_JOIN_ROWS);
-                ensure!(
+                ensure_argument!(
                     (1..=MAX_JOIN_ROWS).contains(&limit),
                     "limit must be between 1 and {MAX_JOIN_ROWS}"
                 );
@@ -518,9 +515,9 @@ impl Coordinator {
                 })
             }
             Capability::SourceLines => {
-                let args: SourceLinesArgs = serde_json::from_value(arguments)?;
+                let args: SourceLinesArgs = parsed(serde_json::from_value(arguments))?;
                 let count = args.count.unwrap_or(1);
-                ensure!(
+                ensure_argument!(
                     (1..=MAX_SOURCE_LINES).contains(&count),
                     "count must be between 1 and {MAX_SOURCE_LINES}"
                 );
@@ -546,7 +543,7 @@ impl Coordinator {
                 })
             }
             Capability::ArtifactRead => {
-                let args = serde_json::from_value(arguments)?;
+                let args = parsed(serde_json::from_value(arguments))?;
                 complete(db, attempt, |tx| documents::read(&self.state, tx, args))
             }
         }
@@ -708,12 +705,13 @@ fn complete(
 /// misses in every later link.
 pub(crate) fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>> {
     if full {
-        ensure!(max_rows.is_none(), "full and max_rows cannot be combined");
+        ensure_argument!(max_rows.is_none(), "full and max_rows cannot be combined");
         return Ok(None);
     }
-    let limit =
-        max_rows.context("state the coverage: max_rows for a sample, or full for every row")?;
-    ensure!(
+    let limit = max_rows.ok_or_else(|| {
+        InvalidArguments("state the coverage: max_rows for a sample, or full for every row".into())
+    })?;
+    ensure_argument!(
         (1..=MAX_SAMPLE_ROWS).contains(&limit),
         "max_rows must be between 1 and {MAX_SAMPLE_ROWS}"
     );
@@ -721,7 +719,7 @@ pub(crate) fn row_limit(full: bool, max_rows: Option<u64>) -> Result<Option<u64>
 }
 
 fn check_sha256(digest: &str) -> Result<()> {
-    ensure!(
+    ensure_argument!(
         digest.len() == 64
             && digest
                 .bytes()
@@ -751,7 +749,14 @@ fn resolve_source(db: &Connection, cycle: u16, digest: &str) -> Result<Source> {
                 ))
             },
         )
-        .context("resolve the retained archive for this cycle and SHA-256")?;
+        .optional()?
+        .ok_or_else(|| {
+            // A digest or cycle no download returned.
+            InvalidArguments(
+                "resolve the retained archive for this cycle and SHA-256: no download has them"
+                    .into(),
+            )
+        })?;
     Ok(Source {
         dataset: Dataset::parse(&dataset)
             .with_context(|| format!("unknown FEC dataset {dataset:?}"))?,

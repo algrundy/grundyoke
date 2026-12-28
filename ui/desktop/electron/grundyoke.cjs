@@ -465,6 +465,26 @@ class GrundyokeRuns {
     return this.readJson([...this.stateArgs(), 'thread', 'show', String(validRunId(thread, 'thread')), '--run-offset', String(offset)]);
   }
 
+  diagnostics(thread) {
+    return this.readJson([...this.stateArgs(), 'diagnostics', 'thread', String(validRunId(thread, 'thread'))]);
+  }
+
+  attempt(id) {
+    return this.readJson([...this.stateArgs(), 'diagnostics', 'attempt', String(validRunId(id, 'attempt'))]);
+  }
+
+  /** JSON Lines is not one JSON document, so this does not use readJson. */
+  exportDiagnostics(thread, filter) {
+    const args = [...this.stateArgs(), 'diagnostics', 'export', '--thread', String(validRunId(thread, 'thread'))];
+    for (const [key, value] of Object.entries(filter)) args.push(`--${key}=${value}`);
+    return new Promise((resolve, reject) => {
+      execFile(this.config.binary, args, { env: this.env, maxBuffer: MAX_REPORT_BYTES, timeout: INSPECT_TIMEOUT_MS },
+        (error, stdout, stderr) => error
+          ? reject(new Error(stderr.trim() || error.message))
+          : resolve({ jsonl: stdout }));
+    });
+  }
+
   note(thread, text, supersedes) {
     const args = [...this.stateArgs(), 'thread', 'note', String(validRunId(thread, 'thread'))];
     if (supersedes != null) args.push('--supersedes', String(validRunId(supersedes, 'note')));

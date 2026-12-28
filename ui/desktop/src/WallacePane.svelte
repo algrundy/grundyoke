@@ -6,6 +6,7 @@
   import WallaceMarkdown from './WallaceMarkdown.svelte';
   import ViewsPane from './ViewsPane.svelte';
   import TimelinePane from './TimelinePane.svelte';
+  import DiagnosticsView from './DiagnosticsView.svelte';
   import { elapsed, recordedTime, OUTCOME_LABELS } from './format.js';
 
   const bridge = typeof window !== 'undefined' ? window.grundyoke : undefined;
@@ -31,6 +32,7 @@
   let runsError = $state('');
   let selected = $state(null);
   let viewsOpen = $state(false);
+  let diagnosticsOpen = $state(false);
   let drawer = $state('');
   let threads = $state([]);
   let count = $state(0);
@@ -287,7 +289,7 @@
 
   function showViews(viewId = null) {
     requestedView = viewId;
-    viewsOpen = true;
+    viewsOpen = true; diagnosticsOpen = false;
     drawer = '';
   }
 
@@ -310,6 +312,7 @@
       {#each ['threads','runs'] as side}
         <button class="quiet toggle" aria-pressed={drawer === side} onclick={() => drawer = drawer === side ? '' : side}>{side}</button>
       {/each}
+      <button class="quiet" aria-pressed={diagnosticsOpen} disabled={!status?.ready} onclick={() => { diagnosticsOpen = !diagnosticsOpen; viewsOpen = false; }}>{diagnosticsOpen ? 'Conversation' : 'Diagnostics'}</button>
       <button class="quiet" aria-pressed={viewsOpen} disabled={!status?.ready} onclick={() => viewsOpen ? (viewsOpen = false) : showViews()}>{viewsOpen ? 'Conversation' : 'Views'}</button>
     </div>
   </header>
@@ -317,12 +320,17 @@
     <aside class="directory" class:visible={drawer === 'threads'}>
       <ThreadsSidebar {threads} current={status?.thread} {unthreaded} {count} busy={busy || !status?.ready} {choose} />
     </aside>
+    {#if diagnosticsOpen}
+      {#key status?.thread}
+        <DiagnosticsView {bridge} thread={status?.thread ?? null} />
+      {/key}
+    {/if}
     {#if viewsOpen}
       {#key requestedView}
         <ViewsPane {bridge} current={status?.thread ?? null} initialView={requestedView} onReceipt={showReceipt} />
       {/key}
     {/if}
-    <section class="conversation" class:concealed={viewsOpen} aria-label="Conversation with Wallace">
+    <section class="conversation" class:concealed={viewsOpen || diagnosticsOpen} aria-label="Conversation with Wallace">
       <div class="transcript" bind:this={transcript} role="log" aria-busy={Boolean(working)}>
         {#if !messages.length && !working}
           <div class="welcome-message">
@@ -398,7 +406,7 @@
         <p class="composer-note">{isRemote ? 'Remote runs continue on the server if you close this window; use Cancel to stop a run.' : 'Answers and receipts are read from Grundyoke’s run record.'}</p>
       </div>
     </section>
-    <aside class="context-panel" class:visible={drawer === 'runs'} aria-label="Runs and activity">
+    <aside class="context-panel" class:concealed={diagnosticsOpen} class:visible={drawer === 'runs'} aria-label="Runs and activity">
       {#if openError}<p class="open-error" role="alert">{openError}</p>{/if}
       {#if runsError}<p class="open-error" role="alert">{runsError}</p>{/if}
       {#if report}
@@ -493,7 +501,7 @@
   button:disabled{opacity:.4;cursor:default}
   button:focus-visible,textarea:focus-visible,input:focus-visible{outline:2px solid #b397db;outline-offset:3px}
   .wallace-body{display:grid;position:relative;grid-template-columns:clamp(190px,19%,260px) minmax(0,1fr) 288px;flex:1;min-height:0}
-  .conversation.concealed{display:none}
+  .conversation.concealed,.context-panel.concealed{display:none}
   .conversation{display:flex;flex-direction:column;min-height:0;min-width:0}
   .transcript{overflow:auto;flex:1;min-height:0;padding:24px clamp(20px,4vw,62px);scrollbar-gutter:stable}
   .welcome-message{max-width:600px;margin:clamp(20px,5vh,65px) auto 20px;text-align:center}

@@ -110,3 +110,15 @@ See [work item 0005](../plans/completed/0005-electron-desktop.md#verification).
 Ask Wallace to create a bar chart or a connection graph from a query. For example, ask for a connection graph of the eight most frequent contributor-state to recipient-committee pairs in the published 2026 sample, with record counts. Open the view from the reply's receipt or the **Views** pane. Select a node to see its connections and use **Open run** to inspect the work that created the view.
 
 The desktop reads the view and its saved result through the read-only observer. Views persist across desktop sessions and retain the source coverage. [Saved-view tools](components/queries.md#saved-views)
+
+## Diagnostics
+
+**Diagnostics** in the header shows the selected thread's runs and tool calls ([plan 0032](../plans/active/0032-run-diagnostics.md)). Select a tool for its counts, then a count to list the calls behind it. Select a call for its whole arguments, output and policy. **Export** writes the listed calls as JSON Lines to a file you choose; it can contain source data and prompts.
+
+In remote mode the server must be built from the same revision. From the CLI:
+
+```
+grundyoke --state DIR diagnostics thread 1
+grundyoke --state DIR diagnostics attempt 145
+grundyoke --state DIR diagnostics export --thread 1 --class invalid_arguments > calls.jsonl
+```

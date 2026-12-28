@@ -167,7 +167,8 @@ impl Coordinator {
         let attempt_id = tx.last_insert_rowid();
 
         let resolved = (|| -> Result<_> {
-            let args: DatasetQueryArgs = serde_json::from_value(arguments)?;
+            let args: DatasetQueryArgs =
+                crate::diagnostics::parsed(serde_json::from_value(arguments))?;
             let max_rows = args.max_rows.unwrap_or(if args.save {
                 DEFAULT_SAVE_PREVIEW_ROWS
             } else {
@@ -253,8 +254,9 @@ impl Coordinator {
         let (args, max_rows, timeout, sql, saved_query, dialect, source, reads) = match resolved {
             Ok(resolved) => resolved,
             Err(error) => {
+                let output = crate::diagnostics::error_output(&error);
                 let error = format!("{error:#}");
-                finish_attempt(&tx, attempt_id, "failed", &json!({"error": error}))?;
+                finish_attempt(&tx, attempt_id, "failed", &output)?;
                 tx.commit()?;
                 bail!("attempt {attempt_id} failed: {error}");
             }
