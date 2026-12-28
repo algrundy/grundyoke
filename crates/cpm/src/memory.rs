@@ -510,7 +510,6 @@ mod tests {
     fn open(dir: &Path) -> Result<Coordinator> {
         Coordinator::open(
             dir,
-            "missing.wasm".into(),
             1024,
             crate::HostConfig {
                 execution_slots: 1,

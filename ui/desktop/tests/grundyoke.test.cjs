@@ -87,7 +87,7 @@ test('a failure surfaces the recorded error, the failed attempt, and the run ID'
   assert.equal(done.status, 'failed');
   assert.equal(done.runId, 7);
   assert.match(done.error, /ended without a final report/);
-  assert.match(done.receipt.attempts[0].error, /fec-indiv\.component\.wasm/);
+  assert.match(done.receipt.attempts[0].error, /no table definition 4/);
 });
 
 test('a process that never starts a run reports Grundyoke\'s error', async () => {

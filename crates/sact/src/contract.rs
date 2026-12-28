@@ -132,6 +132,7 @@ pub enum ReferenceKind {
     DefinitionId,
     CheckId,
     LinkId,
+    /// A row of the retired `fec_import` tool. Only old receipts carry it.
     ImportId,
     DocumentationId,
     /// SHA-256 of a retained source archive.
@@ -196,6 +197,19 @@ pub fn resolve<'a>(value: &'a serde_json::Value, pointer: &str) -> Vec<&'a serde
     }
     current.retain(|value| !value.is_null());
     current
+}
+
+/// The references in a recorded attempt whose tool Grundyoke no longer
+/// serves as a built-in. Retiring a tool does not hide what its receipts
+/// point to (invariant 12), so its pointers move here from its contract.
+pub fn retired_returns(tool: &str) -> Vec<Reference> {
+    match tool {
+        "fec_import" => vec![
+            reference(ReferenceKind::ImportId, "/result/import_id"),
+            reference(ReferenceKind::ArchiveSha256, "/result/sha256"),
+        ],
+        _ => registered_returns(),
+    }
 }
 
 /// The references every operator-registered component returns. Attempts of

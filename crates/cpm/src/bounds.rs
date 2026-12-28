@@ -4,8 +4,7 @@
 //! Each bound states the invariant it serves: response rows and timeouts
 //! keep data out of the model's context and protect the host (08), and a
 //! refusal is recorded as a failed attempt rather than silently clamped
-//! (16). Publication row limits are covered through `row_limit`, which both
-//! FEC write tools share.
+//! (16). Publication row limits are covered through `row_limit`.
 
 use anyhow::Result;
 use serde_json::{Value, json};
@@ -30,12 +29,9 @@ async fn query(c: &Arc<Coordinator>, run: &Run, revision: i64, extra: Value) -> 
 
 #[test]
 fn publication_row_limits_default_bound_and_refuse() {
-    // Omitted: the legacy import's fixed 1000-row sample. fec_publish_table
-    // refuses an omitted coverage before it gets here.
-    assert_eq!(
-        row_limit(false, None).unwrap(),
-        Some(sact::DEFAULT_SAMPLE_ROWS)
-    );
+    // Omitted: refused. A publication never takes a sample nobody asked for.
+    let error = row_limit(false, None).unwrap_err().to_string();
+    assert!(error.contains("state the coverage"), "{error}");
     assert_eq!(row_limit(false, Some(5)).unwrap(), Some(5));
     assert_eq!(
         row_limit(false, Some(sact::MAX_SAMPLE_ROWS)).unwrap(),

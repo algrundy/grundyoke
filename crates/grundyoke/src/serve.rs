@@ -90,7 +90,6 @@ const SETTLE_RETRY_MAX: Duration = Duration::from_secs(5);
 #[derive(Clone)]
 pub(crate) struct ServeConfig {
     pub state: PathBuf,
-    pub component: PathBuf,
     pub max_download_mib: u64,
     pub allow_full_import: bool,
     pub execution_slots: usize,
@@ -573,8 +572,6 @@ async fn create_run(
     command
         .arg("--state")
         .arg(&state.config.state)
-        .arg("--component")
-        .arg(&state.config.component)
         .arg("--max-download-mib")
         .arg(state.config.max_download_mib.to_string())
         .arg("--execution-slots")
@@ -2179,7 +2176,6 @@ sleep 60
         let app_state = Arc::new(AppState {
             config: ServeConfig {
                 state: state_dir.clone(),
-                component: PathBuf::from("unused.wasm"),
                 max_download_mib: 64,
                 allow_full_import: false,
                 execution_slots: 2,

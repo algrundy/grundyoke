@@ -67,6 +67,16 @@ function parseTimestampMs(value) {
   return Number.isNaN(parsed) ? Date.now() : parsed;
 }
 
+/** A mutation whose reply was lost: the server may or may not have it. */
+function unknownOutcome(cause) {
+  const error = new Error(
+    'The connection was lost after this was sent, so Grundyoke may already have it. '
+    + `Check the runs and the thread before sending it again. (${cause.message})`
+  );
+  error.outcomeUnknown = true;
+  return error;
+}
+
 class RemoteGrundyokeRuns {
   /**
    * @param config From configFromEnvironment (with remoteUrl + remoteTokenFile/remoteToken).
@@ -111,15 +121,20 @@ class RemoteGrundyokeRuns {
   /**
    * Sends one request. When it cannot reach the server and the host does not
    * answer on SSH, the host is asleep: wake it, wait for the launcher to
-   * restore the tunnel, and send the request once more. A request that failed
-   * while the host was asleep never reached the server, so retrying it, even
-   * a POST, cannot repeat work. A failure while the host answers is reported
-   * as it is.
+   * restore the tunnel, and send the request once more. A failure while the
+   * host answers is reported as it is.
+   *
+   * Only a request that cannot repeat work is sent again (decision 0029 §2):
+   * a read, or a mutation whose connection never opened. Once a connection
+   * opened, the server may have accepted the mutation before the reply was
+   * lost, and a sleeping host does not show otherwise. That is reported as an
+   * unknown outcome for the person to check.
    */
   async requestJson(method, routePath, body = undefined) {
     try {
       return await this.requestOnce(method, routePath, body);
     } catch (error) {
+      this.refuseReplay(method, error);
       if (!error.unreachable || !this.waker || !(await this.waker.asleep())) throw error;
     }
     this.publish({ type: 'waking' });
@@ -129,7 +144,19 @@ class RemoteGrundyokeRuns {
     } finally {
       this.publish({ type: 'awake' });
     }
-    return this.requestOnce(method, routePath, body);
+    try {
+      return await this.requestOnce(method, routePath, body);
+    } catch (error) {
+      this.refuseReplay(method, error);
+      throw error;
+    }
+  }
+
+  /** Throws when the server may already have this mutation, and has the window reload its records. */
+  refuseReplay(method, error) {
+    if (method === 'GET' || !error.unreachable || !error.connected) return;
+    this.publish({ type: 'unconfirmed' });
+    throw unknownOutcome(error);
   }
 
   /** Polls /health until the restored tunnel reaches the server. */
@@ -160,7 +187,17 @@ class RemoteGrundyokeRuns {
       headers['Content-Length'] = String(payload.length);
     }
     return new Promise((resolve, reject) => {
+      // Whether a connection opened, so the server may have the request.
+      let connected = false;
+      const lost = (error) => {
+        const failure = new Error(error.timedOut ? error.message : `Could not reach Grundyoke server: ${error.message}`);
+        failure.unreachable = true;
+        failure.connected = connected;
+        reject(failure);
+      };
       const req = transport.request(url, { method, headers, timeout: this.timeoutMs }, (res) => {
+        // A reply cut off partway is reported here, not on the request.
+        res.on('error', lost);
         const chunks = [];
         let total = 0;
         res.on('data', (chunk) => {
@@ -196,11 +233,12 @@ class RemoteGrundyokeRuns {
         });
       });
       req.on('timeout', () => req.destroy(Object.assign(new Error('Timed out waiting for Grundyoke server'), { timedOut: true })));
-      req.on('error', (error) => {
-        const failure = new Error(error.timedOut ? error.message : `Could not reach Grundyoke server: ${error.message}`);
-        failure.unreachable = true;
-        reject(failure);
+      req.on('socket', (socket) => {
+        // A kept-alive socket is already open when it is assigned.
+        if (!socket.connecting) connected = true;
+        else socket.once('connect', () => { connected = true; });
       });
+      req.on('error', lost);
       if (payload !== null) req.write(payload);
       req.end();
     });

@@ -16,13 +16,11 @@ Grundyoke is a component-oriented environment in which Wallace and human operato
 
 ## Status
 
-The first runnable slice covers FEC individual contributions. Wallace and human operators can discover an official bulk archive, retain it, and import its rows through the same MCP tools. See the [FEC INDIV runbook](docs/runbooks/components/fec-indiv.md) for setup and verification.
-
-Wallace and operators can also retain the official FEC documentation, propose table definitions that deterministic checks validate, publish append-only snapshots of Committee Master and INDIV, and link contributions to the committee snapshot of their cycle. Inferred rows are stored in named DuckDB tables, and SQLite keeps the operational receipts. See [FEC table inference and linking](docs/runbooks/components/fec-tables.md).
+Wallace and human operators use the same MCP tools. They can discover and retain official FEC bulk archives and documentation, propose table definitions that deterministic checks validate, publish append-only snapshots of Committee Master and INDIV, and link contributions to the committee snapshot of their cycle. Inferred rows are stored in named DuckDB tables, and SQLite keeps the operational receipts. See [FEC table inference and linking](docs/runbooks/components/fec-tables.md).
 
 Wallace and operators can query a published revision or a saved result with `dataset_query`, in any installed dialect, and keep a large result whole as a Parquet saved result to page, query further, or browse. They can save statements by name, and read what any run did, or is doing, with `run_list` and `run_inspect`. A second process can watch a live run and page saved results through `grundyoke runs`, `grundyoke inspect`, or `grundyoke mcp --read-only`. See [Dataset queries, saved results, and run inspection](docs/runbooks/components/queries.md).
 
-An operator can also register signed [capability components](docs/runbooks/components/capabilities.md), built in capability repositories such as Vact and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
+An operator can also register signed [capability components](docs/runbooks/components/capabilities.md), built in a separate capability repository and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
 The external Sact service path (independently running native services) was removed in favour of signed components only. See [decision 0016](docs/decisions/0016-retire-external-sact-services.md).
 

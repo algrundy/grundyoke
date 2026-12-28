@@ -76,6 +76,7 @@ Only one question runs at a time. Grundyoke's writer lock allows one writer per 
 - **The model or a tool fails.** The run is `failed`, and the window shows the recorded error and the failed attempts.
 - **A cancelled run does not exit within 10 seconds.** It is killed, and the window says the run has no recorded outcome. The next Grundyoke process records it as `interrupted`.
 - **The window is closed during a run.** Closing cancels a local run. Remote runs continue.
+- **The connection drops after something was sent to a remote host.** The host may already have the question or note, so it is not sent again. The window says so and reloads the recorded runs. Check them before sending it again ([0029](../decisions/0029-stabilize-existing-workflows.md) §2). Reads, and requests that never connected, still wake the host and are retried.
 - **Inspection fails during a run.** Polling retries. The outcome is read again when the run ends.
 
 ### Changing or removing it

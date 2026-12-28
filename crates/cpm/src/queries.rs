@@ -48,7 +48,7 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 use crate::components::put_reader;
-use crate::local::{Actor, Coordinator, Run, finish_attempt};
+use crate::local::{Actor, Coordinator, Run, ensure_unsettled, finish_attempt};
 use crate::results::{SavedQuery, SavedResult, coverage_of};
 
 const VERSION: &str = "0.2.0";
@@ -375,15 +375,7 @@ fn complete(
     let tx = db.transaction()?;
     // A cancellation recorded meanwhile keeps its status. A file retained
     // for it stays in the content-addressed store without a result row.
-    let status: String = tx.query_row(
-        "SELECT status FROM attempts WHERE id=?1",
-        [attempt_id],
-        |row| row.get(0),
-    )?;
-    ensure!(
-        status == "running",
-        "attempt {attempt_id} was recorded {status} while its query ran"
-    );
+    ensure_unsettled(&tx, attempt_id, "running")?;
     let mut output = admitted.pinned;
     let failed = |message: String| query::Failure {
         kind: FailureKind::Failed,

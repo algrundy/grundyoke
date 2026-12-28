@@ -1680,14 +1680,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "fec-indiv-component"
-version = "0.0.0"
-dependencies = [
- "encoding_rs",
- "wit-bindgen 0.51.0",
-]
-
-[[package]]
 name = "fiat-crypto"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
