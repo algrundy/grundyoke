@@ -94,7 +94,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Search,
         Self::Documentation,
         Self::Download,

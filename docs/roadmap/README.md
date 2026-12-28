@@ -2,16 +2,7 @@
 
 Implementation sequencing: what comes next and what it depends on. This is a proposal kept current by agents; **the human lead sets priorities**. Decisions live in [../decisions/](../decisions/README.md), and the work itself in [../plans/](../plans/README.md). Update this file when a plan starts, finishes, or changes order.
 
-Last updated 2026-12-27.
-
-Feature work is paused at the lead's direction, except the two plans below. [0029](../decisions/0029-stabilize-existing-workflows.md) lists the evidence for resuming the rest.
-
-## Active: source capabilities out, schemas in
-
-Accepted 2026-12-27.
-
-1. [Plan 0024](../plans/active/0024-source-capabilities-leave.md), decision [0030](../decisions/0030-source-capabilities-leave-grundyoke.md): code that names a source moves to `grundy-barn`. The cleanup fixes and the removal of `fec_import` are built. **Next: the shape of the contract additions, for the lead's review**, then SEC.
-2. [Plan 0025](../plans/active/0025-wallace-defines-schemas.md), decision [0031](../decisions/0031-wallace-defines-schemas.md), a stretch goal: Wallace defines schemas for data nobody prepared. **Next: review items for rejected proposals**, which needs nothing from plan 0024. The rest follows 0024's generic publication step.
+Last updated 2026-12-26.
 
 ## Awaiting the lead's review
 
@@ -19,13 +10,13 @@ Accepted 2026-12-27.
 |---|---|
 | [0029](../decisions/0029-stabilize-existing-workflows.md) | Accept or change the record as a whole. §1–4 are built through plan 0024. Its follow-up findings (long built-ins under the CPM lock, cold component compilation) are open. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
-| [0023](../decisions/0023-hard-coding-review.md) §2 | Approve ceilings as host configuration with today's defaults. §1 is built and §3 is replaced, both through [0030](../decisions/0030-source-capabilities-leave-grundyoke.md). |
+| [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/active/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
 | [0028](../decisions/0028-retained-document-retrieval.md) ([plan 0008](../plans/active/0008-unstructured-retrieval.md)) | Review the later slices for search, OCR, and desktop citations. The reader and signed extraction are verified locally. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |
 
 ## Paused feature work
 
-**[Documents — retrieve, OCR, extract and search](../plans/active/0008-unstructured-retrieval.md).** `artifact_read` and signed extraction of retained webpages and PDF text layers are [verified locally](../plans/active/0008-unstructured-retrieval.md#verification). Thread-local search, OCR, and the desktop citation workflow under [0028](../decisions/0028-retained-document-retrieval.md) are paused.
+**Active: [documents — retrieve, OCR, extract and search](../plans/active/0008-unstructured-retrieval.md).** `artifact_read` and signed extraction of retained webpages and PDF text layers are [verified locally](../plans/active/0008-unstructured-retrieval.md#verification). Thread-local search is the next slice, followed by OCR and the desktop citation workflow under [0028](../decisions/0028-retained-document-retrieval.md).
 
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) include a [real-model handoff and replay](../plans/active/0018-context-notes-temperament.md#thread-context-acceptance) under accepted decision 0018. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
