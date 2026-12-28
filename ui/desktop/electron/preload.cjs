@@ -17,6 +17,10 @@ contextBridge.exposeInMainWorld('grundyoke', {
   saveThreadView: (id, chart, title) => ipcRenderer.invoke('grundyoke:save-thread-view', id, chart, title),
   listViews: (before, thread) => ipcRenderer.invoke('grundyoke:list-views', before, thread),
   openView: (viewId) => ipcRenderer.invoke('grundyoke:open-view', viewId),
+  diagnostics: (thread) => ipcRenderer.invoke('grundyoke:diagnostics', thread),
+  attempt: (id) => ipcRenderer.invoke('grundyoke:attempt', id),
+  exportDiagnostics: (thread, filter) => ipcRenderer.invoke('grundyoke:export-diagnostics', thread, filter),
+  copy: (text) => ipcRenderer.invoke('grundyoke:copy', text),
   openLink: (href) => ipcRenderer.invoke('grundyoke:open-link', href),
   onProgress: (callback) => {
     const handler = (_event, progress) => callback(progress);

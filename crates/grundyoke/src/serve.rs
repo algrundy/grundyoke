@@ -322,6 +322,9 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/cancel", post(cancel_run))
         .route("/threads", get(list_threads).post(create_thread))
         .route("/threads/{id}", get(get_thread))
+        .route("/threads/{id}/diagnostics", get(get_diagnostics))
+        .route("/threads/{id}/diagnostics/export", get(export_diagnostics))
+        .route("/attempts/{id}", get(get_attempt))
         .route("/threads/{id}/notes", post(add_note))
         .route("/threads/{id}/views", post(save_thread_view))
         .route("/threads/{id}/events", post(change_thread))
@@ -1731,6 +1734,39 @@ async fn get_thread(
     };
     let dir = state.config.state.clone();
     read_response(tokio::task::spawn_blocking(move || cpm::thread_inspect(&dir, &args)).await)
+}
+
+// Operator diagnostics (plan 0032): reads only, behind the same token.
+async fn get_diagnostics(
+    State(state): State<Arc<AppState>>,
+    AxumPath(thread): AxumPath<i64>,
+) -> Response {
+    let dir = state.config.state.clone();
+    read_response(tokio::task::spawn_blocking(move || cpm::diagnostics_thread(&dir, thread)).await)
+}
+
+async fn get_attempt(
+    State(state): State<Arc<AppState>>,
+    AxumPath(attempt): AxumPath<i64>,
+) -> Response {
+    let dir = state.config.state.clone();
+    read_response(
+        tokio::task::spawn_blocking(move || cpm::diagnostics_attempt(&dir, attempt)).await,
+    )
+}
+
+async fn export_diagnostics(
+    State(state): State<Arc<AppState>>,
+    AxumPath(thread): AxumPath<i64>,
+    Query(filter): Query<cpm::DiagnosticsFilter>,
+) -> Response {
+    let dir = state.config.state.clone();
+    read_response(
+        tokio::task::spawn_blocking(move || {
+            cpm::diagnostics_export(&dir, thread, &filter).map(|jsonl| json!({"jsonl": jsonl}))
+        })
+        .await,
+    )
 }
 
 async fn create_thread(

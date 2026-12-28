@@ -419,7 +419,8 @@ impl Coordinator {
                 capability_abi()
             );
             let release: ComponentRelease = serde_json::from_str(&release)?;
-            let args = args?;
+            let args =
+                args.map_err(|error| crate::diagnostics::InvalidArguments(error.to_string()))?;
             let digest = vact::parse_label(&args.input)
                 .context("input must be an artifact digest such as blake3:<64 hex>")?;
             let bytes: u64 = tx
@@ -457,7 +458,7 @@ impl Coordinator {
                     &tx,
                     attempt_id,
                     "failed",
-                    &json!({"error": format!("{error:#}")}),
+                    &crate::diagnostics::error_output(&error),
                 )?;
                 tx.commit()?;
                 bail!("attempt {attempt_id} failed: {error:#}");

@@ -1,5 +1,6 @@
 //! Thread context and notes (0018). Only admission builds context. Reruns
 //! copy the stored bytes and never reconstruct them from today's timeline.
+use crate::diagnostics::ensure_argument;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use sact::thread::{Budgets, Note, NoteRead, Temperament};
@@ -104,29 +105,29 @@ pub fn thread_note(state: &Path, thread: i64, note: &Note) -> Result<Value> {
 }
 
 fn append(db: &Connection, thread: i64, attempt: Option<i64>, note: &Note) -> Result<Value> {
-    ensure!(
+    ensure_argument!(
         db.prepare("SELECT 1 FROM threads WHERE id=?")?
             .exists([thread])?,
         "no thread {thread}"
     );
     let text = note.text.trim();
-    ensure!(
+    ensure_argument!(
         !text.is_empty() && text.chars().count() <= 1000,
         "note must be 1 to 1000 characters"
     );
-    ensure!(
+    ensure_argument!(
         attempt.is_none() || note.run.is_some(),
         "Wallace must cite a run"
     );
     if let Some(id) = note.run {
-        ensure!(
+        ensure_argument!(
             db.prepare("SELECT 1 FROM runs WHERE id=? AND thread_id=?")?
                 .exists([id, thread])?,
             "citation must belong to this thread"
         );
     }
     if let Some(id) = note.supersedes {
-        ensure!(
+        ensure_argument!(
             db.prepare(
                 "SELECT 1 FROM thread_notes WHERE id=?1 AND thread_id=?2
             AND NOT EXISTS(SELECT 1 FROM thread_notes WHERE supersedes=?1)"
@@ -162,9 +163,14 @@ pub(crate) fn tool(
         )
         .context("note tools require an active Wallace thread")?;
     if matches!(cap, Capability::NoteWrite) {
-        return append(db, thread, Some(attempt), &serde_json::from_value(args)?);
+        return append(
+            db,
+            thread,
+            Some(attempt),
+            &crate::diagnostics::parsed(serde_json::from_value(args))?,
+        );
     }
-    let args: NoteRead = serde_json::from_value(args)?;
+    let args: NoteRead = crate::diagnostics::parsed(serde_json::from_value(args))?;
     // A rerun can read its original notebook and its own new entries.
     let watermark: i64 = db.query_row(
         "SELECT json_extract(context,'$.note_watermark') FROM prompt_inputs WHERE run_id=?",
