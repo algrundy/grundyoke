@@ -91,10 +91,6 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | 07, 08, 10, 13, 14, 16, 25 | `every_capability_has_a_contract_with_its_attempt_reference`, `document_contract_rejects_invalid_pages_and_spans`, `catalogs_list_only_the_active_threads_saved_work`. The workflow test checks Unicode offsets, invalid pages, read bounds, malformed documents and mismatched receipts. | Verify thread search scope and exhausted search budgets when that capability lands. |
 | 17, 19–22, 24 | Both fitness scripts and the [completion evidence requirements](plans/README.md#completion-requires-evidence). CLI and MCP attempts are recorded in plan 0008. | Compare search and OCR measurements against host bounds. |
 
-### Cleanup review gaps
-
-[0029](decisions/0029-stabilize-existing-workflows.md) recorded two missing cases under invariants 09, 12, 13 and 16. Both now have tests: a mutation whose reply is lost (`ui/desktop/tests/wake.test.cjs`), and component work that finishes after a cancellation (`work_that_finishes_after_cancellation_records_nothing`). The live desktop demonstration is still open ([plan 0024](plans/active/0024-source-capabilities-leave.md#not-verified)).
-
 ### Further sections of INVARIANTS.md
 
 | Invariant | Coverage | Checks | Not covered |
