@@ -512,6 +512,33 @@ pub struct DiagnosticsFilter {
     pub outcome: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub thread: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
+    /// Attempts started at or after this UTC date or time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub since: Option<String>,
+    /// Attempts started before this UTC date or time.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub before: Option<String>,
+    /// Text found in a run's objective or a call's tool, arguments, output or
+    /// decision, ignoring case.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub search: Option<String>,
+    /// Only calls that used a value with no recorded source.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsourced: Option<bool>,
+}
+
+/// What "copy for review" covers: the named attempts, or a whole run.
+#[derive(Default, Debug, Clone, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DiagnosticsSelection {
+    #[serde(default)]
+    pub attempts: Vec<i64>,
+    #[serde(default)]
+    pub run: Option<i64>,
 }
 
 #[derive(Deserialize, JsonSchema)]

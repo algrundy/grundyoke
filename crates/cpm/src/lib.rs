@@ -49,6 +49,8 @@ mod bounds;
 mod components;
 mod datasets;
 mod diagnostics;
+mod diagnostics_lineage;
+mod diagnostics_review;
 mod documents;
 mod local;
 mod memory;
@@ -70,8 +72,10 @@ mod views;
 pub use components::{ArtifactLookup, lookup_artifact, read_artifact, releases};
 pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
 pub use diagnostics::{
-    DiagnosticsFilter, diagnostics_attempt, diagnostics_export, diagnostics_thread,
+    DiagnosticsFilter, DiagnosticsSelection, diagnostics_attempt, diagnostics_export,
+    diagnostics_report, diagnostics_thread,
 };
+pub use diagnostics_review::diagnostics_review;
 pub use local::{Actor, Coordinator, Refusal, Run, cancel, inspect, recover, try_inspect};
 pub use results::{dataset_catalog, result_page};
 pub use runs::{run_inspect, run_list};

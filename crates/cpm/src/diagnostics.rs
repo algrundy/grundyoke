@@ -1,4 +1,4 @@
-//! Operator diagnostics over recorded attempts (plan 0032, slices 1 and 2).
+//! Operator diagnostics over recorded attempts (plan 0032).
 //!
 //! CPM owns these records; this module only classifies and reads them. It is
 //! not a capability, so Wallace cannot call it and thread isolation holds.
@@ -16,7 +16,7 @@ use std::path::Path;
 
 use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
-pub use sact::DiagnosticsFilter;
+pub use sact::{DiagnosticsFilter, DiagnosticsSelection};
 use serde_json::{Value, json};
 
 const UNCLASSIFIED: &str = "unclassified";
@@ -193,22 +193,70 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
     Ok(())
 }
 
+/// Whether a date bound is a UTC date or time as CPM writes them.
+fn check_bound(bound: &Option<String>) -> Result<()> {
+    if let Some(text) = bound {
+        anyhow::ensure!(
+            matches!(text.len(), 10 | 19)
+                && text
+                    .bytes()
+                    .all(|b| b.is_ascii_digit() || b"-: ".contains(&b)),
+            "a date bound is YYYY-MM-DD or YYYY-MM-DD HH:MM:SS in UTC, not {text:?}"
+        );
+    }
+    Ok(())
+}
+
+/// Whether any key or value in a recorded payload contains `needle`, which is
+/// already lower case.
+fn mentions(value: &Value, needle: &str) -> bool {
+    let has = |text: &str| text.to_lowercase().contains(needle);
+    match value {
+        Value::String(text) => has(text),
+        Value::Array(items) => items.iter().any(|item| mentions(item, needle)),
+        Value::Object(map) => map
+            .iter()
+            .any(|(key, item)| has(key) || mentions(item, needle)),
+        Value::Null => false,
+        other => has(&other.to_string()),
+    }
+}
+
 fn keeps(filter: &DiagnosticsFilter, record: &Value) -> bool {
     let is = |wanted: &Option<String>, key: &str| {
         wanted
             .as_deref()
             .is_none_or(|wanted| record[key].as_str() == Some(wanted))
     };
+    let started = record["started_at"].as_str().unwrap_or_default();
     filter.run.is_none_or(|run| record["run_id"] == run)
+        && filter
+            .thread
+            .is_none_or(|thread| record["thread_id"] == thread)
         && is(&filter.tool, "tool")
         && is(&filter.status, "status")
         && is(&filter.outcome, "outcome")
         && is(&filter.class, "class")
+        && is(&filter.model, "model")
+        && filter.since.as_deref().is_none_or(|since| started >= since)
+        && filter
+            .before
+            .as_deref()
+            .is_none_or(|before| started < before)
+        && filter
+            .unsourced
+            .is_none_or(|wanted| (record["unsourced"].as_u64().unwrap_or(0) > 0) == wanted)
+        && filter.search.as_deref().is_none_or(|search| {
+            let needle = search.to_lowercase();
+            ["objective", "tool", "decision", "arguments", "output"]
+                .iter()
+                .any(|key| mentions(&record[*key], &needle))
+        })
 }
 
-/// Whole attempt records, in attempt-ID order. `filter` is a fixed condition
-/// on `a` or `r` with one integer parameter.
-fn records(db: &Connection, condition: &str, id: i64) -> Result<Vec<Value>> {
+/// Every attempt as a whole record with its lineage, in attempt-ID order.
+/// Lineage needs the earlier calls, so all of them are read before any filter.
+pub(crate) fn records(db: &Connection) -> Result<Vec<Value>> {
     let classified = if has_column(db, "outcome")? {
         "a.outcome, a.failure_class, a.started_ms, a.finished_ms"
     } else {
@@ -222,10 +270,10 @@ fn records(db: &Connection, condition: &str, id: i64) -> Result<Vec<Value>> {
     let mut statement = db.prepare(&format!(
         "SELECT a.id, a.run_id, a.capability, a.version, a.status, a.arguments, a.output,
                 a.effect, a.decision, a.policy_sha256, a.started_at, a.finished_at,
-                {classified}, {model}, r.objective
-         FROM attempts a JOIN runs r ON r.id=a.run_id WHERE {condition} ORDER BY a.id"
+                {classified}, {model}, r.objective, r.actor
+         FROM attempts a JOIN runs r ON r.id=a.run_id ORDER BY a.id"
     ))?;
-    let rows = statement.query_map(params![id], |row| {
+    let rows = statement.query_map([], |row| {
         let status: String = row.get(4)?;
         let arguments: String = row.get(5)?;
         let output: Option<String> = row.get(6)?;
@@ -262,6 +310,7 @@ fn records(db: &Connection, condition: &str, id: i64) -> Result<Vec<Value>> {
             "model": row.get::<_, Option<String>>(17)?,
             "profile_sha256": row.get::<_, Option<String>>(18)?,
             "objective": row.get::<_, String>(19)?,
+            "actor": row.get::<_, String>(20)?,
         }))
     })?;
     let mut records = rows.collect::<rusqlite::Result<Vec<_>>>()?;
@@ -285,6 +334,7 @@ fn records(db: &Connection, condition: &str, id: i64) -> Result<Vec<Value>> {
         digests.dedup();
         record["digests"] = json!(digests);
     }
+    crate::diagnostics_lineage::trace(db, &mut records)?;
     Ok(records)
 }
 
@@ -334,7 +384,7 @@ fn phases(db: &Connection, attempt: i64) -> Result<Value> {
 }
 
 /// Every whole value that looks like a SHA-256 or a labelled digest.
-fn collect_digests(value: &Value, found: &mut Vec<String>) {
+pub(crate) fn collect_digests(value: &Value, found: &mut Vec<String>) {
     match value {
         Value::String(text) => {
             let hex = text
@@ -407,22 +457,69 @@ fn summarize(records: &[Value]) -> Vec<Value> {
         .collect()
 }
 
-fn thread_records(db: &Connection, thread: i64) -> Result<Vec<Value>> {
-    anyhow::ensure!(
-        crate::threads::migrated(db)?
-            && db
-                .prepare("SELECT 1 FROM threads WHERE id=?1")?
-                .exists([thread])?,
-        "no thread {thread}"
-    );
-    records(db, "r.thread_id=?1", thread)
+fn has_threads(db: &Connection) -> Result<bool> {
+    crate::threads::migrated(db)
 }
 
-/// One thread: its runs, their attempts without payloads, and per-tool counts.
-pub fn diagnostics_thread(state: &Path, thread: i64) -> Result<Value> {
+fn known_thread(db: &Connection, thread: Option<i64>) -> Result<()> {
+    if let Some(thread) = thread {
+        anyhow::ensure!(
+            has_threads(db)?
+                && db
+                    .prepare("SELECT 1 FROM threads WHERE id=?1")?
+                    .exists([thread])?,
+            "no thread {thread}"
+        );
+    }
+    Ok(())
+}
+
+/// Every run, without its attempts.
+fn runs(db: &Connection) -> Result<Vec<Value>> {
+    let admitted = if has_threads(db)? {
+        "thread_id, model, profile_sha256"
+    } else {
+        "NULL, NULL, NULL"
+    };
+    let mut statement = db.prepare(&format!(
+        "SELECT id, objective, status, {admitted}, started_at, finished_at, result
+         FROM runs ORDER BY id"
+    ))?;
+    let rows = statement.query_map([], |row| {
+        Ok(json!({
+            "run_id": row.get::<_, i64>(0)?,
+            "objective": row.get::<_, String>(1)?,
+            "status": row.get::<_, String>(2)?,
+            "thread_id": row.get::<_, Option<i64>>(3)?,
+            "model": row.get::<_, Option<String>>(4)?,
+            "profile_sha256": row.get::<_, Option<String>>(5)?,
+            "started_at": row.get::<_, String>(6)?,
+            "finished_at": row.get::<_, Option<String>>(7)?,
+            "result": row.get::<_, Option<String>>(8)?,
+        }))
+    })?;
+    Ok(rows.collect::<rusqlite::Result<_>>()?)
+}
+
+/// Runs, their attempts without payloads, and per-tool counts, over every
+/// thread or whatever the filter narrows to. `total` is the number of
+/// attempts before filtering, so a narrowed count keeps its denominator.
+pub fn diagnostics_report(state: &Path, filter: &DiagnosticsFilter) -> Result<Value> {
+    check_bound(&filter.since)?;
+    check_bound(&filter.before)?;
     let mut db = crate::components::read_only(state)?;
     let tx = db.transaction()?;
-    let mut attempts = thread_records(&tx, thread)?;
+    known_thread(&tx, filter.thread)?;
+    let mut attempts = records(&tx)?;
+    let total = attempts.len();
+    let distinct = |key: &str| {
+        let mut found: Vec<&str> = attempts.iter().filter_map(|a| a[key].as_str()).collect();
+        found.sort_unstable();
+        found.dedup();
+        json!(found)
+    };
+    let models = distinct("model");
+    attempts.retain(|attempt| keeps(filter, attempt));
     let tools = summarize(&attempts);
     for attempt in &mut attempts {
         let error = error_text(&attempt["output"]);
@@ -437,61 +534,92 @@ pub fn diagnostics_thread(state: &Path, thread: i64) -> Result<Value> {
             fields.remove(key);
         }
     }
-    let mut statement = tx.prepare(
-        "SELECT id, objective, status, model, profile_sha256, started_at, finished_at, result
-         FROM runs WHERE thread_id=?1 ORDER BY id",
-    )?;
-    let runs = statement
-        .query_map([thread], |row| {
-            let id: i64 = row.get(0)?;
-            Ok(json!({
-                "run_id": id,
-                "objective": row.get::<_, String>(1)?,
-                "status": row.get::<_, String>(2)?,
-                "model": row.get::<_, Option<String>>(3)?,
-                "profile_sha256": row.get::<_, Option<String>>(4)?,
-                "started_at": row.get::<_, String>(5)?,
-                "finished_at": row.get::<_, Option<String>>(6)?,
-                "result": row.get::<_, Option<String>>(7)?,
-                "attempts": attempts.iter().filter(|a| a["run_id"] == id).collect::<Vec<_>>(),
-            }))
-        })?
-        .collect::<rusqlite::Result<Vec<_>>>()?;
+    let threads = if has_threads(&tx)? {
+        tx.prepare("SELECT id FROM threads ORDER BY id")?
+            .query_map([], |row| row.get::<_, i64>(0))?
+            .collect::<rusqlite::Result<Vec<_>>>()?
+    } else {
+        Vec::new()
+    };
+    // A run with no matching call is still listed when it is in scope itself.
+    let calls_only = filter.tool.is_some()
+        || filter.status.is_some()
+        || filter.outcome.is_some()
+        || filter.class.is_some()
+        || filter.unsourced.is_some();
+    let mut listed = runs(&tx)?;
+    listed.retain_mut(|run| {
+        let calls: Vec<&Value> = attempts
+            .iter()
+            .filter(|a| a["run_id"] == run["run_id"])
+            .collect();
+        let itself = !calls_only && {
+            let mut probe = run.clone();
+            probe["tool"] = Value::Null;
+            keeps(filter, &probe)
+        };
+        let keep = itself || !calls.is_empty();
+        run["attempts"] = json!(calls);
+        keep
+    });
     Ok(json!({
-        "thread_id": thread,
+        "thread_id": filter.thread,
         "as_of": crate::runs::now(&tx)?,
         "timezone": "UTC",
-        "runs": runs,
+        "filter": filter,
+        "total": total,
+        "threads": threads,
+        "models": models,
+        "runs": listed,
         "tools": tools,
     }))
 }
 
-/// One whole attempt: arguments, output, and the policy that decided it.
-pub fn diagnostics_attempt(state: &Path, attempt: i64) -> Result<Value> {
-    let mut db = crate::components::read_only(state)?;
-    let tx = db.transaction()?;
-    let mut record = records(&tx, "a.id=?1", attempt)?
-        .pop()
-        .with_context(|| format!("no attempt {attempt}"))?;
-    let policy: Option<String> = tx.query_row(
+/// One thread's report.
+pub fn diagnostics_thread(state: &Path, thread: i64) -> Result<Value> {
+    diagnostics_report(
+        state,
+        &DiagnosticsFilter {
+            thread: Some(thread),
+            ..Default::default()
+        },
+    )
+}
+
+/// The recorded source of a policy.
+pub(crate) fn policy_source(db: &Connection, attempt: i64) -> Result<Option<String>> {
+    Ok(db.query_row(
         "SELECT p.source FROM attempts a LEFT JOIN policies p ON p.sha256=a.policy_sha256
              WHERE a.id=?1",
         [attempt],
         |row| row.get(0),
-    )?;
-    record["policy"] = json!(policy);
+    )?)
+}
+
+/// One whole attempt: arguments, output, lineage, and the policy that decided it.
+pub fn diagnostics_attempt(state: &Path, attempt: i64) -> Result<Value> {
+    let mut db = crate::components::read_only(state)?;
+    let tx = db.transaction()?;
+    let mut record = records(&tx)?
+        .into_iter()
+        .find(|record| record["attempt_id"] == attempt)
+        .with_context(|| format!("no attempt {attempt}"))?;
+    record["policy"] = json!(policy_source(&tx, attempt)?);
     Ok(record)
 }
 
 /// JSON Lines: a header naming the filter and row count, then one whole
 /// attempt per line. Nothing is capped or shortened.
-pub fn diagnostics_export(state: &Path, thread: i64, filter: &DiagnosticsFilter) -> Result<String> {
+pub fn diagnostics_export(state: &Path, filter: &DiagnosticsFilter) -> Result<String> {
+    check_bound(&filter.since)?;
+    check_bound(&filter.before)?;
     let mut db = crate::components::read_only(state)?;
     let tx = db.transaction()?;
-    let mut records = thread_records(&tx, thread)?;
+    known_thread(&tx, filter.thread)?;
+    let mut records = records(&tx)?;
     records.retain(|record| keeps(filter, record));
     let header = json!({"export": {
-        "thread_id": thread,
+        "thread_id": filter.thread,
         "filter": filter,
         "rows": records.len(),
         "as_of": crate::runs::now(&tx)?,
@@ -587,10 +715,11 @@ mod tests {
         assert_eq!(report["tools"][1]["calls"].as_array().unwrap().len(), 4);
 
         let filter = DiagnosticsFilter {
+            thread: Some(1),
             class: Some("invalid_arguments".into()),
             ..Default::default()
         };
-        let export = diagnostics_export(directory.path(), 1, &filter)?;
+        let export = diagnostics_export(directory.path(), &filter)?;
         let lines: Vec<Value> = export
             .lines()
             .map(serde_json::from_str)
@@ -662,6 +791,57 @@ mod tests {
             |row| row.get(0),
         )?;
         assert_eq!(class, "runtime_error");
+        Ok(())
+    }
+
+    #[test]
+    fn the_report_spans_threads_and_filters_and_searches() -> Result<()> {
+        let (directory, db) = state()?;
+        settle(&db, 1, "propose", "failed", json!({"error":"Disk FULL"}))?;
+        settle(
+            &db,
+            2,
+            "propose",
+            "completed",
+            json!({"rows":[{"name":"Ada"}]}),
+        )?;
+        let report = |filter: DiagnosticsFilter| diagnostics_report(directory.path(), &filter);
+        let count = |report: &Value| {
+            report["tools"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|tool| tool["calls"].as_array().unwrap().len())
+                .sum::<usize>()
+        };
+
+        let all = report(DiagnosticsFilter::default())?;
+        assert_eq!((count(&all), all["total"].as_u64()), (3, Some(3)));
+        assert_eq!(all["threads"], json!([1, 2]));
+        assert_eq!(all["runs"][1]["thread_id"], 2);
+        // A tool's calls in both threads are one count.
+        assert_eq!(all["tools"][1]["calls"].as_array().unwrap().len(), 2);
+
+        for (search, found) in [("disk full", 1), ("ada", 1), ("NAME", 1), ("other", 1)] {
+            let filter = DiagnosticsFilter {
+                search: Some(search.into()),
+                ..Default::default()
+            };
+            let matched = report(filter)?;
+            assert_eq!(count(&matched), found, "{search}");
+            assert_eq!(matched["total"], 3);
+        }
+        let later = report(DiagnosticsFilter {
+            since: Some("2999-01-01".into()),
+            ..Default::default()
+        })?;
+        assert_eq!(count(&later), 0);
+        assert!(later["runs"].as_array().unwrap().is_empty());
+        let bad = DiagnosticsFilter {
+            before: Some("yesterday".into()),
+            ..Default::default()
+        };
+        assert!(report(bad).is_err());
         Ok(())
     }
 }

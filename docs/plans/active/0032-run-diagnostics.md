@@ -1,7 +1,7 @@
 # 0032 — Run diagnostics: inspect, count and export what Wallace did
 
 - Status: Accepted by the lead on 2026-12-27. Accepted is not Verified.
-- Implementation: slices 1 and 2 and the gap fixes (decision 8) built on branch `diagnostic`, not yet Verified (see below). Slices 3 to 6 not started.
+- Implementation: slices 1 and 2 and the gap fixes (decision 8) and slices 3 to 6 built on branch `diagnostic`, not yet Verified (see below).
 - Owner: development agent
 - Date: 2026-12-27
 - Decided by: the lead. The lead asked for a diagnostic dashboard to inspect, export and keep statistics on runs. A development agent wrote the details.
@@ -91,7 +91,18 @@ Each slice is usable and checked before the next starts (21).
 
 - **Gap fixes (2026-12-29).** `wallace` reports calls its runtime refuses through a hook; `Coordinator::refuse` records them. The run continues: Wallace gets two tries at a tool name, then is told to carry on without it and say so (lead, 2026-12-29). The 40-turn limit bounds a model that keeps calling. A refused call also suppresses the other calls in the same model turn. The classification trigger is now dropped and recreated at migration, so a state made by an earlier build gets the current rules.
 
+### Slices 3 to 6 (2026-12-29)
+
+- **Across threads.** `diagnostics_report` takes scope filters (thread, model, date, search) and counts what remains, beside the total recorded. `serve` has `GET /diagnostics`, `/diagnostics/export` and `POST /diagnostics/review`; the per-thread diagnostics routes are gone, so desktop and server must match. CLI: `diagnostics report`.
+- **Copy for review.** One Markdown document: ticked calls or a run, whole, with lineage, policy sources, run results, and any `fec_documentation` call of those runs. CLI: `diagnostics review`.
+- **Lineage.** For Wallace's calls, each SHA-256 or digest argument is traced to an earlier completed call of the same thread, the prompt, the admitted context, or the artifact registry. A call that echoes its own argument does not source it. Lines are drawn within a run.
+- **Search.** Case-insensitive substring over objective, tool, decision, arguments and output, in CPM.
+
 ## Known gaps
+
+- Only whole 64-digit hex values are traced. A shortened or malformed hash is not flagged.
+- A registry match means the artifact exists, not that the run was shown it.
+- Report, attempt detail and search read every recorded attempt each time. Fine at today's size; it will need indexing or paging as records grow.
 
 - A lookup of something that does not exist, such as an unknown revision, result, field or dialect, still reads `runtime_error`.
 - A call that arrives after its run has ended records no attempt.
@@ -113,6 +124,13 @@ After the gap fixes, 2026-12-29, same kind of workspace:
 - `npm run build` and `npm test` (33 tests) passed in `ui/desktop`.
 - A stand-in model drove one run that recorded an accepted call, two `invalid_arguments`, a thread-scope denial, and a `denied` attempt for the invented tool `shell_exec`. A second run called `shell_exec` three times: three `denied` attempts, then a valid call, and the run completed.
 - `component_failure`, component phases and `check_rejection` from an error are covered by unit test only.
+
+After slices 3 to 6, 2026-12-29, same kind of workspace:
+
+- `cargo test --workspace --locked` passed; `cargo clippy --workspace --all-targets` reported nothing; `check-crate-edges.py` passed.
+- `npm run build` and `npm test` (34 tests) passed in `ui/desktop`.
+- A stand-in model drove two runs in two threads. CLI and `serve` returned the cross-thread report, search, unsourced filter, export and review; `serve` refused a request without its token.
+- The view was rendered in headless Chromium from that report with a stub bridge and one added lineage link; no page errors.
 
 ## Not verified
 

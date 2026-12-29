@@ -35,6 +35,7 @@ export function duration({ took, exact }) {
 /** Whether an attempt passes the view's filter (the same fields CPM exports by). */
 export function matches(attempt, filter) {
   return (filter.run == null || attempt.run_id === filter.run)
+    && (!filter.unsourced || attempt.unsourced > 0)
     && ['tool', 'status', 'outcome', 'class'].every((key) => !filter[key] || attempt[key] === filter[key]);
 }
 
@@ -48,4 +49,44 @@ export function totals(tools) {
     }
   }
   return sum;
+}
+
+/** A local calendar date, moved by `days`, as the UTC bound CPM compares with. */
+export function utcBound(date, days = 0) {
+  const [year, month, day] = String(date ?? '').split('-').map(Number);
+  if (!year || !month || !day) return undefined;
+  return new Date(year, month - 1, day + days).toISOString().slice(0, 19).replace('T', ' ');
+}
+
+/** What "copy for review" covers: the ticked calls; else a whole chosen run
+ * when nothing else narrows the list; else the calls shown. */
+export function reviewSelection(picked, shown, filter) {
+  if (picked.length) return { attempts: picked };
+  const narrowed = ['tool', 'status', 'outcome', 'class', 'unsourced'].some((key) => filter[key]);
+  if (filter.run != null && !narrowed) return { run: filter.run };
+  return { attempts: shown.map((attempt) => attempt.attempt_id) };
+}
+
+/** Curves from the bar of the call that returned a value to the bar of each
+ * call that used it, for the calls listed together. `boxes` maps an attempt ID
+ * to its track's position. */
+export function lineagePaths(rows, boxes) {
+  const lanes = new Map(rows.map((lane) => [lane.attempt.attempt_id, lane]));
+  const paths = [];
+  for (const lane of rows) {
+    const to = lane.attempt.attempt_id;
+    const sources = new Set((lane.attempt.lineage ?? []).map((entry) => entry.from));
+    for (const from of sources) {
+      const source = lanes.get(from);
+      const a = boxes.get(from);
+      const b = boxes.get(to);
+      if (!source || !a || !b) continue;
+      const x1 = a.left + ((source.left + source.width) / 100) * a.width;
+      const y1 = a.top + a.height / 2;
+      const x2 = b.left + (lane.left / 100) * b.width;
+      const y2 = b.top + b.height / 2;
+      paths.push({ from, to, d: `M ${x1} ${y1} C ${x1 + 24} ${y1}, ${x2 - 24} ${y2}, ${x2} ${y2}` });
+    }
+  }
+  return paths;
 }
