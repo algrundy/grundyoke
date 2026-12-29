@@ -1,3 +1,4 @@
+use crate::diagnostics::{ScopeRefused, ensure_scope};
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard};
@@ -151,6 +152,14 @@ pub fn recover(state: &Path) -> Result<()> {
     Ok(())
 }
 
+/// Why the model runtime would not dispatch a call.
+pub enum Refusal {
+    /// The tool was not offered for this turn.
+    NotOffered(String),
+    /// The arguments are not a JSON object.
+    Malformed(String),
+}
+
 impl Coordinator {
     pub fn open(state: &Path, max_download_bytes: u64, host: HostConfig) -> Result<Self> {
         let host = VactHost::new(host)?;
@@ -242,6 +251,34 @@ impl Coordinator {
         Ok(())
     }
 
+    /// Records a call the model runtime refused before it reached any tool:
+    /// a name that was not offered, or arguments that are not a JSON object.
+    /// Nothing runs.
+    pub fn refuse(&self, run: &Run, tool: &str, arguments: &str, refusal: Refusal) -> Result<i64> {
+        let db = self
+            .db
+            .lock()
+            .map_err(|_| anyhow::anyhow!("CPM state lock poisoned"))?;
+        let (status, output) = match refusal {
+            Refusal::NotOffered(reason) => ("denied", serde_json::json!({"error": reason})),
+            Refusal::Malformed(reason) => (
+                "failed",
+                serde_json::json!({"error": reason, "error_kind": "invalid_arguments"}),
+            ),
+        };
+        let arguments = serde_json::from_str(arguments)
+            .unwrap_or_else(|_| serde_json::Value::String(arguments.to_owned()));
+        crate::diagnostics::record_refused(
+            &db,
+            run.id,
+            tool,
+            &arguments,
+            &self.policy_sha256,
+            status,
+            &output,
+        )
+    }
+
     /// Runs a built-in capability under CPM's lock, in one transaction that
     /// also completes the attempt. `dataset_query` runs outside the lock
     /// through [`Coordinator::query_dataset`] instead.
@@ -319,6 +356,12 @@ impl Coordinator {
                 &json!({"error": denied.to_string(), "dataset_policy": denied.evidence}),
             )?;
             bail!("attempt {attempt_id} {denied}");
+        }
+        if let Err(error) = &result
+            && error.downcast_ref::<ScopeRefused>().is_some()
+        {
+            finish_attempt(&db, attempt_id, "denied", &error_output(error))?;
+            bail!("attempt {attempt_id} denied: {error}");
         }
         if let Err(error) = &result {
             finish_attempt(&db, attempt_id, "failed", &error_output(error))?;
@@ -434,7 +477,7 @@ impl Coordinator {
                         db.query_row("SELECT thread_id FROM runs WHERE id=?", [run.id], |r| {
                             r.get(0)
                         })?;
-                    ensure!(
+                    ensure_scope!(
                         args.thread.is_none() || args.thread == own,
                         "run_list is scoped to the active thread"
                     );
@@ -445,7 +488,7 @@ impl Coordinator {
             Capability::RunInspect => {
                 let args: RunInspectArgs = parsed(serde_json::from_value(arguments))?;
                 if matches!(run.actor, Actor::Wallace) {
-                    ensure!(db.prepare("SELECT 1 FROM runs a JOIN runs b ON a.thread_id=b.thread_id WHERE a.id=? AND b.id=?")?.exists([run.id,args.run])?,
+                    ensure_scope!(db.prepare("SELECT 1 FROM runs a JOIN runs b ON a.thread_id=b.thread_id WHERE a.id=? AND b.id=?")?.exists([run.id,args.run])?,
                         "run_inspect is scoped to the active thread");
                 }
                 complete(db, attempt, |tx| runs::inspect(tx, &args))

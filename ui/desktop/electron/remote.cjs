@@ -77,6 +77,12 @@ function unknownOutcome(cause) {
   return error;
 }
 
+/** Validated filter fields as a query string. */
+function query(filter) {
+  const params = new URLSearchParams(filter);
+  return params.size ? `?${params}` : '';
+}
+
 class RemoteGrundyokeRuns {
   /**
    * @param config From configFromEnvironment (with remoteUrl + remoteTokenFile/remoteToken).
@@ -513,18 +519,20 @@ class RemoteGrundyokeRuns {
     return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}?run_offset=${offset}`)).body;
   }
 
-  async diagnostics(thread) {
-    return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}/diagnostics`)).body;
+  async diagnostics(filter) {
+    return (await this.requestJson('GET', `/diagnostics${query(filter)}`)).body;
   }
 
   async attempt(id) {
     return (await this.requestJson('GET', `/attempts/${validRunId(id, 'attempt')}`)).body;
   }
 
-  async exportDiagnostics(thread, filter) {
-    const params = new URLSearchParams(filter);
-    const query = params.size ? '?' + params : '';
-    return (await this.requestJson('GET', `/threads/${validRunId(thread, 'thread')}/diagnostics/export${query}`)).body;
+  async exportDiagnostics(filter) {
+    return (await this.requestJson('GET', `/diagnostics/export${query(filter)}`)).body;
+  }
+
+  async review(selection) {
+    return (await this.requestJson('POST', '/diagnostics/review', selection)).body;
   }
 
   async note(thread, text, supersedes) {

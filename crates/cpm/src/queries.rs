@@ -31,6 +31,8 @@
 //! next writer marks it `interrupted`, as for every other attempt, and
 //! removes the partial `.tmp` file.
 
+use crate::diagnostics::InvalidArguments;
+use crate::diagnostics::ensure_argument;
 use std::fs::{self, File};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -174,23 +176,23 @@ impl Coordinator {
             } else {
                 DEFAULT_QUERY_ROWS
             });
-            ensure!(
+            ensure_argument!(
                 (1..=MAX_QUERY_ROWS).contains(&max_rows),
                 "max_rows must be between 1 and {MAX_QUERY_ROWS}; it only limits the rows shown in this response, and save keeps every row of the result whatever max_rows is"
             );
             let timeout = args
                 .timeout_seconds
                 .unwrap_or(DEFAULT_QUERY_TIMEOUT_SECONDS);
-            ensure!(
+            ensure_argument!(
                 (1..=MAX_QUERY_TIMEOUT_SECONDS).contains(&timeout),
                 "timeout_seconds must be between 1 and {MAX_QUERY_TIMEOUT_SECONDS}"
             );
             if let Some(label) = &args.label {
-                ensure!(
+                ensure_argument!(
                     label.chars().count() <= MAX_LABEL_CHARS,
                     "label must be at most {MAX_LABEL_CHARS} characters"
                 );
-                ensure!(args.save, "label names a saved result; set save to true");
+                ensure_argument!(args.save, "label names a saved result; set save to true");
             }
             let (sql, saved_query, recorded_dialect) = match (&args.sql, &args.saved_query) {
                 (Some(sql), None) => (sql.clone(), None, None),
@@ -200,7 +202,11 @@ impl Coordinator {
                     let dialect = saved.dialect.clone();
                     (saved.sql.clone(), Some(saved), Some(dialect))
                 }
-                _ => bail!("give sql or saved_query, exactly one"),
+                _ => {
+                    return Err(
+                        InvalidArguments("give sql or saved_query, exactly one".into()).into(),
+                    );
+                }
             };
             let dialect = args
                 .dialect
@@ -217,12 +223,16 @@ impl Coordinator {
             let source = match (args.revision, args.result) {
                 (Some(revision), None) => Resolved::revision(&tx, revision)?,
                 (None, Some(result)) => Resolved::result(&self.state, &tx, result)?,
-                _ => bail!("give revision or result, exactly one"),
+                _ => {
+                    return Err(
+                        InvalidArguments("give revision or result, exactly one".into()).into(),
+                    );
+                }
             };
             let source = match args.link {
                 Some(link) => source.linked(&tx, link, args.on.clone())?,
                 None => {
-                    ensure!(
+                    ensure_argument!(
                         args.on.is_none(),
                         "on names the column a link joins on; give link as well"
                     );
@@ -476,6 +486,9 @@ fn complete(
             };
             output["error"] = json!(failure.message);
             output["code"] = json!(failure.kind);
+            if failure.kind == FailureKind::Invalid {
+                output["error_kind"] = json!("invalid_arguments");
+            }
             output["elapsed_ms"] = json!(failure.elapsed_ms);
             finish_attempt(&tx, attempt_id, status, &output)?;
             tx.commit()?;

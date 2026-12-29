@@ -113,12 +113,22 @@ The desktop reads the view and its saved result through the read-only observer. 
 
 ## Diagnostics
 
-**Diagnostics** in the header shows the selected thread's runs and tool calls ([plan 0032](../plans/active/0032-run-diagnostics.md)). Select a tool for its counts, then a count to list the calls behind it. Select a call for its whole arguments, output and policy. **Export** writes the listed calls as JSON Lines to a file you choose; it can contain source data and prompts.
+**Diagnostics** in the header shows runs and tool calls ([plan 0032](../plans/active/0032-run-diagnostics.md)).
+
+- **Scope:** this thread, all threads, or one other thread; narrow by model and date, then search objectives, tools, arguments, results and errors. Counts are over what is in scope, beside the total recorded.
+- **Calls:** select a tool for its counts, then a count to list the calls behind it. Select a call for its whole arguments, output, policy and where its hashes came from.
+- **Lines** join a call that returned a hash or digest to a later call in the same run that used it. **Unsourced** means the value was in no earlier result of the thread, prompt, thread context or artifact registry. Review it; it is not proof of fabrication.
+- **Copy for review** / **Save review:** the ticked calls, a chosen run, or the calls listed, as one Markdown file with whole arguments, results, policy and the run's source documentation.
+- **Export** writes the listed calls as JSON Lines.
+
+Reviews and exports can contain source data and prompts.
 
 In remote mode the server must be built from the same revision. From the CLI:
 
 ```
 grundyoke --state DIR diagnostics thread 1
+grundyoke --state DIR diagnostics report --search sha256
 grundyoke --state DIR diagnostics attempt 145
 grundyoke --state DIR diagnostics export --thread 1 --class invalid_arguments > calls.jsonl
+grundyoke --state DIR diagnostics review --run 24 > review.md
 ```

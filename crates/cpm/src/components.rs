@@ -338,7 +338,7 @@ impl Coordinator {
         let requested_version = args.as_ref().ok().and_then(|args| args.version.clone());
         // Prefer an approved release; an unapproved match is still selected so
         // the policy records why it was refused.
-        let (release_id, version, status, effect, release, abi) = tx
+        let found = tx
             .query_row(
                 "SELECT id, version, status, effect, release, abi FROM component_releases
                  WHERE tool=?1 AND (?2 IS NULL OR version=?2)
@@ -355,11 +355,36 @@ impl Coordinator {
                     ))
                 },
             )
-            .optional()?
-            .with_context(|| match &requested_version {
-                Some(version) => format!("no registered release of {tool} has version {version}"),
-                None => format!("unknown Grundyoke capability {tool}"),
-            })?;
+            .optional()?;
+        let Some((release_id, version, status, effect, release, abi)) = found else {
+            let registered = tx
+                .prepare("SELECT 1 FROM component_releases WHERE tool=?1")?
+                .exists([tool])?;
+            // Nothing runs, and the call is still recorded.
+            let (status, error) = match &requested_version {
+                Some(version) if registered => (
+                    "failed",
+                    json!({"error": format!("no registered release of {tool} has version {version}"),
+                           "error_kind": "invalid_arguments"}),
+                ),
+                _ => (
+                    "denied",
+                    json!({"error": format!("unknown Grundyoke capability {tool}")}),
+                ),
+            };
+            let message = error["error"].as_str().unwrap_or_default().to_owned();
+            let attempt_id = crate::diagnostics::record_refused(
+                &tx,
+                run_id,
+                tool,
+                &arguments,
+                self.component_policy_sha256.as_str(),
+                status,
+                &error,
+            )?;
+            tx.commit()?;
+            bail!("attempt {attempt_id} {status}: {message}");
+        };
         tx.execute(
             "INSERT INTO attempts(run_id, capability, version, arguments, effect, policy_sha256, status)
              VALUES(?1, ?2, ?3, ?4, ?5, ?6, 'queued')",
@@ -421,8 +446,11 @@ impl Coordinator {
             let release: ComponentRelease = serde_json::from_str(&release)?;
             let args =
                 args.map_err(|error| crate::diagnostics::InvalidArguments(error.to_string()))?;
-            let digest = vact::parse_label(&args.input)
-                .context("input must be an artifact digest such as blake3:<64 hex>")?;
+            let digest = vact::parse_label(&args.input).map_err(|_| {
+                crate::diagnostics::InvalidArguments(
+                    "input must be an artifact digest such as blake3:<64 hex>".into(),
+                )
+            })?;
             let bytes: u64 = tx
                 .query_row(
                     "SELECT bytes FROM artifacts WHERE digest=?1",
@@ -430,21 +458,29 @@ impl Coordinator {
                     |row| row.get(0),
                 )
                 .optional()?
-                .with_context(|| format!("Grundyoke holds no artifact {}", args.input))?;
+                .ok_or_else(|| {
+                    crate::diagnostics::InvalidArguments(format!(
+                        "Grundyoke holds no artifact {}",
+                        args.input
+                    ))
+                })?;
             let accepts = &release.descriptor.accepts;
             let contract = match args.contract {
                 Some(contract) => ContractId::declared(contract)?,
                 None if accepts.len() == 1 => accepts.iter().next().cloned().expect("one contract"),
-                None => bail!(
-                    "contract is required; this release accepts {}",
-                    accepts
-                        .iter()
-                        .map(ContractId::as_str)
-                        .collect::<Vec<_>>()
-                        .join(", ")
-                ),
+                None => {
+                    return Err(crate::diagnostics::InvalidArguments(format!(
+                        "contract is required; this release accepts {}",
+                        accepts
+                            .iter()
+                            .map(ContractId::as_str)
+                            .collect::<Vec<_>>()
+                            .join(", ")
+                    ))
+                    .into());
+                }
             };
-            ensure!(
+            crate::diagnostics::ensure_argument!(
                 accepts.contains(&contract),
                 "this release does not accept {}",
                 contract.as_str()
@@ -535,7 +571,12 @@ impl Coordinator {
                         failure_code=?1 WHERE attempt_id=?2",
                     params![error["code"].as_str(), attempt_id],
                 )?;
-                finish_attempt(&tx, attempt_id, "failed", &json!({"error": error}))?;
+                let output = json!({
+                    "error": error,
+                    "error_kind": "component_failure",
+                    "component": failed_component(&tx, attempt_id, error["code"].as_str().unwrap_or_default())?,
+                });
+                finish_attempt(&tx, attempt_id, "failed", &output)?;
                 tx.commit()?;
                 bail!(
                     "attempt {attempt_id} failed: {}: {}",
@@ -601,6 +642,69 @@ impl Coordinator {
         })
         .await
         .context("CPM worker ended unexpectedly")?
+    }
+}
+
+/// What failed, for diagnostics: the release, its source, the kind of
+/// failure and a fixed remedy for that kind.
+fn failed_component(db: &Connection, attempt_id: i64, code: &str) -> Result<Value> {
+    let source = if crate::sources::installed(db)? {
+        "r.source"
+    } else {
+        "NULL"
+    };
+    let (component_id, version, artifact, source): (String, String, String, Option<String>) = db
+        .query_row(
+            &format!(
+                "SELECT r.component_id, r.version, r.artifact_digest, {source}
+                 FROM component_calls c JOIN component_releases r ON r.id=c.release_id
+                 WHERE c.attempt_id=?1"
+            ),
+            [attempt_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+    let (kind, remedy) = failure_kind(code);
+    Ok(
+        json!({"component_id": component_id, "version": version, "artifact_digest": artifact,
+              "source": source, "kind": kind, "remedy": remedy}),
+    )
+}
+
+fn failure_kind(code: &str) -> (&'static str, &'static str) {
+    match code {
+        "fuel_exhausted" => (
+            "limit",
+            "Give it a smaller input, or approve a release with more fuel within the host ceiling.",
+        ),
+        "invocation_timeout" => (
+            "timeout",
+            "Give it a smaller input, or approve a release with a longer deadline within the host ceiling.",
+        ),
+        "component_trap" => (
+            "trap",
+            "The component crashed. Report it to its publisher with the input digest.",
+        ),
+        "unfinished_output" | "invalid_document_text" => (
+            "bad_output",
+            "The component produced unusable output. It needs a fixed release.",
+        ),
+        "output_publication_failed" => (
+            "host",
+            "Grundyoke could not store the output. Check free space and permissions, then retry.",
+        ),
+        "artifact_verification_failed"
+        | "compile_failed"
+        | "compiled_cache_poisoned"
+        | "component_instantiation_failed"
+        | "input_changed"
+        | "invalid_invocation_limit" => (
+            "host",
+            "Grundyoke could not load or start it. Check the registered release and its files.",
+        ),
+        _ => (
+            "guest",
+            "The component reported this itself. Check that the input matches its contract.",
+        ),
     }
 }
 

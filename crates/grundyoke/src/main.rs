@@ -198,23 +198,73 @@ enum Command {
 enum DiagnosticsCommand {
     /// Runs, attempts, and per-tool counts of one thread.
     Thread { thread: i64 },
-    /// One whole attempt, with its arguments, output, and policy.
+    /// The same across every thread, narrowed or searched.
+    Report {
+        #[command(flatten)]
+        filter: DiagnosticsFlags,
+    },
+    /// One whole attempt, with its arguments, output, lineage, and policy.
     Attempt { attempt: i64 },
     /// JSON Lines: a header, then one whole attempt per line.
     Export {
-        #[arg(long)]
-        thread: i64,
+        #[command(flatten)]
+        filter: DiagnosticsFlags,
+    },
+    /// Selected attempts, or a whole run, as one Markdown document.
+    Review {
+        #[arg(long = "attempt", required_unless_present = "run")]
+        attempts: Vec<i64>,
         #[arg(long)]
         run: Option<i64>,
-        #[arg(long)]
-        tool: Option<String>,
-        #[arg(long)]
-        status: Option<String>,
-        #[arg(long)]
-        outcome: Option<String>,
-        #[arg(long)]
-        class: Option<String>,
     },
+}
+
+#[derive(clap::Args)]
+struct DiagnosticsFlags {
+    #[arg(long)]
+    thread: Option<i64>,
+    #[arg(long)]
+    run: Option<i64>,
+    #[arg(long)]
+    tool: Option<String>,
+    #[arg(long)]
+    status: Option<String>,
+    #[arg(long)]
+    outcome: Option<String>,
+    #[arg(long)]
+    class: Option<String>,
+    #[arg(long)]
+    model: Option<String>,
+    /// UTC, YYYY-MM-DD or "YYYY-MM-DD HH:MM:SS".
+    #[arg(long)]
+    since: Option<String>,
+    /// UTC; attempts started before this.
+    #[arg(long)]
+    before: Option<String>,
+    /// Text in objectives, tools, arguments, outputs or decisions.
+    #[arg(long)]
+    search: Option<String>,
+    /// Only calls that used a value with no recorded source.
+    #[arg(long)]
+    unsourced: Option<bool>,
+}
+
+impl DiagnosticsFlags {
+    fn filter(&self) -> cpm::DiagnosticsFilter {
+        cpm::DiagnosticsFilter {
+            thread: self.thread,
+            run: self.run,
+            tool: self.tool.clone(),
+            status: self.status.clone(),
+            outcome: self.outcome.clone(),
+            class: self.class.clone(),
+            model: self.model.clone(),
+            since: self.since.clone(),
+            before: self.before.clone(),
+            search: self.search.clone(),
+            unsourced: self.unsourced,
+        }
+    }
 }
 
 #[derive(Subcommand)]
@@ -364,25 +414,23 @@ async fn main() -> Result<()> {
                 DiagnosticsCommand::Thread { thread } => {
                     print_json(&cpm::diagnostics_thread(&cli.state, *thread)?)
                 }
+                DiagnosticsCommand::Report { filter } => {
+                    print_json(&cpm::diagnostics_report(&cli.state, &filter.filter())?)
+                }
                 DiagnosticsCommand::Attempt { attempt } => {
                     print_json(&cpm::diagnostics_attempt(&cli.state, *attempt)?)
                 }
-                DiagnosticsCommand::Export {
-                    thread,
-                    run,
-                    tool,
-                    status,
-                    outcome,
-                    class,
-                } => {
-                    let filter = cpm::DiagnosticsFilter {
+                DiagnosticsCommand::Export { filter } => {
+                    let text = cpm::diagnostics_export(&cli.state, &filter.filter())?;
+                    std::io::stdout().write_all(text.as_bytes())?;
+                    Ok(())
+                }
+                DiagnosticsCommand::Review { attempts, run } => {
+                    let selection = cpm::DiagnosticsSelection {
+                        attempts: attempts.clone(),
                         run: *run,
-                        tool: tool.clone(),
-                        status: status.clone(),
-                        outcome: outcome.clone(),
-                        class: class.clone(),
                     };
-                    let text = cpm::diagnostics_export(&cli.state, *thread, &filter)?;
+                    let text = cpm::diagnostics_review(&cli.state, &selection)?;
                     std::io::stdout().write_all(text.as_bytes())?;
                     Ok(())
                 }
@@ -680,6 +728,20 @@ async fn execute(
                     &prompt,
                     style.as_deref(),
                     move |turn| selector.select(turn),
+                    {
+                        let coordinator = coordinator.clone();
+                        let run = run.clone();
+                        move |call: wallace::Refused| {
+                            let refusal = if call.malformed {
+                                cpm::Refusal::Malformed(call.reason)
+                            } else {
+                                cpm::Refusal::NotOffered(call.reason)
+                            };
+                            coordinator
+                                .refuse(&run, &call.tool, &call.arguments, refusal)
+                                .map(|_| ())
+                        }
+                    },
                 )
                 .await
                 .and_then(|answer| {

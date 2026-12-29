@@ -14,7 +14,7 @@ const { GrundyokeRuns, validRunId, configFromEnvironment } = require('./grundyok
 const { RemoteGrundyokeRuns } = require('./remote.cjs');
 
 const { validateChange } = require('./thread-change.cjs');
-const { validateFilter } = require('./diagnostics-filter.cjs');
+const { validateFilter, validateSelection } = require('./diagnostics-filter.cjs');
 const bundleRoot = path.join(__dirname, '..', 'dist');
 const appUrl = 'grundyoke://app/';
 let mainWindow = null;
@@ -168,25 +168,37 @@ app.whenReady().then(() => {
     fromWindow(event);
     return runs.openView(viewId);
   });
-  ipcMain.handle('grundyoke:diagnostics', (event, id) => {
+  ipcMain.handle('grundyoke:diagnostics', (event, filter) => {
     fromWindow(event);
-    return runs.diagnostics(threadId(id));
+    return runs.diagnostics(validateFilter(filter));
   });
   ipcMain.handle('grundyoke:attempt', (event, id) => {
     fromWindow(event);
     return runs.attempt(validRunId(id, 'attempt'));
   });
-  // The operator chooses where an export is written; it can hold source data.
-  ipcMain.handle('grundyoke:export-diagnostics', async (event, id, filter) => {
-    fromWindow(event);
-    const thread = threadId(id);
-    const { jsonl } = await runs.exportDiagnostics(thread, validateFilter(filter));
-    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
-      defaultPath: `grundyoke-thread-${thread}.jsonl`
-    });
+  // The operator chooses where a file is written; it can hold source data.
+  const saveChosen = async (name, text) => {
+    const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, { defaultPath: name });
     if (canceled || !filePath) return null;
-    fs.writeFileSync(filePath, jsonl, { mode: 0o600 });
-    return { path: filePath, rows: JSON.parse(jsonl.slice(0, jsonl.indexOf('\n'))).export.rows };
+    fs.writeFileSync(filePath, text, { mode: 0o600 });
+    return filePath;
+  };
+  ipcMain.handle('grundyoke:export-diagnostics', async (event, filter) => {
+    fromWindow(event);
+    const clean = validateFilter(filter);
+    const { jsonl } = await runs.exportDiagnostics(clean);
+    const path = await saveChosen(clean.thread ? `grundyoke-thread-${clean.thread}.jsonl` : 'grundyoke-calls.jsonl', jsonl);
+    return path && { path, rows: JSON.parse(jsonl.slice(0, jsonl.indexOf('\n'))).export.rows };
+  });
+  ipcMain.handle('grundyoke:review', async (event, selection, to) => {
+    fromWindow(event);
+    const { markdown } = await runs.review(validateSelection(selection));
+    if (to === 'clipboard') {
+      clipboard.writeText(markdown);
+      return { characters: markdown.length };
+    }
+    const path = await saveChosen('grundyoke-review.md', markdown);
+    return path && { path, characters: markdown.length };
   });
   ipcMain.handle('grundyoke:copy', (event, text) => {
     fromWindow(event);

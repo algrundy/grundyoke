@@ -322,8 +322,9 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/runs/{id}/cancel", post(cancel_run))
         .route("/threads", get(list_threads).post(create_thread))
         .route("/threads/{id}", get(get_thread))
-        .route("/threads/{id}/diagnostics", get(get_diagnostics))
-        .route("/threads/{id}/diagnostics/export", get(export_diagnostics))
+        .route("/diagnostics", get(get_diagnostics))
+        .route("/diagnostics/export", get(export_diagnostics))
+        .route("/diagnostics/review", post(review_diagnostics))
         .route("/attempts/{id}", get(get_attempt))
         .route("/threads/{id}/notes", post(add_note))
         .route("/threads/{id}/views", post(save_thread_view))
@@ -1739,10 +1740,24 @@ async fn get_thread(
 // Operator diagnostics (plan 0032): reads only, behind the same token.
 async fn get_diagnostics(
     State(state): State<Arc<AppState>>,
-    AxumPath(thread): AxumPath<i64>,
+    Query(filter): Query<cpm::DiagnosticsFilter>,
 ) -> Response {
     let dir = state.config.state.clone();
-    read_response(tokio::task::spawn_blocking(move || cpm::diagnostics_thread(&dir, thread)).await)
+    read_response(tokio::task::spawn_blocking(move || cpm::diagnostics_report(&dir, &filter)).await)
+}
+
+// A POST only because a selection can outgrow a URL; it changes nothing.
+async fn review_diagnostics(
+    State(state): State<Arc<AppState>>,
+    Json(selection): Json<cpm::DiagnosticsSelection>,
+) -> Response {
+    let dir = state.config.state.clone();
+    read_response(
+        tokio::task::spawn_blocking(move || {
+            cpm::diagnostics_review(&dir, &selection).map(|text| json!({"markdown": text}))
+        })
+        .await,
+    )
 }
 
 async fn get_attempt(
@@ -1757,13 +1772,12 @@ async fn get_attempt(
 
 async fn export_diagnostics(
     State(state): State<Arc<AppState>>,
-    AxumPath(thread): AxumPath<i64>,
     Query(filter): Query<cpm::DiagnosticsFilter>,
 ) -> Response {
     let dir = state.config.state.clone();
     read_response(
         tokio::task::spawn_blocking(move || {
-            cpm::diagnostics_export(&dir, thread, &filter).map(|jsonl| json!({"jsonl": jsonl}))
+            cpm::diagnostics_export(&dir, &filter).map(|jsonl| json!({"jsonl": jsonl}))
         })
         .await,
     )

@@ -1,5 +1,7 @@
 //! Saved presentations. A successful view_save receipt is the durable view.
 
+use crate::diagnostics::ensure_argument;
+use crate::diagnostics::ensure_scope;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
 use sact::{MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
@@ -7,7 +9,7 @@ use serde_json::{Value, json};
 
 pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64) -> Result<Value> {
     let title = args.title.trim();
-    ensure!(
+    ensure_argument!(
         !title.is_empty() && title.chars().count() <= 120,
         "view title must contain 1 to 120 characters"
     );
@@ -19,7 +21,7 @@ pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64)
         )
         .optional()?
         .with_context(|| format!("no saved result {}", args.result))?;
-    ensure!(
+    ensure_argument!(
         (1..=MAX_VIEW_ROWS).contains(&rows),
         "a view requires 1 to {MAX_VIEW_ROWS} rows; save a bounded result with dataset_query"
     );
@@ -32,7 +34,7 @@ pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64)
     };
     let spec = match args.kind {
         ViewKind::Bar => {
-            ensure!(
+            ensure_argument!(
                 args.source.is_none() && args.target.is_none() && args.detail.is_none(),
                 "bar charts take label and value columns"
             );
@@ -49,14 +51,14 @@ pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64)
                 .as_str()
                 .context("saved result column has no SQL type")?;
             let base = kind.split('(').next().unwrap_or(kind);
-            ensure!(
+            ensure_argument!(
                 base.ends_with("INT") || matches!(base, "DECIMAL" | "FLOAT" | "DOUBLE" | "REAL"),
                 "the bar value column must be numeric, found {kind}"
             );
             json!({"kind": "bar", "label": label, "value": value})
         }
         ViewKind::Connections => {
-            ensure!(
+            ensure_argument!(
                 args.label.is_none() && args.value.is_none(),
                 "connection graphs take source, target, and optional detail columns"
             );
@@ -104,7 +106,7 @@ pub(crate) fn catalog(
         args.thread.is_none_or(|id| id > 0),
         "thread must be positive"
     );
-    ensure!(
+    ensure_scope!(
         scope.is_none() || args.thread.is_none() || args.thread == scope,
         "view_catalog is scoped to the active thread"
     );
@@ -120,7 +122,7 @@ pub(crate) fn catalog(
         WHERE a.capability='view_save' AND a.status='completed' AND (?1 IS NULL OR {thread}=?1)"
     );
     if let Some(id) = args.view {
-        ensure!(
+        ensure_argument!(
             id > 0 && args.before.is_none(),
             "supply a positive view ID without before"
         );
@@ -298,7 +300,7 @@ pub fn thread_save_view(
             &tx,
             attempt,
             failure,
-            &json!({"error":format!("{error:#}")}),
+            &crate::diagnostics::error_output(error),
         )?;
         tx.execute(
             "UPDATE runs SET status='failed',finished_at=CURRENT_TIMESTAMP,result=? WHERE id=?",

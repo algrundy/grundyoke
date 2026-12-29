@@ -14,9 +14,10 @@
 //!
 //! Timestamps are SQLite `CURRENT_TIMESTAMP` values, in UTC.
 
+use crate::diagnostics::ensure_argument;
 use std::path::Path;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result};
 use rusqlite::{Connection, OptionalExtension, params};
 use sact::contract::{self, Reference};
 use sact::{
@@ -43,7 +44,7 @@ pub fn run_inspect(state: &Path, args: &RunInspectArgs) -> Result<Value> {
 
 pub(crate) fn list(db: &Connection, args: &RunListArgs) -> Result<Value> {
     let limit = args.limit.unwrap_or(DEFAULT_RUN_LIST);
-    ensure!(
+    ensure_argument!(
         (1..=MAX_RUN_LIST).contains(&limit),
         "limit must be between 1 and {MAX_RUN_LIST}"
     );
@@ -117,7 +118,7 @@ pub(crate) fn list(db: &Connection, args: &RunListArgs) -> Result<Value> {
 pub(crate) fn inspect(db: &Connection, args: &RunInspectArgs) -> Result<Value> {
     let offset = args.attempt_offset.unwrap_or(0);
     let limit = args.attempt_limit.unwrap_or(DEFAULT_RUN_ATTEMPTS);
-    ensure!(
+    ensure_argument!(
         (1..=MAX_RUN_ATTEMPTS).contains(&limit),
         "attempt_limit must be between 1 and {MAX_RUN_ATTEMPTS}"
     );

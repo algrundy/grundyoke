@@ -1,10 +1,10 @@
 # 0032 — Run diagnostics: inspect, count and export what Wallace did
 
-- Status: Proposed. The lead directed implementation of slices 1 and 2 on 2026-12-27; acceptance is still the lead's to record.
-- Implementation: slices 1 and 2 built on branch `diagnostic`, not yet Verified (see below). Slices 3 to 6 not started.
+- Status: Accepted by the lead on 2026-12-27. Accepted is not Verified.
+- Implementation: slices 1 and 2 and the gap fixes (decision 8) and slices 3 to 6 built on branch `diagnostic`, not yet Verified (see below).
 - Owner: development agent
 - Date: 2026-12-27
-- Decided by: pending. The lead asked for a diagnostic dashboard to inspect, export and keep statistics on runs. A development agent wrote the details.
+- Decided by: the lead. The lead asked for a diagnostic dashboard to inspect, export and keep statistics on runs. A development agent wrote the details.
 - Subsystems: `cpm` (read-only queries), `grundyoke` CLI and `serve`, `ui/desktop`
 - Invariants: 08, 09, 10, 12, 14, 15, 16, 20, 21, 25, 26
 - Builds on: [0007](../../decisions/0007-electron-desktop.md), [0009](../../decisions/0009-saved-results-and-query-executors.md), [0014](../../decisions/0014-remote-wallace-execution.md), [0018](../../decisions/0018-thread-centric-analytics.md)
@@ -40,6 +40,12 @@ Policy allowed most of these calls. "Failed" alone does not say what went wrong,
    - **Search** over objectives, arguments, results and errors.
 6. **Export** of the filtered attempts as JSON Lines, one attempt per line, with run, thread, model and artifact digests. The export records its filter and row count. Nothing is silently capped.
 7. **The same from the CLI** (10).
+
+8. **Gaps are closed before the next slices** (lead, 2026-12-29), so counts across threads are not built on misfiled records.
+   - **Refused calls are recorded.** A tool name that does not exist or was not offered is a `denied` attempt, whether CPM or the model runtime refused it. Nothing runs either way.
+   - **Failed checks** that return as errors are `check_rejection` with outcome `rejected`. A request outside the run's thread is a denial.
+   - **`component_failure`** is its own class. The record names the component, version, artifact digest, source, kind of failure, error, and a remedy. The remedy is fixed text per kind, written in code. A remedy suggested by Wallace would be shown as his and is not built.
+   - **Times** are stored in UTC and shown in the viewer's zone with the zone named. Exports stay UTC. Component calls show queued, executing and committing times.
 
 ## Slices
 
@@ -83,12 +89,25 @@ Each slice is usable and checked before the next starts (21).
 - **Surfaces.** `grundyoke diagnostics thread|attempt|export`; `GET /threads/{id}/diagnostics`, `/threads/{id}/diagnostics/export`, `/attempts/{id}`; the desktop's Diagnostics button.
 - **Export.** The first line records the filter and row count; each later line is one whole attempt.
 
+- **Gap fixes (2026-12-29).** `wallace` reports calls its runtime refuses through a hook; `Coordinator::refuse` records them. The run continues: Wallace gets two tries at a tool name, then is told to carry on without it and say so (lead, 2026-12-29). The 40-turn limit bounds a model that keeps calling. A refused call also suppresses the other calls in the same model turn. The classification trigger is now dropped and recreated at migration, so a state made by an earlier build gets the current rules.
+
+### Slices 3 to 6 (2026-12-29)
+
+- **Across threads.** `diagnostics_report` takes scope filters (thread, model, date, search) and counts what remains, beside the total recorded. `serve` has `GET /diagnostics`, `/diagnostics/export` and `POST /diagnostics/review`; the per-thread diagnostics routes are gone, so desktop and server must match. CLI: `diagnostics report`.
+- **Copy for review.** One Markdown document: ticked calls or a run, whole, with lineage, policy sources, run results, and any `fec_documentation` call of those runs. CLI: `diagnostics review`.
+- **Lineage.** For Wallace's calls, each SHA-256 or digest argument is traced to an earlier completed call of the same thread, the prompt, the admitted context, or the artifact registry. A call that echoes its own argument does not source it. Lines are drawn within a run.
+- **Search.** Case-insensitive substring over objective, tool, decision, arguments and output, in CPM.
+
 ## Known gaps
 
-- `check_rejection` comes only from a result that reports `rejected` (today, `fec_propose_table`). Other checks that fail as errors are `runtime_error`.
-- `invalid_arguments` covers argument parsing, source digests, row limits and notes. Other argument checks still read `runtime_error`. Component guest failures are `runtime_error`.
-- A call to an unknown component tool records no attempt, so it is not shown.
-- Times are not recorded for queue or execution phases.
+- Only whole 64-digit hex values are traced. A shortened or malformed hash is not flagged.
+- A registry match means the artifact exists, not that the run was shown it.
+- Report, attempt detail and search read every recorded attempt each time. Fine at today's size; it will need indexing or paging as records grow.
+
+- A lookup of something that does not exist, such as an unknown revision, result, field or dialect, still reads `runtime_error`.
+- A call that arrives after its run has ended records no attempt.
+- Built-in tools have no queue, so they record start and finish only.
+- Rows recorded before a fix keep the class they were given.
 
 ## Verification
 
@@ -99,7 +118,23 @@ In a development agent's Linux workspace (Rust 1.100.1, DuckDB 1.5.3), 2026-12-2
 - A stand-in model endpoint drove `grundyoke wallace` for two runs of one thread: 10 attempts, 6 `invalid_arguments`, 4 `accepted`, all with millisecond times. CLI and `serve` returned them; `serve` refused a request without its token.
 - The view was rendered in headless Chromium from those records, with the desktop bridge replaced by a stub.
 
+After the gap fixes, 2026-12-29, same kind of workspace:
+
+- `cargo test --workspace --locked` passed; clippy on `cpm`, `grundyoke` and `wallace` with all targets reported nothing.
+- `npm run build` and `npm test` (33 tests) passed in `ui/desktop`.
+- A stand-in model drove one run that recorded an accepted call, two `invalid_arguments`, a thread-scope denial, and a `denied` attempt for the invented tool `shell_exec`. A second run called `shell_exec` three times: three `denied` attempts, then a valid call, and the run completed.
+- `component_failure`, component phases and `check_rejection` from an error are covered by unit test only.
+
+After slices 3 to 6, 2026-12-29, same kind of workspace:
+
+- `cargo test --workspace --locked` passed; `cargo clippy --workspace --all-targets` reported nothing; `check-crate-edges.py` passed.
+- `npm run build` and `npm test` (34 tests) passed in `ui/desktop`.
+- A stand-in model drove two runs in two threads. CLI and `serve` returned the cross-thread report, search, unsourced filter, export and review; `serve` refused a request without its token.
+- The view was rendered in headless Chromium from that report with a stub bridge and one added lineage link; no page errors.
+
 ## Not verified
+
+- A real failing component.
 
 - The view inside Electron, local or remote, including the save dialog and clipboard.
 - Migration of the real Smackstation state, and the Committee Master session that slice 1 names as its proof.

@@ -258,6 +258,9 @@ function outcome({ runId, code, signal, stdout, stderrTail, report, reportError 
   return { status: recorded.status, runId, answer, error, receipt: recorded };
 }
 
+/** Validated filter fields as `--key=value` arguments. */
+const flags = (filter) => Object.entries(filter).map(([key, value]) => `--${key}=${value}`);
+
 class GrundyokeRuns {
   /**
    * @param config From configFromEnvironment.
@@ -465,24 +468,32 @@ class GrundyokeRuns {
     return this.readJson([...this.stateArgs(), 'thread', 'show', String(validRunId(thread, 'thread')), '--run-offset', String(offset)]);
   }
 
-  diagnostics(thread) {
-    return this.readJson([...this.stateArgs(), 'diagnostics', 'thread', String(validRunId(thread, 'thread'))]);
+  diagnostics(filter) {
+    return this.readJson([...this.stateArgs(), 'diagnostics', 'report', ...flags(filter)]);
   }
 
   attempt(id) {
     return this.readJson([...this.stateArgs(), 'diagnostics', 'attempt', String(validRunId(id, 'attempt'))]);
   }
 
-  /** JSON Lines is not one JSON document, so this does not use readJson. */
-  exportDiagnostics(thread, filter) {
-    const args = [...this.stateArgs(), 'diagnostics', 'export', '--thread', String(validRunId(thread, 'thread'))];
-    for (const [key, value] of Object.entries(filter)) args.push(`--${key}=${value}`);
+  /** JSON Lines and Markdown are not one JSON document, so these do not use readJson. */
+  readText(args) {
     return new Promise((resolve, reject) => {
       execFile(this.config.binary, args, { env: this.env, maxBuffer: MAX_REPORT_BYTES, timeout: INSPECT_TIMEOUT_MS },
         (error, stdout, stderr) => error
           ? reject(new Error(stderr.trim() || error.message))
-          : resolve({ jsonl: stdout }));
+          : resolve(stdout));
     });
+  }
+
+  async exportDiagnostics(filter) {
+    return { jsonl: await this.readText([...this.stateArgs(), 'diagnostics', 'export', ...flags(filter)]) };
+  }
+
+  async review({ attempts, run }) {
+    const args = [...this.stateArgs(), 'diagnostics', 'review', ...attempts.map((id) => `--attempt=${id}`)];
+    if (run != null) args.push(`--run=${run}`);
+    return { markdown: await this.readText(args) };
   }
 
   note(thread, text, supersedes) {
