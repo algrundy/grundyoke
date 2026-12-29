@@ -72,7 +72,7 @@ pub use cruntime::vact::{DEFAULT_LIMITS, HostConfig, HostStats};
 pub use diagnostics::{
     DiagnosticsFilter, diagnostics_attempt, diagnostics_export, diagnostics_thread,
 };
-pub use local::{Actor, Coordinator, Run, cancel, inspect, recover, try_inspect};
+pub use local::{Actor, Coordinator, Refusal, Run, cancel, inspect, recover, try_inspect};
 pub use results::{dataset_catalog, result_page};
 pub use runs::{run_inspect, run_list};
 pub use threads::{Admission, Prompt, thread_change, thread_inspect, thread_list, thread_new};

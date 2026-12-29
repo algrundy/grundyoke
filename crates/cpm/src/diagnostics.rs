@@ -7,14 +7,15 @@
 //! that settles an attempt, millisecond times, an `outcome`
 //! (`accepted`, `rejected`, `denied`, `error`) and a `failure_class`. A tool
 //! reports through its output: `result.status = "rejected"` for a failed
-//! check, and `error_kind = "invalid_arguments"` for arguments it refused.
+//! check, or an `error_kind` of `invalid_arguments`, `check_rejection` or
+//! `component_failure`. Classes are assigned by code, never by a model.
 //! Rows recorded before this stay NULL and read as `unclassified`.
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 pub use sact::DiagnosticsFilter;
 use serde_json::{Value, json};
 
@@ -39,6 +40,31 @@ impl std::fmt::Display for InvalidArguments {
 
 impl std::error::Error for InvalidArguments {}
 
+/// A deterministic check refused what was asked: the data, not the call, is
+/// wrong. Classified as `check_rejection`.
+#[derive(Debug)]
+pub(crate) struct CheckRejected(pub String);
+
+impl std::fmt::Display for CheckRejected {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for CheckRejected {}
+
+/// A request for something outside the run's thread. Recorded as `denied`.
+#[derive(Debug)]
+pub(crate) struct ScopeRefused(pub String);
+
+impl std::fmt::Display for ScopeRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ScopeRefused {}
+
 /// Marks a failure to parse a tool's arguments as the caller's:
 /// `parsed(serde_json::from_value(arguments))?`.
 pub(crate) fn parsed<T>(result: serde_json::Result<T>) -> Result<T> {
@@ -54,13 +80,62 @@ macro_rules! ensure_argument {
 }
 pub(crate) use ensure_argument;
 
+macro_rules! ensure_check {
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err($crate::diagnostics::CheckRejected(format!($($message)+)).into());
+        }
+    };
+}
+pub(crate) use ensure_check;
+
+macro_rules! ensure_scope {
+    ($condition:expr, $($message:tt)+) => {
+        if !$condition {
+            return Err($crate::diagnostics::ScopeRefused(format!($($message)+)).into());
+        }
+    };
+}
+pub(crate) use ensure_scope;
+
+const TOOL_NAME_CHARS: usize = 200;
+
+/// Records a call that never reached a tool. The name comes from a model, so
+/// it is stripped of control characters and bounded.
+pub(crate) fn record_refused(
+    db: &Connection,
+    run_id: i64,
+    tool: &str,
+    arguments: &Value,
+    policy_sha256: &str,
+    status: &str,
+    output: &Value,
+) -> Result<i64> {
+    let name: String = tool
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(TOOL_NAME_CHARS)
+        .collect();
+    let decision = (status == "denied")
+        .then(|| output["error"].as_str())
+        .flatten();
+    db.execute(
+        "INSERT INTO attempts(run_id, capability, version, arguments, effect, policy_sha256, decision)
+         VALUES(?1, ?2, '-', ?3, 'none', ?4, ?5)",
+        params![run_id, name, arguments.to_string(), policy_sha256, decision],
+    )?;
+    let attempt_id = db.last_insert_rowid();
+    crate::local::finish_attempt(db, attempt_id, status, output)?;
+    Ok(attempt_id)
+}
+
 /// The recorded output of a failed attempt.
 pub(crate) fn error_output(error: &anyhow::Error) -> Value {
     let mut output = json!({"error": format!("{error:#}")});
-    if error.chain().any(|cause| cause.is::<InvalidArguments>())
-        || error.downcast_ref::<InvalidArguments>().is_some()
-    {
+    if error.downcast_ref::<InvalidArguments>().is_some() {
         output["error_kind"] = json!("invalid_arguments");
+    } else if error.downcast_ref::<CheckRejected>().is_some() {
+        output["error_kind"] = json!("check_rejection");
     }
     output
 }
@@ -79,8 +154,11 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
             ))?;
         }
     }
+    // Dropped and recreated so a state made by an earlier build gets the
+    // current rules.
     db.execute_batch(
-        "CREATE TRIGGER IF NOT EXISTS attempts_timed AFTER INSERT ON attempts
+        "DROP TRIGGER IF EXISTS attempts_classified;
+         CREATE TRIGGER IF NOT EXISTS attempts_timed AFTER INSERT ON attempts
          BEGIN
            UPDATE attempts SET started_ms=CAST(unixepoch('subsec')*1000 AS INTEGER) WHERE id=NEW.id;
          END;
@@ -93,6 +171,8 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
                            ELSE CAST(unixepoch('subsec')*1000 AS INTEGER) END,
              outcome = CASE
                WHEN NEW.status='denied' THEN 'denied'
+               WHEN NEW.status='failed' AND json_valid(NEW.output)
+                 AND json_extract(NEW.output,'$.error_kind')='check_rejection' THEN 'rejected'
                WHEN NEW.status<>'completed' THEN 'error'
                WHEN json_valid(NEW.output) AND json_extract(NEW.output,'$.result.status')='rejected'
                  THEN 'rejected'
@@ -103,8 +183,9 @@ pub(crate) fn migrate(db: &Connection) -> Result<()> {
                  CASE WHEN json_valid(NEW.output) AND json_extract(NEW.output,'$.result.status')='rejected'
                    THEN 'check_rejection' END
                WHEN NEW.status<>'failed' THEN 'unclassified'
-               WHEN json_valid(NEW.output) AND json_extract(NEW.output,'$.error_kind')='invalid_arguments'
-                 THEN 'invalid_arguments'
+               WHEN json_valid(NEW.output) AND json_extract(NEW.output,'$.error_kind')
+                 IN ('invalid_arguments','check_rejection','component_failure')
+                 THEN json_extract(NEW.output,'$.error_kind')
                ELSE 'runtime_error' END
            WHERE id=NEW.id;
          END;",
@@ -185,6 +266,18 @@ fn records(db: &Connection, condition: &str, id: i64) -> Result<Vec<Value>> {
     })?;
     let mut records = rows.collect::<rusqlite::Result<Vec<_>>>()?;
     for record in &mut records {
+        record["phases"] = phases(db, record["attempt_id"].as_i64().unwrap_or_default())?;
+        for (text, utc) in [
+            ("started_at", "started_utc"),
+            ("finished_at", "finished_utc"),
+        ] {
+            // CPM writes UTC without a zone; say so where it leaves CPM.
+            record[utc] = json!(
+                record[text]
+                    .as_str()
+                    .map(|at| format!("{}Z", at.replace(' ', "T")))
+            );
+        }
         let mut digests = Vec::new();
         collect_digests(&record["arguments"], &mut digests);
         collect_digests(&record["output"], &mut digests);
@@ -193,6 +286,51 @@ fn records(db: &Connection, condition: &str, id: i64) -> Result<Vec<Value>> {
         record["digests"] = json!(digests);
     }
     Ok(records)
+}
+
+/// How long a component call waited for a slot, ran in it, and took to
+/// commit. Built-in tools have no queue and record none; a phase that did not
+/// happen is left out.
+fn phases(db: &Connection, attempt: i64) -> Result<Value> {
+    if !db
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='component_calls'")?
+        .exists([])?
+    {
+        return Ok(Value::Null);
+    }
+    let between = |from: &str, to: &str| {
+        format!(
+            "CAST(round((unixepoch({to},'subsec')-unixepoch({from},'subsec'))*1000) AS INTEGER)"
+        )
+    };
+    let found = db
+        .query_row(
+            &format!(
+                "SELECT {}, {}, {} FROM component_calls WHERE attempt_id=?1",
+                between("admitted_at", "started_at"),
+                between("started_at", "released_at"),
+                between("released_at", "finished_at"),
+            ),
+            [attempt],
+            |row| {
+                Ok([
+                    row.get::<_, Option<i64>>(0)?,
+                    row.get::<_, Option<i64>>(1)?,
+                    row.get::<_, Option<i64>>(2)?,
+                ])
+            },
+        )
+        .optional()?;
+    Ok(match found {
+        None => Value::Null,
+        Some(spans) => json!(
+            ["queued", "executing", "committing"]
+                .into_iter()
+                .zip(spans)
+                .filter_map(|(name, ms)| ms.map(|ms| json!({"name": name, "ms": ms.max(0)})))
+                .collect::<Vec<_>>()
+        ),
+    })
 }
 
 /// Every whole value that looks like a SHA-256 or a labelled digest.
@@ -461,6 +599,69 @@ mod tests {
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[1]["output"]["error"], "parse: unknown field `table`");
         assert!(diagnostics_thread(directory.path(), 9).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn failed_checks_refused_calls_and_component_phases_are_recorded() -> Result<()> {
+        let (directory, db) = state()?;
+        let check = error_output(&anyhow::Error::from(CheckRejected("key repeats".into())));
+        settle(&db, 1, "link", "failed", check)?;
+        let component = json!({"error":{"code":"fuel_exhausted"},"error_kind":"component_failure"});
+        let call = settle(&db, 1, "convert", "failed", component)?;
+        db.execute_batch("PRAGMA foreign_keys=OFF")?;
+        db.execute(
+            "INSERT INTO component_calls(attempt_id,release_id,input_digest,input_bytes,input_contract,
+                 admitted_at,started_at,released_at,finished_at)
+             VALUES(?1,1,'d',0,'c','2026-12-29T10:00:00.000Z','2026-12-29T10:00:00.250Z',
+                 '2026-12-29T10:00:01.250Z',NULL)",
+            [call],
+        )?;
+        // A name from a model is bounded and stripped of control characters.
+        let name = format!("shell\n{}", "x".repeat(500));
+        let refused = record_refused(
+            &db,
+            1,
+            &name,
+            &json!({}),
+            "",
+            "denied",
+            &json!({"error":"unknown tool"}),
+        );
+        let refused = refused?;
+
+        let report = diagnostics_thread(directory.path(), 1)?;
+        let attempts = &report["runs"][0]["attempts"];
+        assert_eq!(attempts[1]["outcome"], "rejected");
+        assert_eq!(attempts[1]["class"], "check_rejection");
+        assert_eq!(attempts[2]["class"], "component_failure");
+        assert_eq!(
+            attempts[2]["phases"],
+            json!([{"name":"queued","ms":250},{"name":"executing","ms":1000}])
+        );
+        assert_eq!(attempts[3]["attempt_id"], refused);
+        assert_eq!(attempts[3]["class"], "policy_denial");
+        let tool = attempts[3]["tool"].as_str().unwrap();
+        assert!(tool.starts_with("shellx") && tool.chars().count() == TOOL_NAME_CHARS);
+        Ok(())
+    }
+
+    #[test]
+    fn an_older_trigger_is_replaced() -> Result<()> {
+        let (_directory, db) = state()?;
+        db.execute_batch(
+            "DROP TRIGGER attempts_classified;
+             CREATE TRIGGER attempts_classified AFTER UPDATE OF status ON attempts
+             BEGIN SELECT 1; END;",
+        )?;
+        migrate(&db)?;
+        let id = settle(&db, 1, "t", "failed", json!({"error":"disk"}))?;
+        let class: String = db.query_row(
+            "SELECT failure_class FROM attempts WHERE id=?1",
+            [id],
+            |row| row.get(0),
+        )?;
+        assert_eq!(class, "runtime_error");
         Ok(())
     }
 }

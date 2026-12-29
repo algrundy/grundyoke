@@ -4,7 +4,7 @@
   // Read-only; CPM classifies and counts.
   import { onMount } from 'svelte';
   import { lanes, duration, matches, totals } from './diagnostics.js';
-  import { recordedTime } from './format.js';
+  import { zonedTime } from './format.js';
 
   let { bridge, thread } = $props();
   let report = $state(null);
@@ -67,7 +67,7 @@
     <div>
       <h2>Thread {thread ?? '—'}</h2>
       {#if report}
-        <p>{report.runs.length} runs · {sum.calls} tool calls · as of {report.as_of} {report.timezone}</p>
+        <p>{report.runs.length} runs · {sum.calls} tool calls · as of {zonedTime(report.as_of)}</p>
       {/if}
     </div>
     <div class="actions">
@@ -122,7 +122,7 @@
     <div class="split">
       <div class="timeline">
         {#each groups as { run, lanes: rows } (run.run_id)}
-          <h3>Thread {thread} › Run {run.run_id}<small>{run.model ?? ''} · {recordedTime(run.started_at)}</small></h3>
+          <h3>Thread {thread} › Run {run.run_id}<small>{run.model ?? ''} · {zonedTime(run.started_at)}</small></h3>
           {#each rows as lane (lane.attempt.attempt_id)}
             <button class="lane" class:current={detail?.attempt_id === lane.attempt.attempt_id} onclick={() => void open(lane.attempt.attempt_id)} title={lane.attempt.error ?? ''}>
               <span class="name">#{lane.attempt.attempt_id} {lane.attempt.tool}</span>
@@ -149,7 +149,15 @@
             <dt>Class</dt><dd>{detail.class ?? '—'}</dd>
             <dt>Decision</dt><dd>{detail.decision ?? '—'}</dd>
             <dt>Model</dt><dd>{detail.model ?? '—'}</dd>
-            <dt>Started</dt><dd>{recordedTime(detail.started_at)}</dd>
+            <dt>Started</dt><dd>{zonedTime(detail.started_at)}</dd>
+            <dt>Finished</dt><dd>{zonedTime(detail.finished_at) || '—'}</dd>
+            {#if detail.phases?.length}<dt>Phases</dt><dd>{detail.phases.map((phase) => `${phase.name} ${phase.ms} ms`).join(' · ')}</dd>{/if}
+            {#if detail.output?.component}
+              {@const part = detail.output.component}
+              <dt>Component</dt><dd>{part.component_id} {part.version}{part.source ? ` from ${part.source}` : ''}</dd>
+              <dt>Failure</dt><dd>{part.kind}</dd>
+              <dt>Remedy</dt><dd>{part.remedy}</dd>
+            {/if}
           </dl>
           {#each [['Arguments', detail.arguments], ['Output', detail.output]] as [label, value] (label)}
             <h4>{label}<button onclick={() => void copy(value)}>Copy</button></h4>

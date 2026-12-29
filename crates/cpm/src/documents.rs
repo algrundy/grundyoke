@@ -1,5 +1,6 @@
 //! Validate normalized document artifacts and resolve citations through CPM's component receipts.
 
+use crate::diagnostics::ensure_argument;
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, ensure};
@@ -59,7 +60,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<DocumentText> {
 }
 
 pub(crate) fn read(state: &Path, db: &Connection, args: ArtifactReadArgs) -> Result<Value> {
-    ensure!(
+    ensure_argument!(
         (1..=MAX_READ_CHARS).contains(&args.length),
         "length must be between 1 and {MAX_READ_CHARS}"
     );
@@ -80,7 +81,7 @@ pub(crate) fn read(state: &Path, db: &Connection, args: ArtifactReadArgs) -> Res
         .with_context(|| format!("document has no page {}", args.page))?;
     let mut characters = page.text.chars();
     if let Some(previous) = args.offset.checked_sub(1) {
-        ensure!(
+        ensure_argument!(
             characters.nth(previous).is_some(),
             "offset exceeds page length"
         );

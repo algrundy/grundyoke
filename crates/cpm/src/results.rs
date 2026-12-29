@@ -15,6 +15,7 @@
 //! results is not implemented; that retention policy is the human lead's
 //! decision.
 
+use crate::diagnostics::ensure_argument;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
@@ -232,7 +233,10 @@ pub(crate) fn catalog(
             }
             Ok(listed)
         }
-        _ => bail!("give at most one of revision, result, and link"),
+        _ => Err(crate::diagnostics::InvalidArguments(
+            "give at most one of revision, result, and link".into(),
+        )
+        .into()),
     }
 }
 
@@ -314,7 +318,7 @@ fn detail(state: &Path, db: &Connection, id: i64) -> Result<Value> {
 /// A page of a saved result in saved order.
 pub(crate) fn page(state: &Path, db: &Connection, args: &ResultPageArgs) -> Result<Value> {
     let limit = args.limit.unwrap_or(DEFAULT_RESULT_PAGE);
-    ensure!(
+    ensure_argument!(
         (1..=MAX_RESULT_PAGE).contains(&limit),
         "limit must be between 1 and {MAX_RESULT_PAGE}"
     );
@@ -352,7 +356,7 @@ pub(crate) fn save_query(
     scope: Option<i64>,
 ) -> Result<Value> {
     let name = args.name.trim();
-    ensure!(
+    ensure_argument!(
         !name.is_empty() && name.chars().count() <= MAX_NAME_CHARS,
         "name must be 1 to {MAX_NAME_CHARS} characters"
     );
@@ -370,7 +374,7 @@ pub(crate) fn save_query(
             Some(_) => format!("no attempt {} in this thread", args.attempt),
             None => format!("no attempt {}", args.attempt),
         })?;
-    ensure!(
+    ensure_argument!(
         capability == sact::Capability::DatasetQuery.name() && status == "completed",
         "attempt {} is a {status} {capability} attempt; save the statement of a completed dataset_query",
         args.attempt

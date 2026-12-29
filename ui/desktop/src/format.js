@@ -14,6 +14,15 @@ export function recordedTime(text) {
   return Number.isNaN(date.getTime()) ? text : date.toLocaleString();
 }
 
+/** The same time in the viewer's zone, with the zone named. */
+export function zonedTime(text) {
+  if (!text) return '';
+  const date = new Date(recordedTimestamp(text));
+  return Number.isNaN(date.getTime()) ? text : date.toLocaleString(undefined, {
+    year: 'numeric', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZoneName: 'short'
+  });
+}
+
 function recordedTimestamp(text) {
   if (typeof text !== 'string' || !text) return NaN;
   const normalized = text.replace(' ', 'T');

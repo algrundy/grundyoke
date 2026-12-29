@@ -47,7 +47,7 @@ systemctl --user daemon-reload
 systemctl --user enable --now grundyoke-serve.service
 ```
 
-- **Deploy new code:** push to `incoming`, run `git reset --hard incoming`, then `DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke`, then `systemctl --user restart grundyoke-serve`. A restart drains an active run first (up to 300 s).
+- **Deploy new code:** from the Mac, `scripts/push-smackstation.sh [branch]` does this, backing up the state first. By hand: push to `incoming`, run `git reset --hard incoming`, then `DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke`, then `systemctl --user restart grundyoke-serve`. A restart drains an active run first (up to 300 s).
 - **Check it:** `systemctl --user status grundyoke-serve`. Logs: `journalctl --user -u grundyoke-serve -f`. During a run, `systemd-inhibit --list` shows `grundyoke serve … Wallace run N is active`. The journal logs `sleep inhibitor held`, `released`, or `refused`. A refused lock leaves the run going, but unprotected.
 - **Stop it (drain):** `systemctl --user stop grundyoke-serve`.
 - Lingering is enabled for `smackman` (2026-12-24). The user unit starts at boot and runs with no login session.

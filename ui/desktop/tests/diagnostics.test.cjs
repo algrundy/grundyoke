@@ -22,5 +22,7 @@ test('lanes mark whole-second records as approximate and keep attempt order', as
 test('the export filter accepts only CPM filter fields', () => {
   assert.deepEqual(validateFilter({ run: 2, tool: 'fec_profile', class: '' }), { run: 2, tool: 'fec_profile' });
   assert.throws(() => validateFilter({ state: '/tmp' }));
-  assert.throws(() => validateFilter({ tool: 'a b' }));
+  assert.deepEqual(validateFilter({ tool: 'functions/run me' }), { tool: 'functions/run me' });
+  assert.throws(() => validateFilter({ tool: 'a\nb' }));
+  assert.throws(() => validateFilter({ class: 'a b' }));
 });

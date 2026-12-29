@@ -24,6 +24,7 @@
 //! digest of the joined source-line pairs. Because published revisions
 //! never change, an explicit recheck can compare the recomputed digest.
 
+use crate::diagnostics::ensure_check;
 use std::path::Path;
 
 use anyhow::{Context, Result, ensure};
@@ -737,7 +738,7 @@ pub(crate) fn link(
     right_field: &str,
     attempt: i64,
 ) -> Result<Value> {
-    ensure!(
+    ensure_check!(
         left_revision != right_revision || left_field != right_field,
         "linking {left_field} of revision {left_revision} to itself relates every row only to itself"
     );
@@ -745,13 +746,13 @@ pub(crate) fn link(
     let right = side(tx, right_revision)?;
     let left_index = field_index(&left, left_field)?;
     field_index(&right, right_field)?;
-    ensure!(
+    ensure_check!(
         right.definition.key.as_deref() == Some(right_field),
         "a many-to-one link must target the key of {} ({}), not {right_field}",
         right.definition.name,
         right.definition.key.as_deref().unwrap_or("no key declared")
     );
-    ensure!(
+    ensure_check!(
         left.scope == right.scope,
         "revision {} is cycle {} but revision {} is cycle {}; link the snapshot of the same cycle",
         left.id,
@@ -763,12 +764,12 @@ pub(crate) fn link(
     let right_distinct = right
         .distinct_keys
         .context("right revision has no distinct key count")?;
-    ensure!(
+    ensure_check!(
         right_rows == right_distinct,
         "revision {} has {right_rows} rows but {right_distinct} distinct {right_field} values",
         right.id
     );
-    ensure!(
+    ensure_check!(
         left.definition.fields[left_index].field_type
             == right.definition.fields[field_index(&right, right_field)?].field_type,
         "link fields must have the same declared type"

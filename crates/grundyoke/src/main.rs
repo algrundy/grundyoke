@@ -680,6 +680,20 @@ async fn execute(
                     &prompt,
                     style.as_deref(),
                     move |turn| selector.select(turn),
+                    {
+                        let coordinator = coordinator.clone();
+                        let run = run.clone();
+                        move |call: wallace::Refused| {
+                            let refusal = if call.malformed {
+                                cpm::Refusal::Malformed(call.reason)
+                            } else {
+                                cpm::Refusal::NotOffered(call.reason)
+                            };
+                            coordinator
+                                .refuse(&run, &call.tool, &call.arguments, refusal)
+                                .map(|_| ())
+                        }
+                    },
                 )
                 .await
                 .and_then(|answer| {
