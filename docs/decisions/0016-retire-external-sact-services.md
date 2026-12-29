@@ -2,7 +2,7 @@
 
 - Status: **Accepted** by the human lead on 2026-12-23, after the removal was verified. The direction (drop the external Sact services dependency, keep the internal `sact` crate) was set by the lead on 2026-12-22. The details were written by a development agent. See the lead's note on future services under [Acceptance](#acceptance).
 - Date: 2026-12-22
-- Decided by: human lead. The removal slice below was directed through [plan 0019](../plans/active/0019-gemini-handoff.md), task 5, on 2026-12-23.
+- Decided by: human lead. The removal slice below was directed through [plan 0019](../plans/completed/0019-gemini-handoff.md), task 5, on 2026-12-23.
 - Supersedes the Sact bullet of [0004](0004-external-components-and-services.md) and decision 8 of [0012](0012-capability-contract-in-grundyoke.md).
 
 ## Context
@@ -64,7 +64,7 @@ Keeping it means maintaining a Valle-shaped protocol and a second registration p
 
 ## Removal (directed 2026-12-23 through plan 0019)
 
-The checklist above was carried out on branch `isolation`. Evidence: [plan 0019, task 5](../plans/active/0019-gemini-handoff.md#task-5-evidence).
+The checklist above was carried out on branch `isolation`. Evidence: [plan 0019, task 5](../plans/completed/0019-gemini-handoff.md#task-5-evidence).
 
 - **Removed:**
   - `capability::service` and its two Valle golden tests;

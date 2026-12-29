@@ -1,10 +1,10 @@
 # Gemini assignment — 4 then 5
 
-- Status: **active.** On 2026-12-23 the human lead handed this assignment to Claude, working on the `isolation` branch rather than a `gemini-config-services` worktree. Plan 0020's commits (catalog isolation, the 0022 proposal) are on the same branch, so "leave Claude's catalog filters and registry alone" holds by construction. Progress and evidence are below the assignment.
+- Status: **completed.** Closed 2026-12-29: the lead judged this complete. Items listed as not verified stay unverified. History: On 2026-12-23 the human lead handed this assignment to Claude, working on the `isolation` branch rather than a `gemini-config-services` worktree. Plan 0020's commits (catalog isolation, the 0022 proposal) are on the same branch, so "leave Claude's catalog filters and registry alone" holds by construction. Progress and evidence are below the assignment.
 
 Start from the local `thread-viewer` tip including plan 0018 in a separate worktree on `gemini-config-services`. Read AGENTS.md and follow its reading order, checks and decision threshold. Do not push, merge, deploy or change live state. Leave Claude's catalog filters and registry alone. Record progress and evidence here, one commit per reviewable change.
 
-## 4. Review hard-coded behavior under [0020](../completed/0020-transient-data-configurable-tools.md)
+## 4. Review hard-coded behavior under [0020](0020-transient-data-configurable-tools.md)
 
 1. Inventory every follow-up at the end of the decision. Record file and symbol, current behavior, owner and rationale. Separate safeguards, operator choices and decisions Wallace can make from returned metadata. Read 0008, 0009 and 0019 before changing queries.
 2. Start with FEC wording in `crates/wallace/src/lib.rs`. Move source-specific guidance to capability descriptions or metadata. Preserve the quoted-history and handoff instructions. Demonstrate a non-FEC question and an FEC one. Confirm new preamble digests and unchanged old receipts.

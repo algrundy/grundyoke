@@ -21,13 +21,13 @@ On this Mac with DuckDB in target/debug/deps and DUCKDB_DOWNLOAD_LIB=1, workspac
 - Separate, automated real Electron window on the Mac with a temporary state and scripted endpoint. Opened thread 1 with runs 1 and 2, submitted a human note, clicked Rerun #2 and confirmed run 3 replayed the original request. Checked page width at 850 pixels. This did not check every small-screen interaction.
 - Smackstation SSH returned “No route to host”. No new deployment, remote window or live 32B inference verified. The earlier 4810 deployment evidence belongs to [plan 0016](../completed/0016-thread-viewer.md). The forecast cannot know future answer sizes. Real handoff quality, labeled metrics, grundy-sim writer changes and transfer remain open.
 
-Separate assignments go to [Gemini](0019-gemini-handoff.md) and [Claude](0020-claude-handoff.md).
+Separate assignments go to [Gemini](../completed/0019-gemini-handoff.md) and [Claude](../completed/0020-claude-handoff.md).
 
 Both fitness scripts passed on the Mac. The edge check covered 12 crates, and the link check covered 468 relative links.
 
 ## Thread context acceptance
 
-The lead accepted decision 0018, including its thread-local notepad and deterministic history selection. All five slices are present. For the other slices see [thread records](0015-threads.md#verification), [viewer and summary snapshots](../completed/0016-thread-viewer.md#verification), [profile controls](../completed/0017-thread-controls.md#verification) and [catalog isolation](0020-claude-handoff.md#task-3-evidence).
+The lead accepted decision 0018, including its thread-local notepad and deterministic history selection. All five slices are present. For the other slices see [thread records](0015-threads.md#verification), [viewer and summary snapshots](../completed/0016-thread-viewer.md#verification), [profile controls](../completed/0017-thread-controls.md#verification) and [catalog isolation](../completed/0020-claude-handoff.md#task-3-evidence).
 
 The desktop receipt now has **What Wallace received**. Open an earlier prompt to read the reply or failure carried into the run. A reduced entry contains the prompt, status and references. The same receipt shows the notes available at admission, any handoff and the original run ID for a replay. The raw receipt remains available for inspection.
 

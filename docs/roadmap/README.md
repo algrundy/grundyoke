@@ -14,20 +14,22 @@ Last updated 2026-12-26.
 | [0028](../decisions/0028-retained-document-retrieval.md) ([plan 0008](../plans/active/0008-unstructured-retrieval.md)) | Review the later slices for search, OCR, and desktop citations. The reader and signed extraction are verified locally. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |
 
+Proposed 2026-12-29 and waiting on choices: [0034](../decisions/0034-gaps-found-dogfooding.md) (dogfooding gaps, the next stabilization work), [0035](../decisions/0035-running-on-other-hosts.md) (other hosts and cloud) and [0036](../decisions/0036-contributor-setup-and-what-work-needs.md) (contributor setup).
+
 ## Paused feature work
 
 **Active: [documents — retrieve, OCR, extract and search](../plans/active/0008-unstructured-retrieval.md).** `artifact_read` and signed extraction of retained webpages and PDF text layers are [verified locally](../plans/active/0008-unstructured-retrieval.md#verification). Thread-local search is the next slice, followed by OCR and the desktop citation workflow under [0028](../decisions/0028-retained-document-retrieval.md).
 
 [Context, reruns, notes and temperament](../plans/active/0018-context-notes-temperament.md) include a [real-model handoff and replay](../plans/active/0018-context-notes-temperament.md#thread-context-acceptance) under accepted decision 0018. The [fixture experiment](../experiments/E-0001-temperament.md) tests selection only. Decision 0015 is accepted. Labeled outcomes and real model validation remain open.
 
-- [Claude, 3 then 7](../plans/active/0020-claude-handoff.md): catalog isolation (3) is verified and is on branch `isolation`. Capability sources (7): [0022](../decisions/0022-capability-sources-component-only.md) accepted 2026-12-23. The [local source slice](../plans/completed/0021-capability-sources.md#verification) is verified on `capability-sources` and can publish the documents plan’s PDF extractor. Remote transport, revocation and key rotation remain deferred.
-- [4 then 5](../plans/active/0019-gemini-handoff.md), handed from Gemini to Claude on 2026-12-23 and worked on branch `isolation`: the 0020 hard-coding review (4) is inventoried. The preamble no longer names a source, and the remaining changes are Proposed in [0023](../decisions/0023-hard-coding-review.md). The external service path is removed (5) and [verified](../plans/active/0019-gemini-handoff.md#task-5-evidence).
+- [Claude, 3 then 7](../plans/completed/0020-claude-handoff.md): catalog isolation (3) is verified and is on branch `isolation`. Capability sources (7): [0022](../decisions/0022-capability-sources-component-only.md) accepted 2026-12-23. The [local source slice](../plans/completed/0021-capability-sources.md#verification) is verified on `capability-sources` and can publish the documents plan’s PDF extractor. Remote transport, revocation and key rotation remain deferred.
+- [4 then 5](../plans/completed/0019-gemini-handoff.md), handed from Gemini to Claude on 2026-12-23 and worked on branch `isolation`: the 0020 hard-coding review (4) is inventoried. The preamble no longer names a source, and the remaining changes are Proposed in [0023](../decisions/0023-hard-coding-review.md). The external service path is removed (5) and [verified](../plans/completed/0019-gemini-handoff.md#task-5-evidence).
 
 ## Backlog
 
 [0006 full-cycle donor ranking](../plans/backlog/0006-full-cycle-donor-ranking.md).
 
-[Plan 0023, Smackstation power policy](../plans/active/0023-smackstation-power-policy.md) stays open for two live checks: a run that outlasts the 30-minute threshold, and which port did the wake. [0025](../decisions/0025-smackstation-power-policy.md) was accepted 2026-12-24 as an opt-in setup for a local Linux box, with no scheduled wake.
+[Plan 0023, Smackstation power policy](../plans/backlog/0023-smackstation-power-policy.md) is in the backlog with two live checks left: a run that outlasts the 30-minute threshold, and which port did the wake. [0025](../decisions/0025-smackstation-power-policy.md) was accepted 2026-12-24 as an opt-in setup for a local Linux box, with no scheduled wake.
 
 Closed 2026-12-27: [0003 FEC INDIV through Vact](../plans/completed/0003-fec-indiv-through-vact.md), replaced by plan 0024.
 

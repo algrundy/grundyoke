@@ -14,4 +14,5 @@ Documents are split by purpose ([decision 0021](decisions/0021-documentation-str
 | [research/](research/) | Hypotheses and methodology, written before an experiment. | Designing an experiment or a research feature. |
 | [experiments/](experiments/) | Empirical results: what ran, on which state and model, what was observed. | Comparing models, temperaments, or prompts; citing evidence. |
 | [runbooks/](runbooks/) | Operational procedures: desktop, remote, workflow, and one runbook per component. | Running, operating, or changing a component. |
+| [views/](views/README.md) | What each desktop screen shows and which file draws it. | Changing or reading the UI. |
 | [assets/](assets/) | Images used by the docs. | — |

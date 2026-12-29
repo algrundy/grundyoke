@@ -1,6 +1,6 @@
 # 0023 — Smackstation power policy (0025)
 
-- Status: **active.** Slices 1–3 are built and verified live. The lead installed the timer and wired WoL on 2026-12-24. Slice 1's long-run protection and a wake proven to come over the wire are still open. The lead revised 0025 the same day: there is no slice 4 (scheduled wake), and the setup is opt-in for a local Linux box.
+- Status: **backlog** (moved 2026-12-29 at the lead's direction: largely done, low priority). Slices 1–3 are built and verified live. The lead installed the timer and wired WoL on 2026-12-24. Slice 1's long-run protection and a wake proven to come over the wire are still open. The lead revised 0025 the same day: there is no slice 4 (scheduled wake), and the setup is opt-in for a local Linux box.
 - Owner: development agent (Claude Code), directed by the human lead on 2026-12-24 (30 minutes; a busy GPU counts; Ethernet connected). Slice 2 followed the lead's report that "it sleeps but a prompt won't wake it".
 - Decision: [0025](../../decisions/0025-smackstation-power-policy.md) (Accepted 2026-12-24). It builds on accepted [0024](../../decisions/0024-smackstation-service-and-wake.md).
 - Runbook: [Remote Wallace execution, power policy](../../runbooks/remote.md#power-policy-sleep-when-idle-wake-on-demand).
