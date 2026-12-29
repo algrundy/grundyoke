@@ -205,7 +205,7 @@ Use versioned TOML for human temperament files. Keep the default neutral. The ap
 
 ## Slice 4: catalog isolation (directed 2026-12-23 through plan 0020)
 
-The lead directed slice 4 in the [Claude assignment](../plans/active/0020-claude-handoff.md). A development agent implemented it as section 4 reads, without changing the explicit-ID rule. The accepted implementation follows these rules.
+The lead directed slice 4 in the [Claude assignment](../plans/completed/0020-claude-handoff.md). A development agent implemented it as section 4 reads, without changing the explicit-ID rule. The accepted implementation follows these rules.
 
 - **Ownership.** Saved work belongs to the thread of the run whose attempt saved it. A human summary view therefore belongs to the thread it summarizes.
 - **Results by explicit ID** stay usable across threads under normal policy, as section 4 says. That covers `dataset_catalog {result}`, `result_page`, `dataset_query {result}`, and `view_save` over such a result.

@@ -38,7 +38,7 @@ Wallace calls `dataset_catalog` and queries what it finds, without downloading a
 - say what rows are grouped by and what numbers measure;
 - describe a column by the title `dataset_catalog` documents for it, and a value as what the source reported: a reported name is not an identified person.
 
-The preamble names no source. What a source's values mean is in its tool's description (for example `fec_search` says an INDIV `NAME` is a name as the filer reported it) and in the column titles the catalog takes from the retained documentation. See [plan 0019](../../plans/active/0019-gemini-handoff.md#task-4-inventory).
+The preamble names no source. What a source's values mean is in its tool's description (for example `fec_search` says an INDIV `NAME` is a name as the filer reported it) and in the column titles the catalog takes from the retained documentation. See [plan 0019](../../plans/completed/0019-gemini-handoff.md#task-4-inventory).
 
 For the second question it typically saves the matching contributions (`save: true`), then queries the saved result by ID, grouped by state.
 

@@ -65,7 +65,7 @@ Facts found on 2026-12-24:
   2. Desktop self-wake.
   3. Wired WoL.
 
-  All three are built and verified live in [plan 0023](../plans/active/0023-smackstation-power-policy.md). There is no fourth slice.
+  All three are built and verified live in [plan 0023](../plans/backlog/0023-smackstation-power-policy.md). There is no fourth slice.
 - Checks: unit tests for the script's decision function (each signal alone keeps the box awake), for `idle_seconds`, and for the desktop's wake. The rest is live evidence on Smackstation. The suspend itself can't run in CI, and that gap is in the [invariant map](../invariant-checks.md).
 - Removal: disable the timer, delete the script, units and config, and drop the wake settings from the launcher. The box returns to always on. Grundyoke itself only loses `idle_seconds`, which can stay, since it's harmless.
 
