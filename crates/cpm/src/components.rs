@@ -43,7 +43,7 @@ use serde_json::{Value, json};
 use tempfile::NamedTempFile;
 
 use crate::documents;
-use crate::local::{Actor, Coordinator, Run, database_path, ensure_unsettled, finish_attempt};
+use crate::local::{Actor, Coordinator, Run, database_path, finish_attempt};
 
 impl Coordinator {
     /// Copies a local file into the artifact store and records it. Returns
