@@ -117,6 +117,7 @@ The desktop reads the view and its saved result through the read-only observer. 
 
 - **Scope:** this thread, all threads, or one other thread; narrow by model and date, then search objectives, tools, arguments, results and errors. Counts are over what is in scope, beside the total recorded.
 - **Calls:** select a tool for its counts, then a count to list the calls behind it. Select a call for its whole arguments, output, policy and where its hashes came from.
+- **Tokens in / out by turn** sits under each run: what the model server reported for every reply. See [the view guide](../views/diagnostics.md).
 - **Lines** join a call that returned a hash or digest to a later call in the same run that used it. **Unsourced** means the value was in no earlier result of the thread, prompt, thread context or artifact registry. Review it; it is not proof of fabrication.
 - **Copy for review** / **Save review:** the ticked calls, a chosen run, or the calls listed, as one Markdown file with whole arguments, results, policy and the run's source documentation.
 - **Export** writes the listed calls as JSON Lines.

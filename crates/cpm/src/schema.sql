@@ -412,6 +412,22 @@ BEGIN SELECT RAISE(ABORT,'tool choices are immutable'); END;
 CREATE TRIGGER IF NOT EXISTS choices_kept BEFORE DELETE ON tool_choices
 BEGIN SELECT RAISE(ABORT,'tool choices are kept'); END;
 
+-- What the model reported for each of a run's turns (decision 0034, D4).
+-- NULL means the provider did not report it, never zero.
+CREATE TABLE IF NOT EXISTS model_turns (
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    turn INTEGER NOT NULL,
+    input_tokens INTEGER,
+    output_tokens INTEGER,
+    finish_reason TEXT,
+    recorded_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY(run_id, turn)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS turns_immutable BEFORE UPDATE ON model_turns
+BEGIN SELECT RAISE(ABORT, 'model turns are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS turns_kept BEFORE DELETE ON model_turns
+BEGIN SELECT RAISE(ABORT, 'model turns are kept'); END;
+
 CREATE TRIGGER IF NOT EXISTS protect_prompt_objective
 BEFORE UPDATE OF objective ON runs WHEN NEW.objective IS NOT OLD.objective
 AND EXISTS (SELECT 1 FROM prompt_inputs WHERE run_id=OLD.id)

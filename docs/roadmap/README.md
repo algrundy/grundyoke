@@ -2,7 +2,7 @@
 
 Implementation sequencing: what comes next and what it depends on. This is a proposal kept current by agents; **the human lead sets priorities**. Decisions live in [../decisions/](../decisions/README.md), and the work itself in [../plans/](../plans/README.md). Update this file when a plan starts, finishes, or changes order.
 
-Last updated 2026-12-26.
+Last updated 2026-12-30.
 
 ## Awaiting the lead's review
 
@@ -10,11 +10,11 @@ Last updated 2026-12-26.
 |---|---|
 | [0029](../decisions/0029-stabilize-existing-workflows.md) | Accept or change the record as a whole. §1–4 are built through plan 0024. Its follow-up findings (long built-ins under the CPM lock, cold component compilation) are open. |
 | [0021](../decisions/0021-documentation-structure-and-completion-evidence.md) | Review the docs structure and agent checks; confirm the implementation statuses in the decision index. |
-| [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/active/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
+| [0023](../decisions/0023-hard-coding-review.md) ([plan 0019](../plans/completed/0019-gemini-handoff.md#task-4-inventory)) | Approve retiring `fec_import` (tables kept readable), ceilings as host configuration with today's defaults, and where FEC dataset specs live: (a) compiled data (recommended), (b) operator file, or (c) inferred from the FEC catalog. |
 | [0028](../decisions/0028-retained-document-retrieval.md) ([plan 0008](../plans/active/0008-unstructured-retrieval.md)) | Review the later slices for search, OCR, and desktop citations. The reader and signed extraction are verified locally. |
 | Wallace corrupting counts on aggregated results ([plan 0010](../plans/active/0010-wallace-investigation-views.md)) | Choose: a stronger model, the source result's SQL in query responses, or a deterministic check before `view_save` (needs its own record under 0020). Run 19 showed qwen3:32b-8k does it too. |
 
-Proposed 2026-12-29 and waiting on choices: [0034](../decisions/0034-gaps-found-dogfooding.md) (dogfooding gaps, the next stabilization work), [0035](../decisions/0035-running-on-other-hosts.md) (other hosts and cloud) and [0036](../decisions/0036-contributor-setup-and-what-work-needs.md) (contributor setup).
+Proposed 2026-12-29 and waiting on choices: [0034](../decisions/0034-gaps-found-dogfooding.md) (dogfooding gaps, the next stabilization work; token counts per turn are built, and real counts are needed before the truncation failure), [0035](../decisions/0035-running-on-other-hosts.md) (other hosts and cloud) and [0036](../decisions/0036-contributor-setup-and-what-work-needs.md) (contributor setup).
 
 ## Paused feature work
 

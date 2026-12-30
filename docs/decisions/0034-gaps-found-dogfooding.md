@@ -26,7 +26,7 @@ Thread 10, run 36 (`qwen3:32b-16k`, 2026-12-29) asked for the top 2024 donor, wh
 
 ## Decisions needed
 
-Nothing is built until the lead fills in **Choice**.
+Nothing is built until the lead fills in **Choice**. One is partly filled: D4.
 
 ### D1. Who can authorize a whole-dataset publication?
 
@@ -68,7 +68,9 @@ Saved views already print the coverage note. Wallace's prose depends on him repe
 - e. Model-written summaries. Not deterministic, and 0018 deferred them.
 
 **Recommended:** b first, because today we guess. Then c, then d if the counts show schemas dominate. Notes (`note_write`) stay the place for what Wallace chooses to keep; CPM decides what is dropped, so replays stay exact.
-**Choice:** pending
+**Choice:** b, in two halves (lead, 2026-12-30). The lead directed that the recording half be built now, while this record is still Proposed. The failing half waits for real counts, which have to show where a prompt is cut. c, d and e are not chosen.
+
+As built, `wallace` reads each model reply on the transport, under the agent loop, and CPM appends it to `model_turns` (turn, input tokens, output tokens, the server's finishing word). The loop's turn-finished hook was rejected: it does not fire for a turn holding a refused call, and a failed run returns no totals. A reply that cannot be recorded ends the run. The count is what the server evaluated, so after truncation it describes the cut prompt, not the one sent.
 
 ### D5. Default model tag and window
 
@@ -87,7 +89,7 @@ Known: source-specific prompt suggestions. **Lead to list the rest.** Fixes that
 
 ## Slices, once decided
 
-1. Token counts per turn, and a visible truncation failure (D4b).
+1. Token counts per turn (**built**), then a visible truncation failure (D4b).
 2. Coverage beside answers (D2), and view errors and `table` kind (D3).
 3. Full-publication benchmark under D1a: time, disk, peak memory, query time against the timeout.
 4. Objective pinning and result shortening (D4c).

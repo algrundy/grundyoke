@@ -6,6 +6,8 @@ For the usual Mac workflow, run `./run-grundyoke.py`; first-time setup is in [in
 
 The launcher also wakes Smackstation ([decision 0024](../decisions/0024-smackstation-service-and-wake.md)). If SSH doesn't answer, it broadcasts a Wake-on-LAN magic packet to the Wi-Fi MAC `22:63:A5:16:BE:6B`, resends it every 10 s, and waits up to 90 s for SSH. Pass `--no-wake` to skip this. If the systemd user unit below is installed, the launcher starts the server with `systemctl --user start grundyoke-serve`. Otherwise it uses the `grundyoke-remote` tmux session. Wake depends on NetworkManager keeping wake-on-WLAN armed for magic packets (`nmcli -g 802-11-wireless.wake-on-wlan connection show smokecrack` prints `0x8`). A powered-off box can't be woken over Wi-Fi.
 
+The launcher refuses to open against Smackstation while `smackstation-comfyui.service` is active (Krita mode), since ComfyUI and Ollama share the GPU. Switch back with `smackstation --mode wallace`. `install-serve.sh` and `push-smackstation.sh` do not check this and will start `serve` in Krita mode.
+
 ## 1. Launch `grundyoke serve` on Smackstation (Fedora)
 
 `grundyoke serve` binds **only** to loopback (`127.0.0.1:4810` by default) and creates a private `0600` bearer token at `<state>/serve.token` on first launch.

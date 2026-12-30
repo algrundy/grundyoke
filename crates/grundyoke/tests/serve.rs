@@ -1397,6 +1397,30 @@ async fn threads_hold_prompt_runs_and_change_only_between_runs() {
     assert_eq!(shown["analytics"]["profiles"].as_array().unwrap().len(), 2);
     assert_eq!(shown["history"]["events"].as_array().unwrap().len(), 5);
 
+    // Decision 0034, D4: the operator's diagnostics show what the model server
+    // reported for each turn of a run.
+    let diagnostics = Command::new(grundyoke_bin())
+        .arg("--state")
+        .arg(dir.path())
+        .args(["diagnostics", "thread"])
+        .arg(thread.to_string())
+        .output()
+        .await
+        .unwrap();
+    assert!(
+        diagnostics.status.success(),
+        "diagnostics failed: {}",
+        String::from_utf8_lossy(&diagnostics.stderr)
+    );
+    let report: Value = serde_json::from_slice(&diagnostics.stdout).unwrap();
+    assert_eq!(
+        report["runs"][0]["turns"],
+        json!([
+            {"turn": 1, "input_tokens": 10, "output_tokens": 5, "finish_reason": "completed"},
+            {"turn": 2, "input_tokens": 20, "output_tokens": 10, "finish_reason": "completed"},
+        ])
+    );
+
     // Lists filter by label, and run_list filters by thread.
     let listed: Value = client
         .get(format!("{}/threads?label=labels", server.base_url))

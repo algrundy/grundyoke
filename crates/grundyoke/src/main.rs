@@ -742,6 +742,19 @@ async fn execute(
                                 .map(|_| ())
                         }
                     },
+                    {
+                        let coordinator = coordinator.clone();
+                        let run = run.clone();
+                        move |turn: wallace::Turn| {
+                            coordinator.record_turn(
+                                &run,
+                                turn.turn,
+                                turn.input_tokens,
+                                turn.output_tokens,
+                                turn.finish_reason.as_deref(),
+                            )
+                        }
+                    },
                 )
                 .await
                 .and_then(|answer| {

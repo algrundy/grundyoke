@@ -5162,10 +5162,12 @@ name = "wallace"
 version = "0.0.0"
 dependencies = [
  "anyhow",
+ "futures-util",
  "rig-agent",
  "rig-core",
  "rig-rmcp",
  "rmcp",
+ "serde_json",
 ]
 
 [[package]]
