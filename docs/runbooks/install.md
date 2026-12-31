@@ -41,7 +41,7 @@ Requirements:
 
 Then, once:
 
-1. **Ollama.** It runs as a user unit, `~/.config/systemd/user/ollama.service`, on `127.0.0.1:11434`. Install the models the launcher requests: `qwen3:32b-16k` by default, and any other tag passed to `--model`. Check with `ollama list`. The launcher's `--pull --model TAG` pulls a tag remotely, but `qwen3:32b-16k` is a local tag that has to be created on Smackstation:
+1. **Ollama, 0.40.16 or newer** (`ollama --version`). Older versions cut long prompts without saying so, and Wallace refuses to run against them ([0034](../decisions/0034-gaps-found-dogfooding.md) D4b). It runs as a user unit, `~/.config/systemd/user/ollama.service`, on `127.0.0.1:11434`. Install the models the launcher requests: `qwen3:32b-16k` by default, and any other tag passed to `--model`. Check with `ollama list`. The launcher's `--pull --model TAG` pulls a tag remotely, but `qwen3:32b-16k` is a local tag that has to be created on Smackstation:
    ```bash
    ollama pull qwen3:32b
    printf 'FROM qwen3:32b\nPARAMETER num_ctx 16384\n' > /tmp/qwen3-16k.Modelfile

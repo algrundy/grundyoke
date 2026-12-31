@@ -33,17 +33,20 @@ pub(crate) struct Meter {
     http: DynHttpClient,
     calls: Arc<AtomicUsize>,
     record: Arc<Record>,
+    window: Option<u64>,
 }
 
 impl Meter {
     pub(crate) fn new(
         http: DynHttpClient,
+        window: Option<u64>,
         record: impl Fn(Turn) -> Result<()> + Send + Sync + 'static,
     ) -> Self {
         Self {
             http,
             calls: Arc::default(),
             record: Arc::new(record),
+            window,
         }
     }
 }
@@ -79,15 +82,20 @@ where
         let turn = self.calls.fetch_add(1, Ordering::Relaxed) + 1;
         let opening = Transport::<W>::send(&self.http, payload, exchange);
         let record = Arc::clone(&self.record);
+        let window = self.window;
         Opening::new(async move {
             Ok(opening.await?.map_frames(move |frames| {
                 frames.map(move |frame| {
                     let frame = frame?;
                     // Like a refused call, a reply that cannot be recorded
                     // ends the run.
-                    record(read(turn, &frame.as_str())).map_err(|error| {
+                    let counted = read(turn, &frame.as_str());
+                    let full = crate::window::check(&counted, window);
+                    record(counted).map_err(|error| {
                         ProviderError::Response(format!("record model turn: {error:#}"))
                     })?;
+                    // Checked first, but only after the counts are kept.
+                    full.map_err(|error| ProviderError::Response(format!("{error:#}")))?;
                     Ok(frame)
                 })
             }))
