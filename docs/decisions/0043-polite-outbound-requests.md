@@ -122,6 +122,7 @@ Log progress here and in the plan named. Accepted records are not rewritten.
 
 | Record | Piece | What finishing this lets us log |
 |---|---|---|
+| [0046](0046-watching-the-box.md) (Accepted) | Signature hits stop the run; host policy | One `blocked` stop reason serves both; host policy waits on the settings store |
 | [0030](0030-source-capabilities-leave-grundyoke.md) §3 (Accepted) | Host enforces per-origin rate limits; fetch has its own policy effect | Slice 3 delivers both. [Plan 0024](../plans/active/0024-source-capabilities-leave.md) step 3a |
 | [0015](0015-temperament.md) §3 (Accepted) | `abandon_after`, not built | Slice 1 gives its ceiling; temperament still to build |
 | [0034](0034-gaps-found-dogfooding.md) D1 (Accepted) | Unattended budget | The settings store can hold the budget. [Plan 0034](../plans/active/0034-gaps-found-dogfooding.md) |

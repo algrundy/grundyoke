@@ -12,6 +12,7 @@
 
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
+const { coverage } = require('./coverage.cjs');
 
 const MAX_QUESTION_CHARS = 12000;
 const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
@@ -202,6 +203,7 @@ function receipt(report) {
   }));
   const recorded = run.status === 'completed' ? parseResult(run.result) : null;
   return {
+    coverage: coverage(report.attempts),
     runId: run.id,
     actor: run.actor,
     input: run.input ?? null,

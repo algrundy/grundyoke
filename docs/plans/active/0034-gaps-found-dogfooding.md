@@ -11,13 +11,21 @@ The lead moved documents and search up on 2026-12-30. The order is the agent's p
 | # | Slice | Status |
 |---|---|---|
 | 1 | Token counts from a real 16K run, then a visible truncation failure (D4b) | Counts recorded on a real model (run 43, below). The visible truncation failure is built (below), not yet run on Smackstation. |
-| 2 | Thread search over retained text ([plan 0008](0008-unstructured-retrieval.md) slice 3), with coverage shown beside the answer (D2) | Search run on a real model (run 43, attempt 218); its result reports what it covered. The desktop display (D2) is not started. |
+| 2 | Thread search over retained text ([plan 0008](0008-unstructured-retrieval.md) slice 3), with coverage shown beside the answer (D2) | Search run on a real model (run 43, attempt 218); its result reports what it covered. The desktop display (D2) is [built](#coverage-under-answers-d2), not yet seen on real runs. |
 | 3 | OCR (plan 0008 slice 4), then citations end to end through Wallace (slice 5) | Not started |
 | 4 | Objective pinning and result shortening (D4c); fewer tools per turn (D4d) if the counts call for it. Earlier if document text overflows the window | Not started |
 | 5 | View errors and a filterable `table` view with connection views (D3) | Not started |
 | 6 | Operator approval of a whole dataset (D1b), the full-publication benchmark, then the unattended budget (D1c) | Not started |
 
 D5 (16K default) is built. Scope, invariants and alternatives are in the ADR. Each slice is demonstrated on a real model with run IDs recorded here.
+
+## Coverage under answers (D2)
+
+Built 2026-12-31, desktop only: `ui/desktop/electron/coverage.cjs` reads the tool outputs already in the run report. No contract or Rust change.
+
+It covers this run only. An answer that repeats figures from an earlier run of the thread shows "This run read no rows or document text", not that run's coverage. Carrying coverage forward needs the thread's context receipt and is not built.
+
+Checked in a Linux cloud build: 41 desktop tests, the Vite build, and the built page in headless Chrome with made-up receipts. Not checked: Electron, or a real run.
 
 ## Real-model measurements
 
