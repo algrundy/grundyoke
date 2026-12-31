@@ -41,6 +41,7 @@
 //! See `ARCHITECTURE.md` at the repository root.
 
 mod meter;
+mod window;
 use meter::Meter;
 pub use meter::Turn;
 
@@ -184,13 +185,19 @@ pub async fn pursue(
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let client =
         OpenAI::from_env().context("configure OPENAI_API_KEY and optionally OPENAI_BASE_URL")?;
+    let window = match std::env::var("OPENAI_BASE_URL") {
+        Ok(base_url) => window::probe(&base_url, model).await?,
+        Err(_) => None,
+    };
     let model = client.completion(model);
-    let metered = Model::new(model.wire, Meter::new(model.transport, turned));
+    let metered = Model::new(model.wire, Meter::new(model.transport, window, turned));
     let agent = AgentBuilder::new(metered)
         .preamble(style.map_or_else(
             || PREAMBLE.to_string(),
             |style| format!("{PREAMBLE}\nOperator style: {style}"),
         ))
+        // An oversized prompt is refused, never shortened.
+        .additional_params(serde_json::json!({"truncation": "disabled"}))
         .add_hook(Choice(select))
         .add_hook(Audit {
             record: refused,
@@ -199,7 +206,11 @@ pub async fn pursue(
         .dynamic_tools(tools)
         .build();
     // A multi-table objective takes a dozen or more tool calls.
-    let answer = agent.prompt(objective).max_turns(MAX_TURNS).await?;
+    let answer = agent
+        .prompt(objective)
+        .max_turns(MAX_TURNS)
+        .await
+        .map_err(window::explain)?;
     let answer = answer.output();
     // Tool results are already committed by CPM; a missing report is still
     // a failure of the objective, so it must not look like success.

@@ -31,6 +31,7 @@ Found 2026-12-30 while scoping new sources ([plan 0033](../backlog/0033-congress
 - **Operator identity.** SEC requires a declared User-Agent. The host has to send one the operator configured; the component must not choose it.
 - **Credentials.** Some APIs need a key (Congress.gov does). The host has to attach it; the component, the model and the receipts must not see it.
 - **Byte-range fetch.** Reading one record from a large remote file needs a bounded `Range` request. Common Crawl (wanted by the lead, later) is the case: find a page in its URL index, then fetch only that record.
+- **Limits, routes and credentials.** Proposed in [0043](../../decisions/0043-polite-outbound-requests.md), [0044](../../decisions/0044-network-routes.md) and [0045](../../decisions/0045-credentials.md). Settle them with the contract shape.
 
 ## Affected
 

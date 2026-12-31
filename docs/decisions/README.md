@@ -82,6 +82,9 @@ Implementation statuses for records before 0021 were set by a development agent 
 | [0040](0040-how-work-is-decided-and-documented.md) | How work is decided and documented | Accepted 2026-12-30 | Implemented | `docs/`, AGENTS, CONTRIBUTING, `scripts/` | 17–19, 21, 22, 24 | 0001 | Decide before building; status and evidence; archive what is replaced. |
 | [0041](0041-ui-first-and-document-upload.md) | The UI first, and document upload | Proposed | Not built | `ui/desktop`, `grundyoke serve`, CLI, `cpm` | 09, 10, 12, 13, 16, 24 | 0018, 0028, 0039 | New features get a UI route; the CLI keeps core operations; upload a document into a thread. |
 | [0042](0042-publisher-tool-name.md) | Name the publisher tool for what it does | Proposed | Not built | `grundyctl`, `grundy-barn` | 05 | 0030, 0037 | Rename `grundyctl` to `grundy-publish`; component home is already decided. |
+| [0043](0043-polite-outbound-requests.md) | Tiered, editable policy, starting with polite outbound requests | Proposed | Not built | `cpm`, `crules`, `policies/`, `cruntime`, `serve`, `ui/desktop` | 07, 12, 13, 16, 25 | 0030 | Rules decide over stored settings in floor, global and override tiers, edited in the UI; first rule refuses a tool after three failures. |
+| [0044](0044-network-routes.md) | Network routes: direct, VPN and Tor | Proposed | Not built | host fetch, `cpm`, `crules`, services | 09, 13, 15, 16, 23 | 0030, 0043 | One named route per source; never changed to evade a refusal; fail closed. |
+| [0045](0045-credentials.md) | Credentials Wallace can use and cannot see | Proposed | Not built | `capability`, `grundyctl`, host fetch, `cpm`, `crules` | 09, 12, 13, 16 | 0030, 0037, 0043 | Releases declare which credential goes where; secrets stay encrypted on the box and the host attaches them. |
 
 ## Archived
 
