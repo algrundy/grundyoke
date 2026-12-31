@@ -12,6 +12,8 @@ Last updated 2026-12-30.
 
 Proposed 2026-12-30 and waiting on choices: [0041](../decisions/0041-ui-first-and-document-upload.md) (UI first, document upload), which the lead wants soon.
 
+Proposed 2026-12-30 and waiting on a choice: [0042](../decisions/0042-publisher-tool-name.md) (rename `grundyctl`).
+
 Proposed 2026-12-29 and waiting on choices: [0035](../decisions/0035-running-on-other-hosts.md) (other hosts and cloud) and [0036](../decisions/0036-contributor-setup-and-what-work-needs.md) (contributor setup).
 
 ## Order set 2026-12-30

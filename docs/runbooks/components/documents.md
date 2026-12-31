@@ -41,6 +41,8 @@ grundyoke call artifact_search '{"query":"acme holdings","thread":1}'
 grundyoke call artifact_search '{"query":"\\$[0-9,]{4,}","regex":true,"thread":1}'
 ```
 
+Add `digest` (the original file's or the extracted text's) or `extraction_attempt_id` to search one document. Matches close enough to share a snippet come back as one hit with a `matches` count; snippets show each run of whitespace as one space, while offsets refer to the stored text.
+
 A space in a literal query also matches a line break. `coverage.pages_without_text` counts scanned pages search cannot see. Documents extracted with `grundyoke call` belong to no thread, so no thread search finds them; have Wallace extract in the thread.
 
 ## Ownership and failure handling

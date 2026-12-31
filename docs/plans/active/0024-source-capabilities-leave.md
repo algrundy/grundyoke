@@ -17,6 +17,7 @@ No code in Grundyoke names a data source. FEC and SEC become signed WASM compone
 |---|---|
 | 1. Cleanup from 0029 §1–3: test harness, desktop replay, terminal outcomes | Built. Live desktop check open. |
 | 2. Remove `fec_import` | Built |
+| 2b. Move the document-text extractor from Vact to `grundy-barn`, published with the same signing key (0030 §2) | Not started. Its source is commit `f6a9fa9` on branch `document-text-0028`, in a local Vact clone under `.grundyoke/vact-0028`. |
 | 3a. Contract shape: declared parameters, host-performed fetch, bounded reads, two ABI versions | Next. Needs review before building (0030 §3). |
 | 3b. SEC as a component in `grundy-barn`; compare results; remove `cruntime::sec` | Not started |
 | 4. Generic definition and publication | Not started |
