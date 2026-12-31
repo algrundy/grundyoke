@@ -80,6 +80,7 @@ Implementation statuses for records before 0021 were set by a development agent 
 | [0038](0038-datasets-queries-and-results.md) | Datasets, queries and saved results | Accepted 2026-12-30 | Verified for FEC data ([evidence](../plans/completed/0009-saved-results-and-query-executors.md)); configurable limits not built | `cpm`, `sact`, `cruntime::analytical`, `crules`, `policies/` | 04, 07–09, 12–16 | — | Append-only typed revisions, sandboxed queries, saved results, inspection. |
 | [0039](0039-desktop-and-remote-execution.md) | Desktop and remote execution | Accepted 2026-12-30 | Verified ([evidence](../plans/completed/0014-remote-wallace.md)) | `ui/desktop`, `grundyoke serve`, CLI | 09, 10, 12, 13, 16 | — | Sandboxed desktop, loopback server, supervised runs, recorded cancellation. |
 | [0040](0040-how-work-is-decided-and-documented.md) | How work is decided and documented | Accepted 2026-12-30 | Implemented | `docs/`, AGENTS, CONTRIBUTING, `scripts/` | 17–19, 21, 22, 24 | 0001 | Decide before building; status and evidence; archive what is replaced. |
+| [0041](0041-ui-first-and-document-upload.md) | The UI first, and document upload | Proposed | Not built | `ui/desktop`, `grundyoke serve`, CLI, `cpm` | 09, 10, 12, 13, 16, 24 | 0018, 0028, 0039 | New features get a UI route; the CLI keeps core operations; upload a document into a thread. |
 
 ## Archived
 

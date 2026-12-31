@@ -80,7 +80,13 @@ pub(crate) fn read(state: &Path, db: &Connection, args: ArtifactReadArgs) -> Res
         &args.digest,
         cruntime::vact::DEFAULT_LIMITS.maximum_output_bytes,
     )?;
-    let document = parse(&bytes)?;
+    let document = parse(&bytes).map_err(|error| {
+        anyhow!(
+            "{} is not extracted text ({error}). For a PDF or web page, call a document \
+             extraction tool with this digest as its input, then read the digest it outputs",
+            args.digest
+        )
+    })?;
     let page = document
         .pages
         .get(page_index)
@@ -534,6 +540,25 @@ mod tests {
         assert_eq!(
             receipt["search"]["extraction_attempts"],
             json!([first, second])
+        );
+
+        // Only the digest and page are needed, and a file that was never
+        // extracted says what to do about it.
+        let read = |digest: &Value| {
+            c.call(
+                &run,
+                Capability::ArtifactRead,
+                json!({"digest": digest, "page": 1}),
+            )
+        };
+        assert_eq!(
+            read(&at["text_digest"]).unwrap()["result"]["text"],
+            "Café 𐐷 paid ACME\nHoldings $1,200."
+        );
+        let error = read(&at["source_digest"]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("extraction tool"),
+            "{error:#}"
         );
 
         // Over budget, nothing is searched.

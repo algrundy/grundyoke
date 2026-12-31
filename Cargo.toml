@@ -41,3 +41,16 @@ sha2 = "0.10"
 subtle = "2"
 tokio = { version = "1", features = ["macros", "rt-multi-thread", "io-util", "net", "process", "signal", "sync", "time"] }
 
+
+# A debug build compiles signed components at run time. Unoptimized, the
+# compiler takes minutes on the document extractor, once per run.
+[profile.dev.package.cranelift-codegen]
+opt-level = 3
+[profile.dev.package.regalloc2]
+opt-level = 3
+[profile.dev.package.cranelift-frontend]
+opt-level = 3
+[profile.dev.package.wasmtime-internal-cranelift]
+opt-level = 3
+[profile.dev.package.wasmparser]
+opt-level = 3

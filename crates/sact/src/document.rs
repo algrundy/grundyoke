@@ -10,6 +10,10 @@ pub const DEFAULT_SEARCH_HITS: usize = 10;
 pub const MAX_SEARCH_HITS: usize = 20;
 pub const MAX_QUERY_CHARS: usize = 256;
 
+fn full_window() -> usize {
+    MAX_READ_CHARS
+}
+
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ArtifactReadArgs {
@@ -18,9 +22,11 @@ pub struct ArtifactReadArgs {
     /// One-based page number. Use 1 for static HTML.
     #[schemars(range(min = 1))]
     pub page: u32,
-    /// Zero-based Unicode scalar offset in the retained page text.
+    /// Zero-based Unicode scalar offset in the retained page text. Default 0.
+    #[serde(default)]
     pub offset: usize,
-    /// Maximum number of Unicode scalar values to return.
+    /// Maximum number of Unicode scalar values to return. Default 4096.
+    #[serde(default = "full_window")]
     #[schemars(range(min = 1, max = MAX_READ_CHARS))]
     pub length: usize,
     /// Completed extraction attempt whose output is the named digest.

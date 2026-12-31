@@ -63,8 +63,8 @@ struct Cli {
     #[arg(long, default_value_t = 64)]
     compiled_cache_mib: u64,
     /// Largest component input, refused before it is read. Vact guests
-    /// buffer whole inputs.
-    #[arg(long, default_value_t = 1024)]
+    /// buffer whole inputs. The default is what the document extractor reads.
+    #[arg(long, default_value_t = 4096)]
     max_input_kib: u64,
     #[command(subcommand)]
     command: Command,

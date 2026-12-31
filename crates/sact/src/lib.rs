@@ -196,7 +196,7 @@ impl Capability {
                 "Reopen physical lines of a retained FEC archive by its SHA-256 and one-based line number, after verifying the archive's digest."
             }
             Self::ArtifactRead => {
-                "Read up to 4096 Unicode characters from a retained document-text-v1 page by its output digest and one-based page number. Use next_offset to continue. Supply the extractor's attempt ID in extraction_attempt_id to get a citation to the original artifact. Page 1 is the entire extracted text of a static webpage."
+                "Read up to 4096 Unicode characters from a retained document-text-v1 page by its output digest and one-based page number. A raw PDF or web page cannot be read: extract it first and read the digest the extractor outputs. Use next_offset to continue. Supply the extractor's attempt ID in extraction_attempt_id to get a citation to the original artifact. Page 1 is the entire extracted text of a static webpage."
             }
             Self::ArtifactSearch => {
                 "Search the text of documents extracted in this thread, ignoring case. query is literal text, where a space also matches a line break; set regex to use a Rust regular expression. Each hit has a snippet and a location: read around it with artifact_read, passing location.text_digest, location.page, an offset, and location.extraction_attempt_id. coverage counts what was searched. pages_without_text are pages with no text layer, which search cannot see, so say so before concluding something is absent. Extract a document before searching it."
