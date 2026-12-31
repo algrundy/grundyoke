@@ -59,6 +59,7 @@ Every run ends in `stopped` with exactly one recorded **stop reason**:
 | `denied` | the step policy refused a needed transition |
 | `held` | a human stopped or paused the run |
 | `failed` | an operational error, recorded with it (invariant 16) |
+| `blocked` | an outbound rule or a signature hit stopped the run, naming which |
 
 The turn limit moves from the `MAX_TURNS` constant into the profile, alongside time and token budgets (invariant 25). A run that hits a budget says so. It doesn't present a partial answer as complete.
 
@@ -75,6 +76,13 @@ Smallest vertical slice first (invariant 21):
 3. **The step policy in general**, with transition receipts for every state change.
 
 Each slice gets a plan and the evidence required by 0021.
+
+## Where this shows up elsewhere
+
+| Record | Piece | What it settles |
+|---|---|---|
+| [0046](0046-watching-the-box.md) (Accepted 2026-12-31) | A signature hit kills the run with reason `blocked` | The first part of §3 and of slice 1 is built under [plan 0046](../plans/active/0046-watching-the-box.md). Budgets, concluding receipts and the step policy stay here, Proposed |
+| [0043](0043-polite-outbound-requests.md) (Proposed) | `429` and `403` stop the run | Same stop reason; its settings can later hold the budgets |
 
 ## Alternatives
 

@@ -1,8 +1,8 @@
 # 0046 — Wallace watches the box; programs with no model act on it
 
-- Status: Proposed
+- Status: **Accepted** by the lead on 2026-12-31. Active work: [plan 0046](../plans/active/0046-watching-the-box.md).
 - Date: 2026-12-30
-- Decided by: pending. On 2026-12-30 the lead asked for security procedures for Wallace on the server: watch its traffic, remedy, quarantine, later report malicious happenings, under policy set on the box. Not a honeypot, and not a substitute for secure practice. A development agent wrote the text.
+- Decided by: the human lead, 2026-12-31. On 2026-12-30 the lead asked for security procedures for Wallace on the server: watch its traffic, remedy, quarantine, later report malicious happenings, under policy set on the box. Not a honeypot, and not a substitute for secure practice. A development agent wrote the text.
 - Subsystems: a new host sensor and enforcer, `cpm`, `crules`, `serve` deployment
 - Invariants: 07, 12, 13, 14, 16, 20
 - Builds on: [0037](0037-capabilities-and-sources.md), which says a long-running service needs its own record; [0043](0043-polite-outbound-requests.md)
@@ -61,6 +61,7 @@ The lead chose Suricata on 2026-12-30: he would rather extend it (Lua), needs si
 - Each local rule has a test capture, replayed with `suricata -r`.
 - Each hit is recorded against the run it happened in. `serve` admits one run at a time ([0039](0039-desktop-and-remote-execution.md)), so there is one candidate.
 - A hit drops the connection, is logged, and kills the run at once through the existing cancel path.
+- The run records one stop reason, `blocked`, naming the rule. This is [0027](0027-step-transitions-evidence-authorization-stop.md) §3's stop state, and this record adopts that much of it. The rest of 0027 stays Proposed.
 
 ### 7. Records, and asking about them
 
@@ -92,7 +93,8 @@ The lead chose Suricata on 2026-12-30: he would rather extend it (Lua), needs si
 | [0043](0043-polite-outbound-requests.md) | Settings store and editor | Host policy lives there |
 | [0044](0044-network-routes.md) | A down route never falls back to `direct` | The sensor checks it from outside |
 | [0045](0045-credentials.md) | No protection from code running as the same user | The separate user narrows that |
-| [0027](0027-step-transitions-evidence-authorization-stop.md) (Proposed) | Stop reasons | A signature hit ends a run with one |
+| [0027](0027-step-transitions-evidence-authorization-stop.md) §3 (Proposed) | Stop state with one reason | Built once, here: signature hits and, under 0043, refusals by the far end |
+| [0032](../plans/active/0032-run-diagnostics.md) (plan) | Run diagnostics | Hits and stop reasons show on the run |
 | [0038](0038-datasets-queries-and-results.md) (Accepted) | Datasets and queries | Traffic records are asked about this way |
 
 ## Alternatives
@@ -104,4 +106,4 @@ The lead chose Suricata on 2026-12-30: he would rather extend it (Lua), needs si
 
 ## Consequences
 
-The box can notice traffic Grundyoke cannot account for. A sensor on the same box can be silenced by whoever gets root there. Moving to a new user changes the service, the state location and the push script.
+No invariant check covers this yet; the slices in the plan add them. The box can notice traffic Grundyoke cannot account for. A sensor on the same box can be silenced by whoever gets root there. Moving to a new user changes the service, the state location and the push script.

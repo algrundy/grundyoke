@@ -74,6 +74,8 @@ Embedding or vector search, remote document stores, audio and video, and the 002
 - 2026-12-26: drafted [0028](../../decisions/0028-retained-document-retrieval.md) from this plan and the existing component decisions. Awaiting review before implementation.
 - 2026-12-26: implemented slices 1–2 at the lead's direction. Reused Vextract's HTML parser and fixture from Sact at `f7fab9a`, with Lopdf for in-guest PDF text extraction. Vact's component source is commit `f6a9fa9` on local branch `document-text-0028` in `.grundyoke/vact-0028`. The patch is `.grundyoke/vact-document-text-0028.patch` and applies to the Vact capability branch at `30ae111`.
 
+- 2026-12-31: the lead moved OCR (slice 4) and citations end to end (slice 5) out of [plan 0034](0034-gaps-found-dogfooding.md). They are tracked here only.
+
 ## Verification
 
 ### Local Mac verification, 2026-12-26

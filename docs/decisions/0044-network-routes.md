@@ -45,7 +45,7 @@ A route may be a pool of exits in one place. Another exit is taken when a tunnel
 
 | | Question | Recommended |
 |---|---|---|
-| R1 | `wireproxy` or a Linux network namespace? | `wireproxy`: no root, no change to the box's routing. **The lead agreed, 2026-12-30.** Reopened by [0046](0046-watching-the-box.md): signatures cannot see inside its tunnel |
+| R1 | `wireproxy` or a Linux network namespace? | `wireproxy`: no root, no change to the box's routing. **The lead agreed, 2026-12-30.** **Revisit before any route is built** (lead, 2026-12-31). [0046](0046-watching-the-box.md)'s signatures cannot see inside its tunnel |
 | R2 | User-Agent on unattributed routes | A generic one naming no person or project; not posing as a person's browser |
 | R3 | Tor in the first version? | No. Many sites block exits; add it when a source needs it |
 
@@ -61,6 +61,7 @@ The built-in FEC and SEC tools get no proxy support; they are being removed.
 
 | Record | Piece | What finishing this lets us log |
 |---|---|---|
+| [0046](0046-watching-the-box.md) (Accepted) | Inspecting Grundyoke's traffic | Reopens R1: `wireproxy` or a network namespace |
 | [0030](0030-source-capabilities-leave-grundyoke.md) §3 | Host-performed fetch | Slice 2 is part of it. [Plan 0024](../plans/active/0024-source-capabilities-leave.md) step 3a |
 | [0043](0043-polite-outbound-requests.md) | Floors and per-source settings | Route setting and identity floor |
 | [0035](0035-running-on-other-hosts.md) D1 (Proposed) | Reaching `serve` over a private network | Separate: that is traffic in. `wireproxy` leaves interfaces alone, so the two should not collide |

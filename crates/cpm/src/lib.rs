@@ -47,13 +47,16 @@
 #[cfg(test)]
 mod bounds;
 mod components;
+mod context;
 mod datasets;
 mod diagnostics;
 mod diagnostics_lineage;
 mod diagnostics_review;
 mod documents;
+mod imports;
 mod local;
 mod memory;
+pub use imports::{decide_import, imports};
 pub use memory::{replay_target, thread_note};
 mod queries;
 mod results;

@@ -42,6 +42,8 @@ The launcher stays in the terminal until the window closes. The app shows its wi
 - **While it works.** The question stays visible. Below it, **Wallace is working** shows three animated dots and an elapsed timer. The run ID appears as soon as Grundyoke records the run. While CPM records a tool attempt as running, its name and attempt ID appear under the animation. With the system's reduced-motion setting, the status is static.
 - **Cancel.** **Cancel** stops the run. Grundyoke records the run and any unfinished attempt as `cancelled`. Anything an attempt had already committed stays committed.
 - **Outcome.** A completed run shows Wallace's answer as Markdown, with a receipt line: run ID, status, tool-call count, and elapsed time. A failed, cancelled, or interrupted run shows the error CPM recorded, every failed attempt with its error, and the run ID.
+- **Coverage.** Under a completed answer, **Coverage** lists what that run's tools read, taken from their recorded outputs and not from Wallace's words: sample or whole dataset, rows of a saved result, documents and pages searched or read. Partial statements come first. "This run read no rows or document text" means the answer rests on thread context or the model itself.
+- **Import requests.** When Wallace asks to publish a whole dataset without permission, a card above the composer shows it with its size. **Approve** or **Refuse**, then ask Wallace to try again.
 - **Activity.** **Open receipt** shows the run's attempts in the Activity panel, with their arguments and errors and any revisions or links the run created.
 - **Threads.** Choose a thread to restore its prompts, answers, failures and view links. New thread clears the selection. The next prompt creates a thread. Unthreaded lists older and operator runs. At narrow widths, use Threads and Runs in the header.
 - **Edit thread & model.** Select a thread and open this control above the summary in Runs. Enter a name, an installed model tag, and one label per line. Delete a label line to remove it. Save changes applies the edit to future prompts. Old receipts retain their original models. Selecting a model does not install it. A missing model or unreachable endpoint produces a recorded failure when you ask.
@@ -108,6 +110,8 @@ See [work item 0005](../plans/completed/0005-electron-desktop.md#verification).
 ## Saved views
 
 Ask Wallace to create a bar chart or a connection graph from a query. For example, ask for a connection graph of the eight most frequent contributor-state to recipient-committee pairs in the published 2026 sample, with record counts. Open the view from the reply's receipt or the **Views** pane. Select a node to see its connections and use **Open run** to inspect the work that created the view.
+
+Ask for a **table** view to get up to 1,000 rows you can search, filter by column (text, or a comparison such as `> 100`) and sort. Choose a source and target column under it to graph the filtered rows; that graph is not saved.
 
 The desktop reads the view and its saved result through the read-only observer. Views persist across desktop sessions and retain the source coverage. [Saved-view tools](components/queries.md#saved-views)
 

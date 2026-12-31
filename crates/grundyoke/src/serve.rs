@@ -330,6 +330,8 @@ fn build_router(state: Arc<AppState>) -> Router {
         .route("/threads/{id}/views", post(save_thread_view))
         .route("/threads/{id}/events", post(change_thread))
         .route("/artifacts/{digest}", get(get_artifact))
+        .route("/imports", get(list_imports))
+        .route("/imports/{id}", post(decide_import))
         .route("/views", get(list_views))
         .route("/views/{id}", get(get_view))
         .layer(middleware::from_fn_with_state(
@@ -1824,6 +1826,33 @@ async fn add_note(
     .await
 }
 
+async fn list_imports(State(state): State<Arc<AppState>>) -> Response {
+    let dir = state.config.state.clone();
+    read_response(tokio::task::spawn_blocking(move || cpm::imports(&dir)).await)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ImportDecision {
+    approve: bool,
+}
+
+/// The operator's decision on a requested whole-dataset import. The bearer
+/// token is the operator's; no tool reaches this.
+async fn decide_import(
+    State(state): State<Arc<AppState>>,
+    AxumPath(request): AxumPath<i64>,
+    Json(body): Json<ImportDecision>,
+) -> Response {
+    let dir = state.config.state.clone();
+    change_under_slot(
+        state,
+        move || cpm::decide_import(&dir, request, body.approve),
+        StatusCode::OK,
+    )
+    .await
+}
+
 async fn save_thread_view(
     State(state): State<Arc<AppState>>,
     AxumPath(thread): AxumPath<i64>,
@@ -1990,15 +2019,27 @@ async fn get_view(
         let rows = view["rows"]
             .as_u64()
             .context("saved view is missing row count")?;
-        let page = cpm::observe(
-            &dir,
-            "result_page",
-            json!({ "result": result_id, "limit": rows }),
-        )?;
-        ensure!(
-            page["digest"] == view["digest"],
-            "the result digest differs from the saved view"
-        );
+        // A table can be longer than one reply holds; follow next_offset.
+        let mut read: Vec<Value> = Vec::new();
+        let page = loop {
+            let mut page = cpm::observe(
+                &dir,
+                "result_page",
+                json!({ "result": result_id, "offset": read.len(), "limit": rows - read.len() as u64 }),
+            )?;
+            ensure!(
+                page["digest"] == view["digest"],
+                "the result digest differs from the saved view"
+            );
+            let more = page["rows"].as_array().cloned().unwrap_or_default();
+            let got = more.len();
+            read.extend(more);
+            if got == 0 || read.len() as u64 >= rows || page["next_offset"].is_null() {
+                page["offset"] = json!(0);
+                page["rows"] = Value::Array(std::mem::take(&mut read));
+                break page;
+            }
+        };
         Ok(Some(json!({ "view": view, "page": page })))
     })
     .await

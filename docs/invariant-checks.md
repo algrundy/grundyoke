@@ -48,6 +48,7 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | 07 Deterministic work belongs outside the model | Partial | `shape_rules_reject_inconsistent_definitions`, `rows_are_checked_against_each_claim`, `policy_refuses_overwrite_and_unvalidated_definitions`, `same_seed_same_posterior_same_selections`, `reference_sequence_is_stable`, `a_linked_revision_is_every_row_with_its_reference_columns` | Whether new logic was put into a prompt instead of code is checked in review. |
 | 08 Data does not travel through model context | Partial | `rows_bytes_time_and_storage_are_bounded`, `a_saved_result_keeps_every_row_in_order_and_reads_back`, `a_result_over_the_saved_bound_is_not_kept`, MCP suite "a saved result keeps every row as a Parquet artifact and returns only the first rows" | A model retyping values instead of passing IDs is visible in receipts but not detected automatically. |
 | 25 Data is transient; tools are configurable | Partial | `scripts/test_smackstation.py` (launcher default and override), `a_profile_refuses_unknown_fields_and_flag_like_models` (configuration is explicit), `query_rows_and_timeouts_default_bound_and_refuse` and `publication_row_limits_default_bound_and_refuse` (omitted, explicit, invalid and over-limit values are recorded, never silently clamped) | Hard-coded datasets, columns, or step sequences are checked in review (0020's criteria). |
+| 27 Components are built outside Grundyoke | Gap | — | No fitness check yet. The source-name check [0030](decisions/0030-source-capabilities-leave-grundyoke.md) asks for is not built, and the FEC and SEC built-ins remain until [plan 0024](plans/active/0024-source-capabilities-leave.md) moves them. Checked in review. |
 
 ### III. Human agency and transparency
 
@@ -90,6 +91,16 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | 04, 09, 12, 13, 15 | `input_handles_require_the_read_grant_and_stay_in_scope`, `artifacts_are_content_addressed_and_idempotent`, `artifacts_endpoint_serves_only_recorded_digests`. The [document workflow test](../tests/document-retrieval/mcp_case.py) checks signed source approval, deduplicated HTML text that cites two distinct originals, and physical PDF page citations. | Opening citations from a Wallace answer in the desktop. |
 | 07, 08, 10, 13, 14, 16, 25 | `every_capability_has_a_contract_with_its_attempt_reference`, `document_contract_rejects_invalid_pages_and_spans`, `catalogs_list_only_the_active_threads_saved_work`, `search_ignores_case_and_stays_in_its_thread` (thread scope, offsets, scan limit, receipt). The workflow test checks Unicode offsets, invalid pages, read bounds, malformed documents and mismatched receipts. | Thread search over a real component extraction through MCP. |
 | 17, 19–22, 24 | Both fitness scripts and the [completion evidence requirements](plans/README.md#completion-requires-evidence). CLI and MCP attempts are recorded in plan 0008. | Compare search and OCR measurements against host bounds. |
+
+### Gaps found dogfooding
+
+[Plan 0034](plans/active/0034-gaps-found-dogfooding.md) records the evidence.
+
+| Invariants | Checks and coverage | Still to verify |
+|---|---|---|
+| 12, 13, 16 (whole-dataset approval) | `a_whole_import_waits_for_the_operator_and_then_publishes`, `an_unattended_run_stays_within_its_budget` | A real model, the desktop card in Electron, and the server routes. |
+| 14, 25 (table views) | `a_table_takes_more_rows_and_view_errors_name_the_columns`, desktop `table.test.cjs` | Electron. |
+| 08, 09, 12, 16 (shortening in a long run) | `a_long_result_keeps_its_ids_counts_and_coverage`, `only_the_results_the_caller_shortens_are_replaced`, `the_request_is_restated_and_bounded`, `one_attempts_whole_output_is_read_in_parts` | Whether a real model reads a shortened result back when it needs to. |
 
 ### Further sections of INVARIANTS.md
 

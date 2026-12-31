@@ -12,6 +12,7 @@
 
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
+const { coverage } = require('./coverage.cjs');
 
 const MAX_QUESTION_CHARS = 12000;
 const MAX_STDOUT_BYTES = 8 * 1024 * 1024;
@@ -202,6 +203,7 @@ function receipt(report) {
   }));
   const recorded = run.status === 'completed' ? parseResult(run.result) : null;
   return {
+    coverage: coverage(report.attempts),
     runId: run.id,
     actor: run.actor,
     input: run.input ?? null,
@@ -513,6 +515,16 @@ class GrundyokeRuns {
     return this.readJson(args);
   }
 
+  listImports() {
+    return this.readJson([...this.stateArgs(), 'imports']);
+  }
+
+  decideImport(request, approve) {
+    return this.readJson([
+      ...this.stateArgs(), 'imports', approve ? 'approve' : 'refuse', String(validRunId(request, 'import request'))
+    ]);
+  }
+
   saveThreadView(thread, chart, title) {
     const args = [...this.stateArgs(), 'thread', 'save-view', String(validRunId(thread, 'thread')), '--chart', chart];
     if (title != null) args.push('--title=' + title);
@@ -531,11 +543,17 @@ class GrundyokeRuns {
     const view = await this.readJson([
       ...this.stateArgs(), 'observe', 'view_catalog', JSON.stringify({ view: validRunId(viewId, 'view') })
     ]);
-    const page = await this.readJson([
-      ...this.stateArgs(), 'observe', 'result_page', JSON.stringify({ result: view.result_id, limit: view.rows })
-    ]);
-    if (page.digest !== view.digest) throw new Error('The result digest differs from the saved view');
-    return { view, page };
+    let page;
+    const rows = [];
+    do {
+      page = await this.readJson([
+        ...this.stateArgs(), 'observe', 'result_page',
+        JSON.stringify({ result: view.result_id, offset: rows.length, limit: view.rows - rows.length })
+      ]);
+      if (page.digest !== view.digest) throw new Error('The result digest differs from the saved view');
+      rows.push(...page.rows);
+    } while (page.rows.length && rows.length < view.rows && page.next_offset != null);
+    return { view, page: { ...page, offset: 0, rows } };
   }
 
   /** Reads a recorded run, active or not, from CPM. */

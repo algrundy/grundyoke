@@ -53,6 +53,7 @@
   import ThreadSettings from './ThreadSettings.svelte';
   import ThreadsSidebar from './ThreadsSidebar.svelte';
   import { directory, timeline, conversation } from './threads.js';
+  import ImportRequests from './ImportRequests.svelte';
 
   // Read on every run start as well as on change: browsers dispatch the
   // change event only while the window is rendering frames.
@@ -361,6 +362,16 @@
                 {/each}
               </div>
             {/if}
+            {#if item.role === 'assistant' && item.status === 'completed' && item.receipt?.coverage}
+              <div class="answer-coverage" aria-label="What this answer covers">
+                <strong>Coverage</strong>
+                {#each item.receipt.coverage as line (line.text)}
+                  <span class:partial={line.partial}>{line.text}</span>
+                {:else}
+                  <span class="none">This run read no rows or document text.</span>
+                {/each}
+              </div>
+            {/if}
             {#if item.role === 'assistant' && item.runId}
               <div class="run-receipt" aria-label="Run receipt">
                 <span>Run <strong>{item.runId}</strong>{#if item.receipt?.model}{' · '}<code>{item.receipt.model}</code>{/if} · {OUTCOME_LABELS[item.status] ?? item.status} · {toolCount(item.receipt)} tool call{toolCount(item.receipt) === 1 ? '' : 's'}{#if item.took !== undefined}{' · '}{elapsed(item.took)}{/if}</span>
@@ -396,6 +407,7 @@
       </div>
       <div class="composer-area">
         {#if error}<div class="error" role="alert">{error}</div>{/if}
+        {#if status?.ready}<ImportRequests {bridge} stamp={messages.length} busy={Boolean(working)} />{/if}
         {#if !loading && !status?.ready}<div class="connection-notice">{status?.error || (bridge ? 'Grundyoke is not available. Start the desktop with ./run-grundyoke.py.' : 'Open this page through ./run-grundyoke.py to connect to Grundyoke.')}<button onclick={() => void refresh()}>Check again</button></div>{/if}
         <form class="composer" onsubmit={(event) => { event.preventDefault(); void send(); }}>
           <label class="sr-only" for="wallace-message">Message Wallace</label>
@@ -528,6 +540,9 @@
   .outcome strong{font-size:12px;color:#f1c4b6}
   .outcome pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:11px/1.55 ui-monospace,monospace;color:#f0cfc4}
   .outcome code,.activity-line code{font:10px ui-monospace,monospace}
+  .answer-coverage{display:grid;gap:3px;margin-top:10px;padding:0 10px;font-size:10px;line-height:1.5;color:#93a5bb;overflow-wrap:anywhere}
+  .answer-coverage strong{font-size:9px;letter-spacing:.14em;text-transform:uppercase;color:#7c90a8}
+  .answer-coverage .partial{color:#e0c07a}
   .run-receipt{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;margin-top:10px;padding:8px 10px;border:1px solid #2f4a3d;border-radius:6px;background:#0f1a16;font-size:10px;line-height:1.5;color:#a9c7b5}
   .failed .run-receipt{border-color:#4d3b3a;background:#1a1314;color:#cfb3ab}
   .receipt-open{background:#16251e;border:1px solid #3e6552;border-radius:5px;color:#bfe0cc;padding:4px 8px;font-size:10px;cursor:pointer;white-space:nowrap}

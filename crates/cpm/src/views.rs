@@ -4,7 +4,7 @@ use crate::diagnostics::ensure_argument;
 use crate::diagnostics::ensure_scope;
 use anyhow::{Context, Result, ensure};
 use rusqlite::{Connection, OptionalExtension, params};
-use sact::{MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
+use sact::{MAX_TABLE_ROWS, MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
 use serde_json::{Value, json};
 
 pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64) -> Result<Value> {
@@ -21,18 +21,59 @@ pub(crate) fn save(db: &Connection, args: &ViewSaveArgs, run: i64, attempt: i64)
         )
         .optional()?
         .with_context(|| format!("no saved result {}", args.result))?;
+    let (most, name) = match args.kind {
+        ViewKind::Table => (MAX_TABLE_ROWS, "table"),
+        ViewKind::Bar => (MAX_VIEW_ROWS, "bar chart"),
+        ViewKind::Connections => (MAX_VIEW_ROWS, "connection graph"),
+    };
     ensure_argument!(
-        (1..=MAX_VIEW_ROWS).contains(&rows),
-        "a view requires 1 to {MAX_VIEW_ROWS} rows; save a bounded result with dataset_query"
+        (1..=most).contains(&rows),
+        "a {name} requires 1 to {most} rows and result {} has {rows}; save a bounded result with dataset_query",
+        args.result
     );
     let columns: Vec<Value> = serde_json::from_str(&columns)?;
+    let names: Vec<&str> = columns.iter().filter_map(|c| c["name"].as_str()).collect();
     let column = |name: &str| {
         columns
             .iter()
             .find(|column| column["name"].as_str() == Some(name))
-            .with_context(|| format!("saved result {} has no column {name:?}", args.result))
+            .with_context(|| {
+                format!(
+                    "saved result {} has no column {name:?}. Its columns are: {}. \
+                     Give one column name for each role",
+                    args.result,
+                    names.join(", ")
+                )
+            })
     };
+    ensure_argument!(
+        matches!(args.kind, ViewKind::Table) || args.columns.is_none(),
+        "only a table takes columns"
+    );
     let spec = match args.kind {
+        ViewKind::Table => {
+            ensure_argument!(
+                args.label.is_none()
+                    && args.value.is_none()
+                    && args.source.is_none()
+                    && args.target.is_none()
+                    && args.detail.is_none(),
+                "a table takes only columns"
+            );
+            let shown: Vec<&str> = match &args.columns {
+                Some(chosen) => {
+                    ensure_argument!(!chosen.is_empty(), "a table needs at least one column");
+                    let mut seen = std::collections::HashSet::new();
+                    for name in chosen {
+                        column(name)?;
+                        ensure_argument!(seen.insert(name), "column {name:?} is listed twice");
+                    }
+                    chosen.iter().map(String::as_str).collect()
+                }
+                None => names.clone(),
+            };
+            json!({"kind": "table", "columns": shown})
+        }
         ViewKind::Bar => {
             ensure_argument!(
                 args.source.is_none() && args.target.is_none() && args.detail.is_none(),
@@ -275,6 +316,7 @@ pub fn thread_save_view(
                 source: None,
                 target: None,
                 detail: None,
+                columns: None,
             },
             run,
             attempt,
@@ -342,5 +384,44 @@ fn summary_snapshot_has_lineage_and_excludes_itself() -> Result<()> {
     let page = crate::observe(state, "result_page", json!({"result":view["result_id"]}))?;
     assert_eq!(page["rows"][0][0], "failed");
     assert_eq!(page["rows_total"], 1);
+    Ok(())
+}
+
+#[test]
+fn a_table_takes_more_rows_and_view_errors_name_the_columns() -> Result<()> {
+    let db = Connection::open_in_memory()?;
+    db.execute_batch(
+        "CREATE TABLE query_results(id INTEGER PRIMARY KEY, rows, columns, digest, coverage_note);
+         INSERT INTO query_results VALUES(1,200,
+           '[{\"name\":\"donor\",\"sql_type\":\"VARCHAR\"},{\"name\":\"total\",\"sql_type\":\"DECIMAL(14,2)\"}]',
+           'blake3:x','first 100 rows; a prefix sample');",
+    )?;
+    let view = |args: Value| -> Result<Value> { save(&db, &serde_json::from_value(args)?, 1, 2) };
+    let table = view(json!({"title":"t","result_id":1,"kind":"table"}))?;
+    assert_eq!(table["spec"]["columns"], json!(["donor", "total"]));
+    assert_eq!(table["coverage_note"], "first 100 rows; a prefix sample");
+    let narrowed = view(json!({"title":"t","result":1,"kind":"table","columns":["total"]}))?;
+    assert_eq!(narrowed["spec"]["columns"], json!(["total"]));
+    for (args, part) in [
+        (
+            json!({"title":"t","result":1,"kind":"bar","label":"donor","value":"total"}),
+            "1 to 40 rows",
+        ),
+        (
+            json!({"title":"t","result":1,"kind":"table","columns":["the donor name"]}),
+            "Its columns are: donor, total",
+        ),
+        (
+            json!({"title":"t","result":1,"kind":"table","columns":["total","total"]}),
+            "twice",
+        ),
+        (
+            json!({"title":"t","result":1,"kind":"table","label":"donor"}),
+            "only columns",
+        ),
+    ] {
+        let error = format!("{:#}", view(args).unwrap_err());
+        assert!(error.contains(part), "{error}");
+    }
     Ok(())
 }

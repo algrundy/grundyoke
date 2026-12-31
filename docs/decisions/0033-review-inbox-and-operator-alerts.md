@@ -27,6 +27,14 @@ Proposed:
 
 The inbox, after current policy gaps are closed. Email and remote access after hardening.
 
+## Where this shows up elsewhere
+
+| Record | Piece | What it means here |
+|---|---|---|
+| [0046](0046-watching-the-box.md) (Accepted) | Findings, proposed rules and quarantine | They are review items. Alerts carry no traffic strings either, because the far end chooses them |
+| [0043](0043-polite-outbound-requests.md) (Proposed) | A run stopped by a refusal | A candidate item kind |
+| [0027](0027-step-transitions-evidence-authorization-stop.md) (Proposed) | `held` and `blocked` stop reasons | What the operator returns to |
+
 ## Alternatives
 
 - **Wallace writes and sends the email.** More useful reading, and an exfiltration path steered by source data.

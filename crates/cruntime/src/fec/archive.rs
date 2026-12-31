@@ -208,6 +208,13 @@ pub fn download(directory: &Path, dataset: Dataset, cycle: u16, max_bytes: u64) 
     })
 }
 
+/// The uncompressed size of the retained member, from the ZIP's directory.
+/// (Not in `lines.rs`: that file's digest is the normalizer revision.)
+pub fn member_bytes(directory: &Path, source: &Source) -> Result<u64> {
+    let mut zip = ZipArchive::new(File::open(source_path(directory, &source.sha256))?)?;
+    Ok(zip.by_name(&source.member)?.size())
+}
+
 pub(super) fn member_name(zip: &mut ZipArchive<File>, dataset: Dataset) -> Result<String> {
     let expected = spec(dataset).member;
     let mut names = zip

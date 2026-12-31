@@ -40,6 +40,7 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+mod compact;
 mod meter;
 mod window;
 use meter::Meter;
@@ -68,6 +69,9 @@ const MAX_TURNS: usize = 40;
 
 /// Tries at a call the runtime refused before Wallace is told to move on.
 const BAD_CALL_TRIES: u32 = 2;
+
+/// Characters of the request repeated on every turn.
+const RESTATED: usize = 1_000;
 
 use rig_agent::agent::hook::{AgentHook, CompletionCallAction, CompletionCallEvent, HookContext};
 use rig_agent::run::{
@@ -166,14 +170,37 @@ impl<F: Fn(usize) -> Result<Option<String>> + Send + Sync> AgentHook for Choice<
     }
 }
 
+/// The preamble with the operator's style and the run's own request, which is
+/// thereby sent on every turn however long the history grows (D4c).
+fn preamble(style: Option<&str>, request: &str) -> String {
+    let mut text = PREAMBLE.to_string();
+    if let Some(style) = style {
+        text.push_str(&format!("\nOperator style: {style}"));
+    }
+    let restated: String = request.chars().take(RESTATED).collect();
+    let cut = if restated.len() < request.len() {
+        " [the request continues in the first message]"
+    } else {
+        ""
+    };
+    text.push_str(&format!("\nThe request of this run: {restated}{cut}"));
+    text
+}
+
+#[allow(clippy::too_many_arguments)]
 pub async fn pursue(
     server: ServerSink,
     model: &str,
     objective: &str,
+    request: &str,
     style: Option<&str>,
     select: impl Fn(usize) -> Result<Option<String>> + Send + Sync + 'static,
     refused: impl Fn(Refused) -> Result<()> + Send + Sync + 'static,
     turned: impl Fn(Turn) -> Result<()> + Send + Sync + 'static,
+    shorten: impl Fn(usize, &[serde_json::Value]) -> Result<Vec<Option<serde_json::Value>>>
+    + Send
+    + Sync
+    + 'static,
 ) -> Result<String> {
     let tools = server
         .list_all_tools()
@@ -190,15 +217,20 @@ pub async fn pursue(
         Err(_) => None,
     };
     let model = client.completion(model);
-    let metered = Model::new(model.wire, Meter::new(model.transport, window, turned));
+    let meter = Meter::new(model.transport, window, turned);
+    let compact = compact::Compact {
+        window,
+        used: meter.used(),
+        started: Default::default(),
+        shorten,
+    };
+    let metered = Model::new(model.wire, meter);
     let agent = AgentBuilder::new(metered)
-        .preamble(style.map_or_else(
-            || PREAMBLE.to_string(),
-            |style| format!("{PREAMBLE}\nOperator style: {style}"),
-        ))
+        .preamble(preamble(style, request))
         // An oversized prompt is refused, never shortened.
         .additional_params(serde_json::json!({"truncation": "disabled"}))
         .add_hook(Choice(select))
+        .add_hook(compact)
         .add_hook(Audit {
             record: refused,
             tries: Mutex::default(),
@@ -224,6 +256,14 @@ pub async fn pursue(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_request_is_restated_and_bounded() {
+        assert!(
+            preamble(Some("terse"), "top donor?").ends_with("The request of this run: top donor?")
+        );
+        assert!(preamble(None, &"x".repeat(5_000)).contains("continues in the first message"));
+    }
 
     #[test]
     fn a_refused_call_gets_two_tries_then_is_dropped() {

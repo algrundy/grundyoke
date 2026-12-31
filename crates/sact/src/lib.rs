@@ -66,7 +66,7 @@ pub use thread::{
     DEFAULT_THREAD_LIST, DEFAULT_THREAD_RUNS, MAX_THREAD_LIST, MAX_THREAD_RUNS, Profile,
     ThreadChangeArgs, ThreadInspectArgs, ThreadListArgs, ThreadNewArgs,
 };
-pub use view::{MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
+pub use view::{MAX_TABLE_ROWS, MAX_VIEW_ROWS, ViewCatalogArgs, ViewKind, ViewSaveArgs};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Capability {
@@ -211,7 +211,7 @@ impl Capability {
                 "List recent Grundyoke runs, newest first, with each run's status, actor, objective, timestamps, attempt count, and latest recorded tool attempt. Filter by status (for example running), actor, or before a run ID."
             }
             Self::RunInspect => {
-                "Read one run's durable receipts: the run's objective, status, timestamps, and result, and each tool attempt's ID, tool, status, timestamps, error, and output references (IDs and digests). recorded_state says what the latest receipt shows. A running attempt has no outcome recorded yet."
+                "Read one run's durable receipts: the run's objective, status, timestamps, and result, and each tool attempt's ID, tool, status, timestamps, error, and output references (IDs and digests). recorded_state says what the latest receipt shows. A running attempt has no outcome recorded yet. Give attempt to read that one attempt's whole recorded output in parts of 4000 characters."
             }
             Self::QuerySave => {
                 "Save the statement of a completed dataset_query attempt under a name, so it can be rerun with dataset_query saved_query against any revision or result. In a thread, only this thread's attempts can be saved, and a name resolves to the latest version saved in this thread. Saving a name again adds a version; earlier versions are kept. Returns the saved query ID and version."
@@ -226,7 +226,7 @@ impl Capability {
                 "Append a short working note in this thread. Cite a supporting run ID in run. To correct an active note give supersedes. Never copy raw rows."
             }
             Self::ViewSave => {
-                "Create a desktop view over a saved query result of 1 to 40 rows. Set kind to bar and pass the label and numeric value column names. Set kind to connections and pass the source, target, and optional detail column names. Each graph row is a connection. Prepare the rows with dataset_query and save enabled. Returns the view ID, title, and the pinned result."
+                "Create a desktop view over a saved query result, named by result. Set kind to table (1 to 1000 rows) for records with several columns; columns picks and orders them, or omit it for all. Set kind to bar (1 to 40 rows) and pass label and value, or kind to connections (1 to 40 rows) and pass source, target and optional detail; each graph row is a connection. label, value, source, target and detail each take exactly one column name, never a list or a sentence. Prepare the rows with dataset_query and save enabled. Returns the view ID, title, and the pinned result."
             }
             Self::ViewCatalog => {
                 "List the latest saved charts and connection graphs, or pass view to open a specific view. In a thread, only views saved in this thread are listed or opened. Each view pins its result ID and includes the title, column mapping and coverage. Use before to page back."

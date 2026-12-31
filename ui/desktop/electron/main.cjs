@@ -168,6 +168,16 @@ app.whenReady().then(() => {
     fromWindow(event);
     return runs.openView(viewId);
   });
+  ipcMain.handle('grundyoke:list-imports', (event) => {
+    fromWindow(event);
+    return runs.listImports();
+  });
+  ipcMain.handle('grundyoke:decide-import', (event, request, approve) => {
+    fromWindow(event);
+    if (runs.active) throw new Error('Wait for the active run to finish');
+    if (typeof approve !== 'boolean') throw new Error('Invalid decision');
+    return runs.decideImport(request, approve);
+  });
   ipcMain.handle('grundyoke:diagnostics', (event, filter) => {
     fromWindow(event);
     return runs.diagnostics(validateFilter(filter));

@@ -1,6 +1,6 @@
 # Components
 
-No component code lives here. [Capability components](../docs/runbooks/components/capabilities.md) are built in a capability repository, `grundy-barn`, published with `grundyctl`, and registered at runtime ([0030](../docs/decisions/0030-source-capabilities-leave-grundyoke.md)). This page describes the model.
+No component code lives here ([invariant 27](../INVARIANTS.md)). [Capability components](../docs/runbooks/components/capabilities.md) are built in a capability repository, `grundy-barn`, published with `grundyctl`, and registered at runtime ([0030](../docs/decisions/0030-source-capabilities-leave-grundyoke.md)). This page describes the model.
 
 Capabilities are implemented as **composable WASM components**. Components are the default way to implement a capability in Grundyoke. See invariants 04 and 05 and "Component Primacy and Service Justification" in [INVARIANTS.md](../INVARIANTS.md).
 

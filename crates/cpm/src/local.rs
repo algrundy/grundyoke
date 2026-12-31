@@ -128,6 +128,10 @@ pub(crate) fn prepare_state(state: &Path) -> Result<PreparedState> {
             crules::LOCAL_DATASET_POLICY
         ],
     )?;
+    tx.execute(
+        "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
+        params![crules::import_policy_digest(), crules::LOCAL_IMPORT_POLICY],
+    )?;
     let query_policy_sha256 = crules::query_policy_digest();
     tx.execute(
         "INSERT OR IGNORE INTO policies VALUES(?1, ?2)",
@@ -251,6 +255,52 @@ impl Coordinator {
         Ok(())
     }
 
+    /// Marks a run as started with nobody watching, with the most bytes of
+    /// rows it may publish whole without asking (decision 0034, D1c).
+    pub fn mark_unattended(&self, run: &Run, budget_bytes: u64) -> Result<()> {
+        self.lock()?.execute(
+            "INSERT INTO unattended_runs(run_id, budget_bytes) VALUES(?1, ?2)",
+            params![run.id, i64::try_from(budget_bytes).unwrap_or(i64::MAX)],
+        )?;
+        Ok(())
+    }
+
+    fn full_publication(
+        &self,
+        db: &Connection,
+        run: &Run,
+        arguments: &Value,
+        attempt: i64,
+    ) -> Result<crate::imports::Gate> {
+        let args: PublishTableArgs = parsed(serde_json::from_value(arguments.clone()))?;
+        row_limit(args.full, args.max_rows)?;
+        let source = resolve_source(db, args.cycle, &args.sha256)?;
+        let definition = datasets::definition(db, args.definition)?;
+        ensure_argument!(
+            definition.status == "validated"
+                && definition.definition.name == fec::table_name(source.dataset),
+            "publication needs a validated definition of {}",
+            fec::table_name(source.dataset)
+        );
+        crate::imports::gate(
+            db,
+            run.id,
+            run.actor.name(),
+            run.full_granted,
+            attempt,
+            &crate::imports::Wanted {
+                definition: definition.id,
+                dataset: source.dataset.name(),
+                scope: source.cycle.to_string(),
+                source_sha256: &source.sha256,
+                member: &source.member,
+                normalizer: fec::lines::revision(),
+                archive_bytes: source.bytes,
+                member_bytes: fec::member_bytes(&self.artifacts, &source)?,
+            },
+        )
+    }
+
     /// Records a call the model runtime refused before it reached any tool:
     /// a name that was not offered, or arguments that are not a JSON object.
     /// Nothing runs.
@@ -312,6 +362,39 @@ impl Coordinator {
 
         let full_requested = capability == Capability::PublishTable
             && arguments.get("full").and_then(Value::as_bool) == Some(true);
+        // A full publication may be allowed for this one call by the
+        // operator's approval or the unattended budget (decision 0034, D1).
+        let mut granted = run.full_granted;
+        let mut grant_reason = None;
+        if full_requested {
+            match self.full_publication(&db, run, &arguments, attempt_id) {
+                Ok(gate) if gate.allowed => {
+                    granted = true;
+                    grant_reason = Some(match gate.request {
+                        Some(id) => format!("{} (import request {id})", gate.reason),
+                        None => gate.reason,
+                    });
+                }
+                Ok(gate) => {
+                    finish_attempt(
+                        &db,
+                        attempt_id,
+                        "denied",
+                        &json!({"error": gate.reason, "import_request_id": gate.request}),
+                    )?;
+                    bail!("attempt {attempt_id} denied: {}", gate.reason);
+                }
+                Err(error) => {
+                    finish_attempt(&db, attempt_id, "failed", &error_output(&error))?;
+                    return Err(error.context(format!("attempt {attempt_id}")));
+                }
+            }
+        }
+        let run = &Run {
+            id: run.id,
+            actor: run.actor,
+            full_granted: granted,
+        };
         let decision = crules::decide(
             run.actor.name(),
             capability.effect(),
@@ -322,7 +405,13 @@ impl Coordinator {
             Ok(decision) => {
                 db.execute(
                     "UPDATE attempts SET decision=?1 WHERE id=?2",
-                    params![decision.reason, attempt_id],
+                    params![
+                        match &grant_reason {
+                            Some(why) => format!("{}; full import: {why}", decision.reason),
+                            None => decision.reason.clone(),
+                        },
+                        attempt_id
+                    ],
                 )?;
                 if !decision.allowed {
                     finish_attempt(

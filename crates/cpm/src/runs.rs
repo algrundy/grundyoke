@@ -115,7 +115,42 @@ pub(crate) fn list(db: &Connection, args: &RunListArgs) -> Result<Value> {
     }))
 }
 
+/// Characters of an attempt's output returned by one call.
+const OUTPUT_PART: usize = 4_000;
+
+/// One part of an attempt's recorded output, so a result a run shortened, or
+/// one from an earlier run, can be read whole (decision 0034, D4c).
+fn output_part(db: &Connection, args: &RunInspectArgs, attempt: i64) -> Result<Value> {
+    let output: Option<String> = db
+        .query_row(
+            "SELECT output FROM attempts WHERE id=?1 AND run_id=?2",
+            params![attempt, args.run],
+            |row| row.get(0),
+        )
+        .optional()?
+        .with_context(|| format!("run {} has no attempt {attempt}", args.run))?;
+    let text = output.unwrap_or_default();
+    let total = text.chars().count();
+    let start = usize::try_from(args.output_offset.unwrap_or(0))
+        .unwrap_or(total)
+        .min(total);
+    let part: String = text.chars().skip(start).take(OUTPUT_PART).collect();
+    let next = start + part.chars().count();
+    Ok(json!({
+        "run_id": args.run,
+        "attempt": attempt,
+        "output": part,
+        "offset": start,
+        "total_chars": total,
+        "next_offset": (next < total).then_some(next),
+    }))
+}
+
 pub(crate) fn inspect(db: &Connection, args: &RunInspectArgs) -> Result<Value> {
+    if let Some(attempt) = args.attempt {
+        return output_part(db, args, attempt);
+    }
+    ensure_argument!(args.output_offset.is_none(), "output_offset needs attempt");
     let offset = args.attempt_offset.unwrap_or(0);
     let limit = args.attempt_limit.unwrap_or(DEFAULT_RUN_ATTEMPTS);
     ensure_argument!(
@@ -409,6 +444,23 @@ mod tests {
     }
 
     #[test]
+    fn one_attempts_whole_output_is_read_in_parts() -> Result<()> {
+        let db = state()?;
+        db.execute(
+            "UPDATE attempts SET output=?1 WHERE id=2",
+            [format!("{{\"text\":\"{}\"}}", "é".repeat(5_000))],
+        )?;
+        let read = |args: Value| inspect(&db, &serde_json::from_value(args)?);
+        let first = read(json!({"run": 1, "attempt": 2}))?;
+        assert_eq!(first["next_offset"], 4_000);
+        let rest = read(json!({"run": 1, "attempt": 2, "output_offset": 4_000}))?;
+        assert_eq!(rest["next_offset"], Value::Null);
+        assert_eq!(rest["total_chars"], 5_011);
+        assert!(read(json!({"run": 2, "attempt": 2})).is_err());
+        Ok(())
+    }
+
+    #[test]
     fn inspect_reports_receipts_references_and_the_recorded_state() -> Result<()> {
         let db = state()?;
         let report = inspect(
@@ -417,6 +469,8 @@ mod tests {
                 run: 1,
                 attempt_offset: None,
                 attempt_limit: None,
+                attempt: None,
+                output_offset: None,
             },
         )?;
         assert_eq!(report["run"]["result"]["answer"], "Top names...");
@@ -437,6 +491,8 @@ mod tests {
                 run: 2,
                 attempt_offset: None,
                 attempt_limit: None,
+                attempt: None,
+                output_offset: None,
             },
         )?;
         let state = live["recorded_state"].as_str().unwrap();
@@ -448,6 +504,8 @@ mod tests {
                 run: 3,
                 attempt_offset: None,
                 attempt_limit: None,
+                attempt: None,
+                output_offset: None,
             },
         )?;
         assert_eq!(
@@ -461,6 +519,8 @@ mod tests {
                 run: 1,
                 attempt_offset: Some(1),
                 attempt_limit: Some(1),
+                attempt: None,
+                output_offset: None,
             },
         )?;
         assert_eq!(page["attempts"][0]["attempt_id"], 2);
@@ -471,7 +531,9 @@ mod tests {
                 &RunInspectArgs {
                     run: 9,
                     attempt_offset: None,
-                    attempt_limit: None
+                    attempt_limit: None,
+                    attempt: None,
+                    output_offset: None,
                 }
             )
             .is_err()

@@ -543,6 +543,14 @@ class RemoteGrundyokeRuns {
     return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/events`, changes)).body;
   }
 
+  async listImports() {
+    return (await this.requestJson('GET', '/imports')).body;
+  }
+
+  async decideImport(request, approve) {
+    return (await this.requestJson('POST', `/imports/${validRunId(request, 'import request')}`, { approve })).body;
+  }
+
   async saveThreadView(thread, chart, title) {
     return (await this.requestJson('POST', `/threads/${validRunId(thread, 'thread')}/views`, { chart, title })).body;
   }

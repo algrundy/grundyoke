@@ -90,7 +90,7 @@ tmux new-session -d -s grundyoke-serve -c ~/grundycraft/grundyoke \
 Useful server options:
 
 - `--token-file PATH` overrides `<state>/serve.token` (must be `0600` if it already exists).
-- `--allow-full-import` authorizes explicit full-import requests on this server (clients cannot grant this themselves).
+- `--allow-full-import` authorizes explicit full-import requests on this server (clients cannot grant this themselves). Without it, each request waits for the operator: approve it in the desktop (`GET /imports`, `POST /imports/{id}` with `{"approve": true}`) or with `grundyoke --state DIR imports approve N`. Approval is refused while a run is active.
 - `--cancel-grace-seconds N` (default `10`) controls `SIGTERM` → `SIGKILL` escalation on cancelled runs.
 - `--shutdown-drain-seconds N` (default `300`) sets the time allowed for an active worker to finish before the server requests cancellation. Shutdown waits for CPM settlement after that deadline.
 
