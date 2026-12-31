@@ -12,6 +12,8 @@
 # bearer token is issued. The old state directory is left untouched.
 set -eu
 
+[ "$(uname -s)" = Linux ] ||
+    { echo "This installs on Smackstation. From the Mac, run scripts/push-smackstation.sh." >&2; exit 1; }
 [ "$(id -u)" = 0 ] || { echo "Run with sudo." >&2; exit 1; }
 operator=${SUDO_USER:-}
 [ -n "$operator" ] && [ "$operator" != root ] ||
@@ -72,10 +74,14 @@ if [ -f "$operator_home/.config/systemd/user/$unit" ]; then
     mv "$operator_home/.config/systemd/user/$unit" "$operator_home/.config/systemd/user/$unit.replaced"
     as_operator systemctl --user daemon-reload
 fi
-if pgrep -u "$operator" -f 'grundyoke .*serve' >/dev/null 2>&1; then
-    echo "$operator still runs a grundyoke server (check tmux). Stop it and retry." >&2
-    exit 1
-fi
+# Match the program itself: a tmux command line can mention the server long
+# after it has exited.
+for pid in $(pgrep -u "$operator" -x grundyoke || true); do
+    if ps -p "$pid" -o args= | grep -qw serve; then
+        echo "$operator still runs a grundyoke server (PID $pid; check tmux ls). Stop it and retry." >&2
+        exit 1
+    fi
+done
 
 if [ -d "$state" ]; then
     backup="$home/state.backup-$(date +%Y%m%d-%H%M%S)"
