@@ -42,10 +42,12 @@ The first version edits values. Rule text and the authorization policies in `pol
 
 ### 4. Order of work
 
-1. Settings store (global and tool tiers) and the first rule: a tool that failed three times in a row in a run is refused for the rest of that run. A success resets the count. Invalid arguments sent no request and do not count.
+1. Settings store (global and tool tiers) and the first rule: a tool that failed three times in a row in a run is refused for the rest of that run. A success resets the count. Invalid arguments sent no request and do not count. A `429` or `403` stops the run.
 2. The editor.
 3. With host fetch (plan 0024 step 3a): the source tier. CPM records origin, status and `Retry-After`, and limits hold across runs.
 4. Dry run: show the first call in a past run that a draft revision would have refused.
+
+A firewall that silently drops us looks the same as a network blip from one connection. Retrying twice and then stopping covers both.
 
 ## Initial settings
 
@@ -64,7 +66,8 @@ Starting values, to be tuned in the editor. After slice 1 the store holds the tr
 | Requests at once to one origin | source | 1 |
 | Seconds between requests | source | 1 |
 | Requests to one origin per day | source | 1,000 |
-| Retries after `429`, `503` or a timeout | source | 2, after 5 s then 30 s, or longer if told |
+| Retries after a timeout, a dropped connection or a `503` with no `Retry-After` | source | 2, after 5 s then 30 s; if still failing, stop the run |
+| On `429`, `403` or a `503` with `Retry-After` | source | No retry; stop the run and log it |
 | Retries after other errors | source | 0 |
 | Connect and total timeout | source | 10 s, 30 s |
 | Redirects followed | source | 0 |
@@ -108,9 +111,10 @@ Parser and safety bounds (line, pattern and log sizes) stay in code.
 | P1 | Failures before a tool is refused | 3 in a row | solid |
 | P2 | Does the block end with the run? | Yes for failures, no for `Retry-After` | solid |
 | P3 | Build the first rule before 3a? | Yes | solid |
-| P4 | Editor edits values first, rule text later? | Yes | open |
+| P4 | Editor edits values first, rule text later? | Yes | yes |
 | P5 | Authorization policies read-only in the editor? | Yes | yes |
 | P6 | May an override be looser than global? | Yes, floors excepted | yes |
+| P7 | When does a failed connection stop the run? | When we are too fast or the far end blocks us; retry a short network interruption | The lead's rule, 2026-12-30 |
 
 ## Where this shows up elsewhere
 

@@ -9,6 +9,8 @@
 
 ## Context
 
+The use is geographic access, not evasion or privacy (the lead, 2026-12-30). Privacy may matter more once investigations and Wallace's autonomy are under way. To be revisited later.
+
 Some content depends on where a request comes from. Wallace has no general web fetch yet; host fetch (0030 §3) is where routes would apply.
 
 ## Decision
@@ -43,7 +45,7 @@ A route may be a pool of exits in one place. Another exit is taken when a tunnel
 
 | | Question | Recommended |
 |---|---|---|
-| R1 | `wireproxy` or a Linux network namespace? | `wireproxy`: no root, no change to the box's routing |
+| R1 | `wireproxy` or a Linux network namespace? | `wireproxy`: no root, no change to the box's routing. **The lead agreed, 2026-12-30.** Reopened by [0046](0046-watching-the-box.md): signatures cannot see inside its tunnel |
 | R2 | User-Agent on unattributed routes | A generic one naming no person or project; not posing as a person's browser |
 | R3 | Tor in the first version? | No. Many sites block exits; add it when a source needs it |
 
