@@ -24,7 +24,7 @@ CPM calls `memory::capture` inside prompt admission. The additive `prompt_inputs
 
 Compare `run.input.leaving` (a forecast using the known prompt before the answer exists), `evicted` (actual tier changes since the last fresh admission) and `notes_written` (committed note IDs). A large answer can exceed the forecast. Under pressure the first tool offered is note_write. Missing the required handoff fails the run. Inspect the source before retrying. Increase the budget if a note cannot fit.
 
-Wallace must cite a same-thread run. Use `thread note 1 --supersedes 1 -- 'Correction'` to replace an active note. Entries remain in `thread_notes` with author and lineage. The operator report shows the newest 100 per list. Wallace can page via note_read. Replay preserves the original notebook cutoff plus its own writes. New writes join the shared thread notebook. Live tools and answers can change. Old runs without a snapshot cannot be replayed. Only the operator can change a profile. Restore neutral TOML to disable sampling. Preserve the inputs and notes for historical inspection.
+Every note Wallace writes cites a run of the same thread; when it omits one, the note cites the run that wrote it. Use `thread note 1 --supersedes 1 -- 'Correction'` to replace an active note. Entries remain in `thread_notes` with author and lineage. The operator report shows the newest 100 per list. Wallace can page via note_read. Replay preserves the original notebook cutoff plus its own writes. New writes join the shared thread notebook. Live tools and answers can change. Old runs without a snapshot cannot be replayed. Only the operator can change a profile. Restore neutral TOML to disable sampling. Preserve the inputs and notes for historical inspection.
 
 ## Using it
 

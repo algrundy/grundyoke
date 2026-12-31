@@ -123,7 +123,8 @@ fn append(db: &Connection, thread: i64, attempt: Option<i64>, note: &Note) -> Re
         ensure_argument!(
             db.prepare("SELECT 1 FROM runs WHERE id=? AND thread_id=?")?
                 .exists([id, thread])?,
-            "citation must belong to this thread"
+            "citation must belong to this thread: {id} is not one of its run IDs \
+             (an attempt ID is not a run ID); omit run unless citing an earlier run"
         );
     }
     if let Some(id) = note.supersedes {
@@ -163,12 +164,11 @@ pub(crate) fn tool(
         )
         .context("note tools require an active Wallace thread")?;
     if matches!(cap, Capability::NoteWrite) {
-        return append(
-            db,
-            thread,
-            Some(attempt),
-            &crate::diagnostics::parsed(serde_json::from_value(args))?,
-        );
+        let mut note: Note = crate::diagnostics::parsed(serde_json::from_value(args))?;
+        // Wallace is never told the ID of the run it is in, so a note that
+        // cites nothing earlier cites that run.
+        note.run = note.run.or(Some(run));
+        return append(db, thread, Some(attempt), &note);
     }
     let args: NoteRead = crate::diagnostics::parsed(serde_json::from_value(args))?;
     // A rerun can read its original notebook and its own new entries.
@@ -665,6 +665,20 @@ mod tests {
                 .unwrap()
                 .contains(&json!({"reduced_run":first.id}))
         );
+        Ok(())
+    }
+
+    #[test]
+    fn a_note_without_a_citation_cites_the_current_run() -> Result<()> {
+        let d = tempfile::tempdir()?;
+        let dir = d.path();
+        crate::thread_new(dir, &serde_json::from_value(json!({"model":"test"}))?)?;
+        let c = open(dir)?;
+        let (run, _) = start(&c, Some(1), "first", None)?;
+        let saved = c.call(&run, Capability::NoteWrite, json!({"text":"keep"}))?;
+        assert_eq!(saved["result"]["run"], run.id);
+        let refused = c.call(&run, Capability::NoteWrite, json!({"text":"keep","run":99}));
+        assert!(format!("{:#}", refused.unwrap_err()).contains("omit run"));
         Ok(())
     }
 
