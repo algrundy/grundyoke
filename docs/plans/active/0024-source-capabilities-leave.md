@@ -2,7 +2,7 @@
 
 - Status: **active.** The cleanup fixes and the removal of `fec_import` are built. The contract additions are next and need the lead's review of their shape.
 - Owner: development agent (Claude), for the human lead.
-- Decision: [0030](../../decisions/0030-source-capabilities-leave-grundyoke.md) (Accepted 2026-12-27). It also directs §1–4 of [0029](../../decisions/0029-stabilize-existing-workflows.md) and §1 of [0023](../../decisions/0023-hard-coding-review.md).
+- Decision: [0030](../../decisions/0030-source-capabilities-leave-grundyoke.md) (Accepted 2026-12-27). It also directs §1–4 of [0029](../../decisions/archive/0029-stabilize-existing-workflows.md) and §1 of [0023](../../decisions/0038-datasets-queries-and-results.md).
 - Related: [plan 0025](0025-wallace-defines-schemas.md) needs step 4 below.
 
 ## Objective
@@ -22,6 +22,14 @@ No code in Grundyoke names a data source. FEC and SEC become signed WASM compone
 | 4. Generic definition and publication | Not started |
 | 5. FEC as a component; compare a revision row for row; remove `cruntime::fec`, the `fec_*` tools and `sact::Dataset` | Not started |
 | 6. Fitness check for source names in `scripts/` | Not started |
+
+## To settle in the 3a contract
+
+Found 2026-12-30 while scoping new sources ([plan 0033](../backlog/0033-congress-and-minnesota-records.md)):
+
+- **Operator identity.** SEC requires a declared User-Agent. The host has to send one the operator configured; the component must not choose it.
+- **Credentials.** Some APIs need a key (Congress.gov does). The host has to attach it; the component, the model and the receipts must not see it.
+- **Byte-range fetch.** Reading one record from a large remote file needs a bounded `Range` request. Common Crawl (wanted by the lead, later) is the case: find a page in its URL index, then fetch only that record.
 
 ## Affected
 

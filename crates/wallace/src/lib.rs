@@ -40,8 +40,13 @@
 //!
 //! See `ARCHITECTURE.md` at the repository root.
 
+mod meter;
+use meter::Meter;
+pub use meter::Turn;
+
 use anyhow::{Context, Result};
 use rig_agent::AgentBuilder;
+use rig_core::Model;
 use rig_core::providers::openai::OpenAI;
 use rig_core::tool::DynamicTool;
 use rig_rmcp::McpTool;
@@ -167,6 +172,7 @@ pub async fn pursue(
     style: Option<&str>,
     select: impl Fn(usize) -> Result<Option<String>> + Send + Sync + 'static,
     refused: impl Fn(Refused) -> Result<()> + Send + Sync + 'static,
+    turned: impl Fn(Turn) -> Result<()> + Send + Sync + 'static,
 ) -> Result<String> {
     let tools = server
         .list_all_tools()
@@ -178,7 +184,9 @@ pub async fn pursue(
         .collect::<std::result::Result<Vec<_>, _>>()?;
     let client =
         OpenAI::from_env().context("configure OPENAI_API_KEY and optionally OPENAI_BASE_URL")?;
-    let agent = AgentBuilder::new(client.completion(model))
+    let model = client.completion(model);
+    let metered = Model::new(model.wire, Meter::new(model.transport, turned));
+    let agent = AgentBuilder::new(metered)
         .preamble(style.map_or_else(
             || PREAMBLE.to_string(),
             |style| format!("{PREAMBLE}\nOperator style: {style}"),

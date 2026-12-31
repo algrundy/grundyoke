@@ -2,7 +2,7 @@
 
 Grundyoke is a component-oriented environment in which Wallace and human operators collaboratively pursue objectives, compose capabilities, retain knowledge, inspect evidence, and revise work.
 
-
+![grundydiagnostic](./docs/assets/diagnostic-view.png)
 ![grundygraph](./docs/assets/grundy-graph.png)
 ![grundytimline](./docs/assets/grundy-timeline.png)
 ![grundyprompt](./docs/assets/grundy-prompt.png)
@@ -22,7 +22,7 @@ Wallace and operators can query a published revision or a saved result with `dat
 
 An operator can also register signed [capability components](docs/runbooks/components/capabilities.md), built in a separate capability repository and published with `grundyctl`. Each approved release becomes an MCP tool that Wallace and humans call with artifact digests. Every call commits a receipt with the exact release, input digest, and output digest.
 
-The external Sact service path (independently running native services) was removed in favour of signed components only. See [decision 0016](docs/decisions/0016-retire-external-sact-services.md).
+The external Sact service path (independently running native services) was removed in favour of signed components only. See [decision 0016](docs/decisions/0037-capabilities-and-sources.md).
 
 ## Existing local state
 

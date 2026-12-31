@@ -5,7 +5,7 @@
 - Decided by: the human lead, 2026-12-27, after the change to what a rejection does (§3). The lead set the direction the same day: Wallace infers a table's schema, looks for documentation when it cannot, and flags for review what it was unsure of; policy lets the operator override; breaking policy is loud; schemas are not hard-coded. The lead then asked that a rejection not lose the data: it is logged as an item to handle, and work can go on under an interim schema. It is a stretch goal, worked out through testing. A development agent wrote the details.
 - Subsystems: `sact::table`, `cpm::datasets`, `policies/local-datasets.star`, the desktop, grundy-sim experiments
 - Invariants: 07, 08, 09, 11–17, 20, 21, 25, 26
-- Builds on: [0005](0005-table-definitions-and-dataset-revisions.md), [0006](0006-duckdb-dataset-storage.md), [0030](0030-source-capabilities-leave-grundyoke.md) §3–4. It relaxes 0005's rule that every proposal must match official documentation.
+- Builds on: [0005](0038-datasets-queries-and-results.md), [0006](0038-datasets-queries-and-results.md), [0030](0030-source-capabilities-leave-grundyoke.md) §3–4. It relaxes 0005's rule that every proposal must match official documentation.
 
 ## Context
 

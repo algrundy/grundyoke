@@ -25,7 +25,7 @@
     - Store the counts as immutable Parquet with a `query_results` source thread and snapshot time. Title the bar view “as of” that UTC time. Rebuild the SQLite table transactionally with exactly one revision, result or thread source, retaining IDs, foreign keys and append-only triggers. Stop for review if the rebuild cannot preserve them.
     - Reject live recomputation on open because it would change the evidence behind a receipt (09, 12, 15, 16). See [plan 0016](../plans/completed/0016-thread-viewer.md) for checks.
 - The design below was written by a development agent to that direction.
-- Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0014-remote-wallace-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Accepted), and [0020](../plans/completed/0020-transient-data-configurable-tools.md) (configuration rather than constants).
+- Builds on invariants [01–03](../../INVARIANTS.md) (continuity and context outside the model), [0014](0039-desktop-and-remote-execution.md) (remote runs), [0015](0015-temperament.md) (temperament, Accepted), and [0020](../plans/completed/0020-transient-data-configurable-tools.md) (configuration rather than constants).
 
 ## Context
 

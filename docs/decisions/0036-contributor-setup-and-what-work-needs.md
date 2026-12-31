@@ -5,7 +5,7 @@
 - Decided by: pending
 - Subsystems: `docs/`, plan conventions
 - Invariants: 18, 19, 24
-- Builds on: [0017](0017-decisions-before-implementation.md), [0021](0021-documentation-structure-and-completion-evidence.md)
+- Builds on: [0017](0040-how-work-is-decided-and-documented.md), [0021](0040-how-work-is-decided-and-documented.md)
 
 ## Context
 

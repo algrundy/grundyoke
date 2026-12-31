@@ -41,16 +41,22 @@ Requirements:
 
 Then, once:
 
-1. **Ollama.** It runs as a user unit, `~/.config/systemd/user/ollama.service`, on `127.0.0.1:11434`. Install the models the launcher requests: `qwen3:32b-8k` by default, and any other tag passed to `--model`. Check with `ollama list`. The launcher's `--pull --model TAG` pulls a tag remotely.
+1. **Ollama.** It runs as a user unit, `~/.config/systemd/user/ollama.service`, on `127.0.0.1:11434`. Install the models the launcher requests: `qwen3:32b-16k` by default, and any other tag passed to `--model`. Check with `ollama list`. The launcher's `--pull --model TAG` pulls a tag remotely, but `qwen3:32b-16k` is a local tag that has to be created on Smackstation:
+   ```bash
+   ollama pull qwen3:32b
+   printf 'FROM qwen3:32b\nPARAMETER num_ctx 16384\n' > /tmp/qwen3-16k.Modelfile
+   ollama create qwen3:32b-16k -f /tmp/qwen3-16k.Modelfile
+   ```
+   While it is loaded, `ollama ps` should show it entirely on the GPU.
 2. **Lingering** (sudo, once). This lets user units run with no login session and start at boot:
    ```bash
    sudo loginctl enable-linger smackman
    ```
-3. **`grundyoke serve`** (no sudo). Builds Grundyoke and installs the user unit, `scripts/systemd/grundyoke-serve.service`, with state `~/.local/state/grundyoke/remote-verify` on `127.0.0.1:4810` ([0024](../decisions/0024-smackstation-service-and-wake.md)):
+3. **`grundyoke serve`** (no sudo). Builds Grundyoke and installs the user unit, `scripts/systemd/grundyoke-serve.service`, with state `~/.local/state/grundyoke/remote-verify` on `127.0.0.1:4810` ([0024](../plans/backlog/0023-smackstation-power-policy.md)):
    ```bash
    sh ~/grundycraft/grundyoke/scripts/smackstation/install-serve.sh
    ```
-4. **Power policy** (optional, sudo). Installs idle suspend after 30 minutes and wired Wake-on-LAN ([0025](../decisions/0025-smackstation-power-policy.md)). It's for a Linux box with systemd that should sleep when idle. Skip it, and step 5, on a host that stays on:
+4. **Power policy** (optional, sudo). Installs idle suspend after 30 minutes and wired Wake-on-LAN ([0025](../plans/backlog/0023-smackstation-power-policy.md)). It's for a Linux box with systemd that should sleep when idle. Skip it, and step 5, on a host that stays on:
    ```bash
    sudo sh ~/grundycraft/grundyoke/scripts/smackstation/install-power-policy.sh
    ```

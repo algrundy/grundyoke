@@ -1,7 +1,7 @@
 # 0022 — Smackstation service, sleep during runs, and wake
 
-- Status: **completed 2026-12-24.** Owner: development agent (Claude Code), directed by the human lead ("do the 14 follow-ups"). [Decision 0024](../../decisions/0024-smackstation-service-and-wake.md) was accepted by the lead the same day. Implementation is verified below.
-- Implements: 0024, the systemd and Wake-on-LAN items that [0014](../../decisions/0014-remote-wallace-execution.md) deferred. GitLab deployment stays deferred.
+- Status: **completed 2026-12-24.** Owner: development agent (Claude Code), directed by the human lead ("do the 14 follow-ups"). [Decision 0024](../backlog/0023-smackstation-power-policy.md) was accepted by the lead the same day. Implementation is verified below.
+- Implements: 0024, the systemd and Wake-on-LAN items that [0014](../../decisions/0039-desktop-and-remote-execution.md) deferred. GitLab deployment stays deferred.
 - Runbook: [Remote Wallace execution](../../runbooks/remote.md#run-as-a-systemd-user-service-smackstations-setup).
 - Invariants: 09 and 16 (inhibitor held, released and refused are logged; the 409 busy refusal still works), 17 (verified through the launcher and the HTTP API the desktop uses), 20 (only the deferred items 0014 named; the flag is off by default), and 23 (removal is listed in 0024). The inhibitor's test gap is recorded in the [invariant map](../../invariant-checks.md).
 

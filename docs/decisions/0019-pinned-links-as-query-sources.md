@@ -3,7 +3,7 @@
 - Status: **Accepted** by the human lead on 2026-12-23 ("lets rock"). The lead reviewed the first draft on 2026-12-23 and set the direction: a pinned link as a `dataset_query` source rather than a separate lookup tool, no row bound of its own, and whole data sets unless the caller narrows them. The rest of the draft was approved in substance. The details below were written by a development agent.
 - Date: 2026-12-23
 - Decided by: human lead, 2026-12-23
-- Builds on [0005](0005-table-definitions-and-dataset-revisions.md) (links) and [0009](0009-saved-results-and-query-executors.md) (saved results), and closes 0009's open item "binding more than one source in one statement". Applies [0020](../plans/completed/0020-transient-data-configurable-tools.md). Work item: [0010](../plans/active/0010-wallace-investigation-views.md#follow-up--committee-names-in-an-existing-result).
+- Builds on [0005](0038-datasets-queries-and-results.md) (links) and [0009](0038-datasets-queries-and-results.md) (saved results), and closes 0009's open item "binding more than one source in one statement". Applies [0020](../plans/completed/0020-transient-data-configurable-tools.md). Work item: [0010](../plans/active/0010-wallace-investigation-views.md#follow-up--committee-names-in-an-existing-result).
 
 ## Context
 

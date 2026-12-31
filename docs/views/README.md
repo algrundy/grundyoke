@@ -2,7 +2,7 @@
 
 What each screen in the desktop shows, where its data comes from, and which file draws it. Start here to change the UI. Running and using the window is in the [desktop runbook](../runbooks/desktop.md).
 
-The rule behind all of them: **the desktop reads CPM's records and draws them.** It does not write state itself or invent progress ([0007](../decisions/0007-electron-desktop.md), [0014](../decisions/0014-remote-wallace-execution.md)).
+The rule behind all of them: **the desktop reads CPM's records and draws them.** It does not write state itself or invent progress ([0007](../decisions/0039-desktop-and-remote-execution.md), [0014](../decisions/0039-desktop-and-remote-execution.md)).
 
 | Screen | What it answers | Component (`ui/desktop/src/`) | Guide |
 |---|---|---|---|

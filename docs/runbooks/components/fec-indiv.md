@@ -15,7 +15,7 @@ The download always retains the complete compressed archive at `.grundyoke/archi
 
 ## The retired `fec_import` tool
 
-The first slice ([0002](../../decisions/0002-fec-indiv-slice.md)) loaded INDIV rows into a fixed SQLite table through a WASM parser. That tool, its parser and the `--component` flag were removed on 2026-12-27 ([plan 0024](../../plans/active/0024-source-capabilities-leave.md)). `fec_publish_table` replaces it: it takes a checked definition, requires stated coverage, and publishes rows that `dataset_query` can read.
+The first slice ([0002](../../decisions/0038-datasets-queries-and-results.md)) loaded INDIV rows into a fixed SQLite table through a WASM parser. That tool, its parser and the `--component` flag were removed on 2026-12-27 ([plan 0024](../../plans/active/0024-source-capabilities-leave.md)). `fec_publish_table` replaces it: it takes a checked definition, requires stated coverage, and publishes rows that `dataset_query` can read.
 
 A state that used it keeps its `fec_imports` and `fec_indiv` tables. Grundyoke never drops them, and no tool reads them. Old attempts open as before:
 

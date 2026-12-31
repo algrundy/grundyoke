@@ -1,6 +1,6 @@
 # 0021 — Local capability sources
 
-Implement accepted [0022](../../decisions/0022-capability-sources-component-only.md) under 0012, 0013, 0016 and 0003. Scope includes publisher, signed index, named keyrings, registration and CPM operator commands. Keep Git builds, central services and namespaces out. No remote transport, revocation or rotation. Work on capability-sources from isolation.
+Implement accepted [0022](../../decisions/0037-capabilities-and-sources.md) under 0012, 0013, 0016 and 0003. Scope includes publisher, signed index, named keyrings, registration and CPM operator commands. Keep Git builds, central services and namespaces out. No remote transport, revocation or rotation. Work on capability-sources from isolation.
 
 ## Checks
 

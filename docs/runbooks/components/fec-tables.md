@@ -1,6 +1,6 @@
 # FEC table inference and linking
 
-Wallace or a human retains the official FEC documentation and archives, proposes table definitions that deterministic checks validate, publishes append-only snapshots, and links contributions to the Committee Master snapshot of the same cycle. The storage and audit workflow are recorded in [decision 0006](../../decisions/0006-duckdb-dataset-storage.md). Work item [0004](../../plans/completed/0004-fec-committee-history.md) tracks the slice.
+Wallace or a human retains the official FEC documentation and archives, proposes table definitions that deterministic checks validate, publishes append-only snapshots, and links contributions to the Committee Master snapshot of the same cycle. The storage and audit workflow are recorded in [decision 0006](../../decisions/0038-datasets-queries-and-results.md). Work item [0004](../../plans/completed/0004-fec-committee-history.md) tracks the slice.
 
 ## Tools
 
@@ -100,7 +100,7 @@ LIMIT 5;
 - **Another FEC dataset**: add a `sact::Dataset` variant and its `Spec` in `cruntime/src/fec/archive.rs`. Documentation, profile, proposal, and publication work unchanged.
 - **Another source**: implement its own acquisition, documentation checks, and record stream, and call `cpm::datasets::{record_check, authorize, publish}`. Nothing in `datasets.rs` is FEC-specific.
 - **A different normalizer** (such as the 0003 Vact release): pass its revision and its record stream to `publish`. Existing revisions keep their normalizer, and a republication appends.
-- **Backup and migration**. Back up both databases and their retained archives together with the writer stopped. See [decision 0006](../../decisions/0006-duckdb-dataset-storage.md) for the older-revision migration and failure handling.
+- **Backup and migration**. Back up both databases and their retained archives together with the writer stopped. See [decision 0006](../../decisions/0038-datasets-queries-and-results.md) for the older-revision migration and failure handling.
 
 ## Verification
 

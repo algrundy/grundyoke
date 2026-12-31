@@ -473,6 +473,30 @@ impl crate::Coordinator {
         Ok(self.lock()?.query_row("SELECT capability,status='completed' FROM attempts WHERE run_id=? ORDER BY id DESC LIMIT 1",
             [run.id],|r|Ok((r.get(0)?,r.get(1)?))).optional()?)
     }
+    /// Records what the model reported for one turn of `run`. A count the
+    /// provider did not report stays empty.
+    pub fn record_turn(
+        &self,
+        run: &crate::Run,
+        turn: usize,
+        input_tokens: Option<u64>,
+        output_tokens: Option<u64>,
+        finish_reason: Option<&str>,
+    ) -> Result<()> {
+        let count = |tokens: Option<u64>| tokens.and_then(|n| i64::try_from(n).ok());
+        self.lock()?.execute(
+            "INSERT INTO model_turns(run_id,turn,input_tokens,output_tokens,finish_reason)
+             VALUES(?,?,?,?,?)",
+            params![
+                run.id,
+                turn,
+                count(input_tokens),
+                count(output_tokens),
+                finish_reason
+            ],
+        )?;
+        Ok(())
+    }
     pub fn record_choice(&self, run: &crate::Run, turn: usize, decision: Value) -> Result<()> {
         self.lock()?.execute(
             "INSERT INTO tool_choices(run_id,turn,decision) VALUES(?,?,?)",

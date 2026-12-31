@@ -1,7 +1,7 @@
 # 0013 — Capability contract in Grundyoke; capability repositories hold capabilities only
 
 - **Owner:** development agent (Claude), for the human lead
-- **Status:** implemented and verified. Committed on branch `capability-contract` (Grundyoke) and `grundyoke-capability` (Vact). Neither is pushed to GitLab. Awaiting review of [decision 0012](../../decisions/0012-capability-contract-in-grundyoke.md). The registry is a proposal, [decision 0013](../../decisions/0013-capability-registry.md), with open questions.
+- **Status:** implemented and verified. Committed on branch `capability-contract` (Grundyoke) and `grundyoke-capability` (Vact). Neither is pushed to GitLab. Awaiting review of [decision 0012](../../decisions/0037-capabilities-and-sources.md). The registry is a proposal, [decision 0013](../../decisions/0037-capabilities-and-sources.md), with open questions.
 
 ## Objective
 

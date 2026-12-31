@@ -7,7 +7,7 @@ Wallace, a human, or any MCP client can:
 - save a statement under a name and rerun it;
 - read what any run did, or is doing, from CPM's durable receipts.
 
-Design: [decision 0008](../../decisions/0008-dataset-queries-and-capability-contracts.md) (queries, run inspection, contracts), [decision 0009](../../decisions/0009-saved-results-and-query-executors.md) (saved results and queries, executors, latitude), and [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (pinned links as query sources). Work items: [0007](../../plans/completed/0007-query-and-run-inspection.md) and [0009](../../plans/completed/0009-saved-results-and-query-executors.md).
+Design: [decision 0008](../../decisions/0038-datasets-queries-and-results.md) (queries, run inspection, contracts), [decision 0009](../../decisions/0038-datasets-queries-and-results.md) (saved results and queries, executors, latitude), and [decision 0019](../../decisions/0019-pinned-links-as-query-sources.md) (pinned links as query sources). Work items: [0007](../../plans/completed/0007-query-and-run-inspection.md) and [0009](../../plans/completed/0009-saved-results-and-query-executors.md).
 
 ## Tools
 
@@ -266,7 +266,7 @@ To remove a dialect, unregister it and drop it from the policy. Old receipts and
 
 The next slice is [backlog 0008](../../plans/active/0008-unstructured-retrieval.md). A capability that reads or derives from retained objects:
 
-1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one is a signed component registered with `grundyoke register` (see [capabilities.md](capabilities.md)), and gets its contract from `registered_contract`. The Sact service route was removed under [0016](../../decisions/0016-retire-external-sact-services.md).
+1. **Declare it.** Choose its target and reference kinds, adding a variant to `TargetKind` or `ReferenceKind` only when none fits. A built-in capability gets a `Capability` variant with a `contract()` arm. An external one is a signed component registered with `grundyoke register` (see [capabilities.md](capabilities.md)), and gets its contract from `registered_contract`. The Sact service route was removed under [0016](../../decisions/0037-capabilities-and-sources.md).
 2. **Authorize it** with an effect in the policy that governs it. Read-only effects are listed in `CapabilityContract::read_only`.
 3. **Record it.** Outputs that are artifacts go through CPM's artifact store by digest. Its returns pointers make the digests, locations, and source references visible in `run_inspect` with no change there. Tabular output can be retained as Parquet and registered as a saved result, so `dataset_query` and `result_page` read it.
 

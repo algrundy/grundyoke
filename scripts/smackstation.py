@@ -26,8 +26,9 @@ HOST_ADDRESS = "192.168.0.73"
 WAKE_MACS = ("9C:6B:00:1D:8F:A7", "22:63:A5:16:BE:6B")
 WAKE_TIMEOUT_SECONDS = 90
 SERVICE = "grundyoke-serve.service"
+COMFY_SERVICE = "smackstation-comfyui.service"
 REMOTE_PORT = 4810
-DEFAULT_MODEL = "qwen3:32b-8k"
+DEFAULT_MODEL = "qwen3:32b-16k"
 SSH = [
     "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
     "-o", "ConnectTimeout=8", "-o", "ForwardAgent=no",
@@ -39,6 +40,14 @@ state="$HOME/.local/state/grundyoke/remote-verify"
 listening() {{
     curl --noproxy '*' -s --max-time 1 -o /dev/null http://127.0.0.1:{REMOTE_PORT}/health
 }}
+
+# The `smackstation` mode switcher runs ComfyUI for Krita on the same GPU.
+# Starting serve would bring Ollama up beside it.
+if systemctl --user is-active --quiet {COMFY_SERVICE} 2>/dev/null; then
+    printf '%s\n' 'Smackstation is in Krita mode: ComfyUI holds the GPU.' \
+        'Switch first, on this Mac: smackstation --mode wallace' >&2
+    exit 1
+fi
 
 # A host with the user unit installed is managed by systemd only; the tmux
 # path below is the fallback for hosts without it.

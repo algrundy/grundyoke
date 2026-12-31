@@ -99,7 +99,7 @@ enum Command {
         bind: SocketAddr,
         /// Model of the profile of a thread a submission starts without naming
         /// a model (a run without a thread, or `POST /threads`).
-        #[arg(long, default_value = "qwen3:32b-8k")]
+        #[arg(long, default_value = "qwen3:32b-16k")]
         model: String,
         /// Path to the private bearer token file (mode 0600; default <state>/serve.token).
         #[arg(long)]
@@ -740,6 +740,19 @@ async fn execute(
                             coordinator
                                 .refuse(&run, &call.tool, &call.arguments, refusal)
                                 .map(|_| ())
+                        }
+                    },
+                    {
+                        let coordinator = coordinator.clone();
+                        let run = run.clone();
+                        move |turn: wallace::Turn| {
+                            coordinator.record_turn(
+                                &run,
+                                turn.turn,
+                                turn.input_tokens,
+                                turn.output_tokens,
+                                turn.finish_reason.as_deref(),
+                            )
                         }
                     },
                 )

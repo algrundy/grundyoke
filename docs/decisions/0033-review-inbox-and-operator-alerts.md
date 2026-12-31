@@ -5,7 +5,7 @@
 - Decided by: pending. The lead asked for a place where Wallace's results wait for a human, alerts by email, and access away from home, and directed that email comes after Grundyoke and Wallace are hardened. A development agent wrote the details.
 - Subsystems: `cpm`, desktop, `serve`, a new notifier, Smackstation operations
 - Invariants: to be confirmed against INVARIANTS.md before acceptance
-- Builds on: [0014](0014-remote-wallace-execution.md), [0024](0024-smackstation-service-and-wake.md), [0025](0025-smackstation-power-policy.md), [0031](0031-wallace-defines-schemas.md)
+- Builds on: [0014](0039-desktop-and-remote-execution.md), [0024](../plans/backlog/0023-smackstation-power-policy.md), [0025](../plans/backlog/0023-smackstation-power-policy.md), [0031](0031-wallace-defines-schemas.md)
 
 ## Context
 
@@ -21,6 +21,7 @@ Proposed:
 2. **Staged, not applied.** An item that asks for an action changes nothing until the operator approves it. Policy still decides whether the action may run.
 3. **Alerts carry no model text.** A notifier outside Wallace sends one fixed operator address a count, item IDs and kinds. It takes no address, subject or body from a model, and Wallace has no send capability.
 4. **Remote access over a private network** such as Tailscale, with `serve` staying on loopback. No public port.
+5. **One-off budget exceptions** (lead, 2026-12-30; [0034](0034-gaps-found-dogfooding.md) D1). When Wallace's unattended budget stops him, the request becomes a review item. The operator can remotely grant that one request. The grant covers nothing else, is recorded, and is marked in diagnostics, where the count shows what Wallace finds useful. An alert still carries no model text, and a reply to it grants nothing: the grant is made in Grundyoke.
 
 ## Order
 
@@ -35,6 +36,6 @@ The inbox, after current policy gaps are closed. Email and remote access after h
 ## Consequences
 
 - An alert says that something waits, not what. Reading it needs access to Grundyoke.
-- A suspended Smackstation ([0025](0025-smackstation-power-policy.md)) cannot be reached from outside without something awake on the home network to wake it.
+- A suspended Smackstation ([0025](../plans/backlog/0023-smackstation-power-policy.md)) cannot be reached from outside without something awake on the home network to wake it.
 - The notifier needs a mail credential, kept outside Wallace's reach.
 - Open: which hardening work must be finished first.

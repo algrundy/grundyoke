@@ -27,7 +27,7 @@ Out of scope:
 
 - `crates/codiak`: signal handling for model and tool runs.
 - `crates/cpm`: `cpm::cancel` records a cancelled run through its own connection.
-- New: `ui/desktop/`, and decision [0007](../../decisions/0007-electron-desktop.md) (Proposed).
+- New: `ui/desktop/`, and decision [0007](../../decisions/0039-desktop-and-remote-execution.md) (Proposed).
 - Updated: `run-codiak.py`, `docs/runbooks/desktop.md`, `README.md`, `ARCHITECTURE.md`.
 
 ## Verification

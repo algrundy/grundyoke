@@ -501,6 +501,38 @@ fn runs(db: &Connection) -> Result<Vec<Value>> {
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// Every run's recorded model turns, in turn order. A state written before
+/// turns were recorded has none.
+pub(crate) fn model_turns(db: &Connection) -> Result<BTreeMap<i64, Vec<Value>>> {
+    let mut turns: BTreeMap<i64, Vec<Value>> = BTreeMap::new();
+    if !db
+        .prepare("SELECT 1 FROM sqlite_master WHERE name='model_turns'")?
+        .exists([])?
+    {
+        return Ok(turns);
+    }
+    let mut statement = db.prepare(
+        "SELECT run_id, turn, input_tokens, output_tokens, finish_reason
+         FROM model_turns ORDER BY run_id, turn",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            json!({
+                "turn": row.get::<_, i64>(1)?,
+                "input_tokens": row.get::<_, Option<i64>>(2)?,
+                "output_tokens": row.get::<_, Option<i64>>(3)?,
+                "finish_reason": row.get::<_, Option<String>>(4)?,
+            }),
+        ))
+    })?;
+    for row in rows {
+        let (run, turn) = row?;
+        turns.entry(run).or_default().push(turn);
+    }
+    Ok(turns)
+}
+
 /// Runs, their attempts without payloads, and per-tool counts, over every
 /// thread or whatever the filter narrows to. `total` is the number of
 /// attempts before filtering, so a narrowed count keeps its denominator.
@@ -548,6 +580,7 @@ pub fn diagnostics_report(state: &Path, filter: &DiagnosticsFilter) -> Result<Va
         || filter.class.is_some()
         || filter.unsourced.is_some();
     let mut listed = runs(&tx)?;
+    let turns = model_turns(&tx)?;
     listed.retain_mut(|run| {
         let calls: Vec<&Value> = attempts
             .iter()
@@ -560,6 +593,8 @@ pub fn diagnostics_report(state: &Path, filter: &DiagnosticsFilter) -> Result<Va
         };
         let keep = itself || !calls.is_empty();
         run["attempts"] = json!(calls);
+        let id = run["run_id"].as_i64().unwrap_or_default();
+        run["turns"] = json!(turns.get(&id).map_or(&[][..], Vec::as_slice));
         keep
     });
     Ok(json!({
@@ -618,10 +653,14 @@ pub fn diagnostics_export(state: &Path, filter: &DiagnosticsFilter) -> Result<St
     known_thread(&tx, filter.thread)?;
     let mut records = records(&tx)?;
     records.retain(|record| keeps(filter, record));
+    // Turns belong to runs, so they ride in the header for the exported runs.
+    let mut turns = model_turns(&tx)?;
+    turns.retain(|run, _| records.iter().any(|record| record["run_id"] == *run));
     let header = json!({"export": {
         "thread_id": filter.thread,
         "filter": filter,
         "rows": records.len(),
+        "model_turns": turns,
         "as_of": crate::runs::now(&tx)?,
         "timezone": "UTC",
     }});

@@ -163,7 +163,7 @@ Developers must be willing to delete unnecessary implementations rather than con
 
 ### 24 — Architectural change begins as a decision.
 
-*Added by [decision 0017](docs/decisions/0017-decisions-before-implementation.md) (Accepted 2026-12-23).*
+*Added by [decision 0017](docs/decisions/0040-how-work-is-decided-and-documented.md) (Accepted 2026-12-23).*
 
 Changes to contracts, crate or repository boundaries, dependency edges, ownership of durable state, operational boundaries, the evaluation or enforcement of policies, recipes and temperaments, or these invariants must be proposed as a decision record before they are implemented. Invariants change only through such a record.
 

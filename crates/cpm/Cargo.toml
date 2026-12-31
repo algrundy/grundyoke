@@ -10,6 +10,7 @@ anyhow.workspace = true
 blake3.workspace = true
 crules = { path = "../crules" }
 cruntime = { path = "../cruntime" }
+regex = "1"
 rusqlite.workspace = true
 sact = { path = "../sact" }
 serde_json.workspace = true

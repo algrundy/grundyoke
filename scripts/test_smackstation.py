@@ -3,7 +3,9 @@
 import contextlib
 import itertools
 import runpy
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -43,7 +45,7 @@ def run_launcher(argv):
 
 class LauncherTest(unittest.TestCase):
     def test_default_opens_smackstation_with_the_new_thread_model(self):
-        for argv, expected in [([], "qwen3:32b-8k"), (["--model", "other"], "other")]:
+        for argv, expected in [([], "qwen3:32b-16k"), (["--model", "other"], "other")]:
             with self.subTest(argv=argv):
                 calls = run_launcher(argv)
                 self.assertNotIn("local", calls)
@@ -70,9 +72,34 @@ class LauncherTest(unittest.TestCase):
 
     def test_server_preparation(self):
         prepare = smackstation.PREPARE_SERVER
-        self.assertIn("--model qwen3:32b-8k", prepare)
+        self.assertIn("--model qwen3:32b-16k", prepare)
         self.assertIn("systemctl --user start grundyoke-serve.service", prepare)
         self.assertIn('if ! listening && [ "$managed" = 0 ]; then', prepare)
+
+    def test_server_preparation_refuses_while_comfyui_holds_the_gpu(self):
+        """Runs the remote script against stand-in systemctl and curl."""
+        for comfy_active, refused in [(True, True), (False, False)]:
+            with self.subTest(comfy_active=comfy_active), tempfile.TemporaryDirectory() as home:
+                log = Path(home) / "systemctl.log"
+                token = Path(home) / ".local/state/grundyoke/remote-verify/serve.token"
+                token.parent.mkdir(parents=True)
+                token.write_text("t" * 40)
+                stubs = {
+                    "systemctl": f'echo "$*" >> "{log}"\n'
+                                 f'case "$*" in *is-active*) exit {0 if comfy_active else 3};; esac',
+                    "curl": "exit 0",
+                }
+                for name, body in stubs.items():
+                    stub = Path(home) / name
+                    stub.write_text(f"#!/bin/sh\n{body}\n")
+                    stub.chmod(0o755)
+                result = subprocess.run(
+                    ["/bin/sh", "-c", smackstation.PREPARE_SERVER], capture_output=True, text=True,
+                    env={"HOME": home, "PATH": f"{home}:/usr/bin:/bin"})
+                self.assertEqual(result.returncode != 0, refused, result.stderr)
+                self.assertEqual("Krita mode" in result.stderr, refused)
+                self.assertEqual("Grundyoke bearer:" in result.stdout, not refused)
+                self.assertNotIn(" start ", log.read_text())
 
     def test_magic_packet(self):
         sent = []

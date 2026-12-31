@@ -58,15 +58,15 @@ Facts found on 2026-12-24:
 ## Consequences
 
 - The box sleeps after 30 idle minutes. Launching the desktop, or acting in an open desktop, wakes it in seconds. A run keeps it awake until it settles.
-- **Setup is opt-in, and the lead runs the sudo steps.** `scripts/smackstation/install-power-policy.sh` installs the timer, script and config, and enables wired WoL. An agent can't, because sudo needs a password. The [install runbook](../runbooks/install.md) treats it as optional.
+- **Setup is opt-in, and the lead runs the sudo steps.** `scripts/smackstation/install-power-policy.sh` installs the timer, script and config, and enables wired WoL. An agent can't, because sudo needs a password. The [install runbook](../../runbooks/install.md) treats it as optional.
 - **The launcher's default host is the lead's box.** `./run-grundyoke.py` with no options connects to Smackstation, whose address and MACs are constants in `scripts/smackstation.py`. A contributor without that box uses `--local` or `--remote URL`, which don't touch it. Moving the host to local configuration waits until a second such box exists.
 - Slices:
   1. `idle_seconds` in `/health`, plus the timer and script, with the 0024 launcher wake.
   2. Desktop self-wake.
   3. Wired WoL.
 
-  All three are built and verified live in [plan 0023](../plans/backlog/0023-smackstation-power-policy.md). There is no fourth slice.
-- Checks: unit tests for the script's decision function (each signal alone keeps the box awake), for `idle_seconds`, and for the desktop's wake. The rest is live evidence on Smackstation. The suspend itself can't run in CI, and that gap is in the [invariant map](../invariant-checks.md).
+  All three are built and verified live in [plan 0023](../../plans/backlog/0023-smackstation-power-policy.md). There is no fourth slice.
+- Checks: unit tests for the script's decision function (each signal alone keeps the box awake), for `idle_seconds`, and for the desktop's wake. The rest is live evidence on Smackstation. The suspend itself can't run in CI, and that gap is in the [invariant map](../../invariant-checks.md).
 - Removal: disable the timer, delete the script, units and config, and drop the wake settings from the launcher. The box returns to always on. Grundyoke itself only loses `idle_seconds`, which can stay, since it's harmless.
 
 ## Lead's answers (2026-12-24)

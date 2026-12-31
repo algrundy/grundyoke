@@ -1,6 +1,6 @@
 # Plans (work items)
 
-Lightweight, durable coordination between humans and development agents. This is plain files, not a framework. Another agent or human must be able to pick up any work item here without access to the conversation that produced it. (Moved from `work/` by [decision 0021](../decisions/0021-documentation-structure-and-completion-evidence.md).)
+Lightweight, durable coordination between humans and development agents. This is plain files, not a framework. Another agent or human must be able to pick up any work item here without access to the conversation that produced it. (Moved from `work/` by [decision 0040](../decisions/0040-how-work-is-decided-and-documented.md).)
 
 | Directory | Contents |
 |---|---|

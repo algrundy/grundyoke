@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde_json::Value;
 
-use crate::diagnostics::{DiagnosticsSelection, policy_source, records};
+use crate::diagnostics::{DiagnosticsSelection, model_turns, policy_source, records};
 
 /// Returns source documentation to Wallace; included for any reviewed run.
 const DOCUMENTATION: &str = "fec_documentation";
@@ -112,6 +112,7 @@ pub fn diagnostics_review(state: &Path, selection: &DiagnosticsSelection) -> Res
         crate::runs::now(&tx)?
     );
     let mut policies = std::collections::BTreeMap::new();
+    let turns = model_turns(&tx)?;
     for run in runs {
         let (objective, status, result): (String, String, Option<String>) = tx
             .query_row(
@@ -130,6 +131,25 @@ pub fn diagnostics_review(state: &Path, selection: &DiagnosticsSelection) -> Res
             text(&first["profile_sha256"]),
         );
         block(&mut out, "Objective:", &Value::String(objective));
+        if let Some(turns) = turns.get(&run) {
+            out.push_str("Tokens per model turn, as the model server reported them:\n\n");
+            for turn in turns {
+                let count = |key: &str| {
+                    turn[key]
+                        .as_i64()
+                        .map_or_else(|| "not reported".to_owned(), |n| n.to_string())
+                };
+                let _ = writeln!(
+                    out,
+                    "- Turn {}: {} in, {} out, finished: {}",
+                    turn["turn"],
+                    count("input_tokens"),
+                    count("output_tokens"),
+                    text(&turn["finish_reason"])
+                );
+            }
+            out.push('\n');
+        }
         for record in calls {
             let selected = chosen(record);
             if selected || record["tool"] == DOCUMENTATION {
@@ -173,7 +193,9 @@ mod tests {
              INSERT INTO attempts(run_id,capability,version,arguments,effect,status,output)
                VALUES(1,'fec_documentation','0','{}','read','completed','{\"doc\":\"columns\"}'),
                      (1,'skipped','0','{}','read','completed','{\"secret\":\"no\"}'),
-                     (1,'propose','0','{\"note\":\"```` end\"}','read','failed','{\"error\":\"bad\"}');",
+                     (1,'propose','0','{\"note\":\"```` end\"}','read','failed','{\"error\":\"bad\"}');
+             INSERT INTO model_turns(run_id,turn,input_tokens,output_tokens,finish_reason)
+               VALUES(1,1,8190,NULL,'completed');",
         )?;
         crate::diagnostics::migrate(&db)?;
         let selection = DiagnosticsSelection {
@@ -183,6 +205,8 @@ mod tests {
         let review = diagnostics_review(directory.path(), &selection)?;
         assert!(review.contains("find it") && review.contains("columns"));
         assert!(review.contains("### Attempt 3 · propose"));
+        // A count the server did not report says so rather than reading zero.
+        assert!(review.contains("- Turn 1: 8190 in, not reported out, finished: completed"));
         assert!(!review.contains("secret"));
         // The fence outlasts the backticks in the data.
         assert!(review.contains("`````\n{"));

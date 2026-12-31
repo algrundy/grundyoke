@@ -6,6 +6,9 @@ use serde::{Deserialize, Serialize};
 pub const TEXT_CONTRACT: &str = "document-text-v1";
 /// At most 24 KiB of escaped text in a tool response, plus its receipt.
 pub const MAX_READ_CHARS: usize = 4096;
+pub const DEFAULT_SEARCH_HITS: usize = 10;
+pub const MAX_SEARCH_HITS: usize = 20;
+pub const MAX_QUERY_CHARS: usize = 256;
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -23,6 +26,24 @@ pub struct ArtifactReadArgs {
     /// Completed extraction attempt whose output is the named digest.
     #[schemars(range(min = 1))]
     pub extraction_attempt_id: Option<i64>,
+}
+
+#[derive(Deserialize, JsonSchema)]
+#[serde(deny_unknown_fields)]
+pub struct ArtifactSearchArgs {
+    /// Text to find. Case is ignored. A space also matches a line break.
+    #[schemars(length(min = 1, max = MAX_QUERY_CHARS))]
+    pub query: String,
+    /// Read query as a Rust regular expression instead of literal text.
+    /// `^` and `$` match at line ends.
+    #[serde(default)]
+    pub regex: bool,
+    /// Maximum number of hits to return.
+    #[schemars(range(min = 1, max = MAX_SEARCH_HITS))]
+    pub limit: Option<usize>,
+    /// Thread to search. An operator must name one; Wallace searches its own.
+    #[schemars(range(min = 1))]
+    pub thread: Option<i64>,
 }
 
 #[derive(Deserialize)]

@@ -7,7 +7,7 @@
 - Decided by: the lead. The lead asked for a diagnostic dashboard to inspect, export and keep statistics on runs. A development agent wrote the details.
 - Subsystems: `cpm` (read-only queries), `grundyoke` CLI and `serve`, `ui/desktop`
 - Invariants: 08, 09, 10, 12, 14, 15, 16, 20, 21, 25, 26
-- Builds on: [0007](../../decisions/0007-electron-desktop.md), [0009](../../decisions/0009-saved-results-and-query-executors.md), [0014](../../decisions/0014-remote-wallace-execution.md), [0018](../../decisions/0018-thread-centric-analytics.md)
+- Builds on: [0007](../../decisions/0039-desktop-and-remote-execution.md), [0009](../../decisions/0038-datasets-queries-and-results.md), [0014](../../decisions/0039-desktop-and-remote-execution.md), [0018](../../decisions/0018-thread-centric-analytics.md)
 
 ## Context
 
@@ -140,3 +140,18 @@ After slices 3 to 6, 2026-12-29, same kind of workspace:
 - Migration of the real Smackstation state, and the Committee Master session that slice 1 names as its proof.
 - A build or tests on macOS or Smackstation, and tests of crates other than `cpm` and `grundyoke`.
 - `denied` and `rejected` through a live run (covered by unit test only).
+
+## Token counts per turn (2026-12-30)
+
+The recording half of [decision 0034](../../decisions/0034-gaps-found-dogfooding.md) D4b, directed by the lead. `wallace::meter` reads each model reply on the transport; CPM appends it to `model_turns`; the report carries `turns` for each run, the export header carries `model_turns`, the review lists them, and the view prints one line under each run.
+
+Verified in an agent workspace on Linux:
+
+- `cargo test --workspace` passed against DuckDB 1.5.3; `cargo clippy --workspace --all-targets` reported nothing; `check-crate-edges.py` and `check-doc-links.py` passed.
+- `npm run build` and `npm test` (34 tests) passed in `ui/desktop`.
+- A stand-in model drove `grundyoke wallace`. Run 1 called the invented tool `shell_exec`, then `dataset_catalog`, then answered: three turns recorded, including the refused one. A second run on a fresh state looped to the 40-turn limit and failed with all 40 turns recorded.
+- The view was rendered in headless Chromium from the first run's report with a stub bridge; no page errors.
+
+Not verified: a real model, so whether Ollama reports these counts and what they are on Smackstation; the view inside Electron; macOS; migration of the real Smackstation state. A run with no tool calls shows its counts in the thread view, not under All threads, which hides such runs.
+
+`cargo fmt --all --check` still reports `capability-sdk/src/lib.rs` and `cruntime/src/vact/host.rs`, which this change does not touch.

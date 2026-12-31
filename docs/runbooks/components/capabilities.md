@@ -2,7 +2,7 @@
 
 Grundyoke runs signed WebAssembly capability components inside the `grundyoke` process. A component implements the `grundy:capability@1.0.0` ABI. It lives in a capability repository, such as [Vact](https://gitlab.com/algrundy/vact), and is published with `grundyctl`. Operators can register a single release or sync a signed directory. CPM exposes approved releases as MCP tools. Wallace and humans call that tool with an artifact digest, and each call commits a receipt naming the exact release, the input digest, and the output digest.
 
-Decision records: [0003](../../decisions/0003-vact-component-hosting.md) covers hosting; [0012](../../decisions/0012-capability-contract-in-grundyoke.md) covers the contract and its ownership; [0013](../../decisions/0013-capability-registry.md) proposes a registry of capability sources, and [0022](../../decisions/0022-capability-sources-component-only.md) defines the implemented local directory workflow.
+Decision records: [0003](../../decisions/0037-capabilities-and-sources.md) covers hosting; [0012](../../decisions/0037-capabilities-and-sources.md) covers the contract and its ownership; [0013](../../decisions/0037-capabilities-and-sources.md) proposes a registry of capability sources, and [0022](../../decisions/0037-capabilities-and-sources.md) defines the implemented local directory workflow.
 
 ## The contract
 

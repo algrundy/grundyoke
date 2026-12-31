@@ -1,7 +1,7 @@
 # 0022 — Capability sources: component-only, trusted auto-approval, and key-bound component IDs
 
 - Status: **Accepted** by the human lead on 2026-12-23, after two reviews. At acceptance the lead corrected Context item 1: a service phase does not contradict 0016 once components are understood to cover service use, so 0013's service descriptors are withdrawn as unnecessary rather than as contradictory.
-  - Written by a development agent (Claude) under [plan 0020](../plans/completed/0020-claude-handoff.md), task 7.
+  - Written by a development agent (Claude) under [plan 0020](../../plans/completed/0020-claude-handoff.md), task 7.
   - **First review (2026-12-23).** The lead answered 0013's first two open questions: sync stages releases for approval, and a component ID is bound to its first source.
   - **Second review (2026-12-23), which revises the first:**
     - **The contract change is approved:** the signed index and its new payload kind (section 2).
@@ -11,7 +11,7 @@
     - **Component IDs bind to signing keys,** not to the first source, because the operator needs to know who can publish each ID (section 5).
     - **Human-readable names are required** for components and signing keys (section 7).
     - **A component may be a capability or a routine** that drives a local service, following the lead's note on [0016](0016-retire-external-sact-services.md#acceptance). Sources still carry only signed components (section 1).
-  - The local slice is [implemented and verified](../plans/completed/0021-capability-sources.md#verification) on branch `capability-sources`.
+  - The local slice is [implemented and verified](../../plans/completed/0021-capability-sources.md#verification) on branch `capability-sources`.
 - Date: 2026-12-23
 - Decided by: human lead. The design was drafted by the agent and revised to the lead's answers.
 - Subsystems: `capability` (release format, keyring), `grundyctl` (publish), `cruntime::vact` (verification), `cpm::components` (registration), CLI
@@ -30,7 +30,7 @@
 4. **Trusting a source's keys enables takeover.** `component_releases` is unique on `(component_id, version)`, and only a tool-name clash between *different* component IDs is refused. A source trusted with key B could publish `virgil.csv-to-json` 0.3.0. The tool would then run it by default, although every earlier version was signed by key A.
 5. **Approval has two failure modes.** Approving automatically hands the choice of what Wallace runs to whoever holds a source's key (13). Approving only by hand leaves releases waiting unnoticed, until a run fails for a reason the operator has forgotten. The policy can already express both: `policies/local-components.star` refuses any release status other than `approved`, and `tools/list` offers only approved releases.
 6. **Names are not yet guaranteed readable.** The descriptor requires `catalog.display_name`, but `grundyctl` fills it with the component ID when no catalog file is given. A keyring maps a bare key ID (such as `dev`) to a public key, with nothing saying whose key it is. Once IDs bind to keys, the operator has to be able to read who holds each one.
-7. **A shared line with 0016's removal.** `register_release` called `services::check_service_tool_available`, which 0016's removal deleted. That removal has landed under [plan 0019](../plans/completed/0019-gemini-handoff.md#task-5-evidence), so the call is gone.
+7. **A shared line with 0016's removal.** `register_release` called `services::check_service_tool_available`, which 0016's removal deleted. That removal has landed under [plan 0019](../../plans/completed/0019-gemini-handoff.md#task-5-evidence), so the call is gone.
 
 ## Decision
 
@@ -109,7 +109,7 @@ Running sync again is idempotent: an unchanged source records nothing new.
 - **Moving between sources needs no extra step.** A manually registered component can take updates from a source whose keyring holds the same key, and a publisher can move its directory without losing its IDs. 0022's earlier `--adopt` flag is withdrawn.
 - The `source` column stays as provenance: it records where each release came from, not who may publish the ID.
 - **Rotation is deferred.** Until a rotation record exists, a component cannot move to a new key. Its publisher keeps the old key or publishes under a new component ID.
-- Tool names are unchanged (`component_tool_name`), with no namespaces, so existing receipts, Wallace's tool list and tool-transition tables keyed by tool name ([0010](0010-preference-crate.md)) stay valid across versions and sources.
+- Tool names are unchanged (`component_tool_name`), with no namespaces, so existing receipts, Wallace's tool list and tool-transition tables keyed by tool name ([0010](../0010-preference-crate.md)) stay valid across versions and sources.
 
 ### 6. Approval and trust
 
@@ -163,7 +163,7 @@ It reuses `verify_release`, `check_component`, `put_bytes`, `component_tool_name
 - a staged release refused when called, with the source and approve command in the reason;
 - one approved component called through MCP by `tests/vact-csv-to-json/mcp_client.py`, and by Wallace.
 
-**Order with 0016.** Registration changes had to wait for the service removal, because both touch `register_release`. That removal has landed ([plan 0019](../plans/completed/0019-gemini-handoff.md#task-5-evidence)).
+**Order with 0016.** Registration changes had to wait for the service removal, because both touch `register_release`. That removal has landed ([plan 0019](../../plans/completed/0019-gemini-handoff.md#task-5-evidence)).
 
 **Deferred** (each needs review before it is built):
 

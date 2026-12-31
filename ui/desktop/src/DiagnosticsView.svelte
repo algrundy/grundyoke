@@ -98,6 +98,7 @@
   const reviewing = $derived(selection.run != null ? `run ${selection.run}` : `${selection.attempts.length} calls`);
   const tool = $derived(report?.tools.find((entry) => entry.tool === filter.tool));
   const text = (value) => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+  const tokens = (count) => count == null ? 'not reported' : count.toLocaleString();
 </script>
 
 <section class="diagnostics" aria-label="Run diagnostics">
@@ -178,6 +179,9 @@
         {#each groups as { run, lanes: rows } (run.run_id)}
           <h3>{run.thread_id != null ? `Thread ${run.thread_id} › ` : ''}Run {run.run_id}<small>{run.model ?? ''}{run.profile_sha256 ? ` · profile ${run.profile_sha256.slice(0, 8)}` : ''} · {zonedTime(run.started_at)}</small></h3>
           {#if report.thread_id == null}<p class="objective" title={run.objective}>{run.objective}</p>{/if}
+          {#if run.turns?.length}
+            <p class="caveat" title="What the model server reported for each turn. If it cut the prompt to fit, the count is of what was left.">Tokens in / out by turn: {run.turns.map((turn) => `${turn.turn}: ${tokens(turn.input_tokens)} / ${tokens(turn.output_tokens)}${turn.finish_reason && turn.finish_reason !== 'completed' ? ` (${turn.finish_reason.replaceAll('_', ' ')})` : ''}`).join(' · ')}</p>
+          {/if}
           <LineageLines {rows} selected={detail?.attempt_id}>
             {#each rows as lane (lane.attempt.attempt_id)}
               <div class="row">

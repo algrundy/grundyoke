@@ -1,6 +1,6 @@
 # Live Grundyoke desktop
 
-The desktop is an Electron window for asking Wallace questions over a local Grundyoke state or a remote `grundyoke serve` instance over SSH port forwarding. Decisions [0007](../decisions/0007-electron-desktop.md) and [0014](../decisions/0014-remote-wallace-execution.md) record the design. For the Mac-to-workstation setup, see [Remote Wallace execution](remote.md).
+The desktop is an Electron window for asking Wallace questions over a local Grundyoke state or a remote `grundyoke serve` instance over SSH port forwarding. Decisions [0007](../decisions/0039-desktop-and-remote-execution.md) and [0014](../decisions/0039-desktop-and-remote-execution.md) record the design. For the Mac-to-workstation setup, see [Remote Wallace execution](remote.md).
 
 ## Running it
 
@@ -18,11 +18,11 @@ Run from the Grundyoke checkout. First-time setup is in [Installing Grundyoke](i
 1. Sends Wake-on-LAN if Smackstation doesn't answer, unless `--no-wake` is given.
 2. Starts `grundyoke serve` there if nothing answers on port 4810: the systemd user unit if it's installed, otherwise a `grundyoke-remote` tmux session.
 3. Fetches the bearer token and opens an SSH tunnel on an ephemeral local port. The tunnel closes about 30 s after the box sleeps and is reopened when the box is back.
-4. Installs the desktop's locked npm dependencies on first use, builds the renderer, and opens the window. The window requests `qwen3:32b-8k`, or `--model`, for new threads. `--pull --model TAG` pulls the tag on Smackstation first.
+4. Installs the desktop's locked npm dependencies on first use, builds the renderer, and opens the window. The window requests `qwen3:32b-16k`, or `--model`, for new threads. `--pull --model TAG` pulls the tag on Smackstation first.
 
-While the window is open, a request that finds Smackstation asleep wakes it ([0025](../decisions/0025-smackstation-power-policy.md)). Code lives in `run-grundyoke.py` and `scripts/smackstation.py`. See [remote](remote.md).
+While the window is open, a request that finds Smackstation asleep wakes it ([0025](../plans/backlog/0023-smackstation-power-policy.md)). Code lives in `run-grundyoke.py` and `scripts/smackstation.py`. See [remote](remote.md).
 
-**Local (`--local`).** It also needs Rust and a running Ollama with `qwen3:32b-8k`, or another tool-capable model selected with `--model`. The launcher builds Grundyoke and the renderer, then opens the window on the [state directory](../../README.md#existing-local-state).
+**Local (`--local`).** It also needs Rust and a running Ollama with `qwen3:32b-16k`, or another tool-capable model selected with `--model`. The launcher builds Grundyoke and the renderer, then opens the window on the [state directory](../../README.md#existing-local-state).
 
 Electron keeps its profile and caches in `desktop-profile/` inside the selected state directory.
 
@@ -76,7 +76,7 @@ Only one question runs at a time. Grundyoke's writer lock allows one writer per 
 - **The model or a tool fails.** The run is `failed`, and the window shows the recorded error and the failed attempts.
 - **A cancelled run does not exit within 10 seconds.** It is killed, and the window says the run has no recorded outcome. The next Grundyoke process records it as `interrupted`.
 - **The window is closed during a run.** Closing cancels a local run. Remote runs continue.
-- **The connection drops after something was sent to a remote host.** The host may already have the question or note, so it is not sent again. The window says so and reloads the recorded runs. Check them before sending it again ([0029](../decisions/0029-stabilize-existing-workflows.md) §2). Reads, and requests that never connected, still wake the host and are retried.
+- **The connection drops after something was sent to a remote host.** The host may already have the question or note, so it is not sent again. The window says so and reloads the recorded runs. Check them before sending it again ([0029](../decisions/archive/0029-stabilize-existing-workflows.md) §2). Reads, and requests that never connected, still wake the host and are retried.
 - **Inspection fails during a run.** Polling retries. The outcome is read again when the run ends.
 
 ### Changing or removing it
@@ -117,6 +117,7 @@ The desktop reads the view and its saved result through the read-only observer. 
 
 - **Scope:** this thread, all threads, or one other thread; narrow by model and date, then search objectives, tools, arguments, results and errors. Counts are over what is in scope, beside the total recorded.
 - **Calls:** select a tool for its counts, then a count to list the calls behind it. Select a call for its whole arguments, output, policy and where its hashes came from.
+- **Tokens in / out by turn** sits under each run: what the model server reported for every reply. See [the view guide](../views/diagnostics.md).
 - **Lines** join a call that returned a hash or digest to a later call in the same run that used it. **Unsourced** means the value was in no earlier result of the thread, prompt, thread context or artifact registry. Review it; it is not proof of fabrication.
 - **Copy for review** / **Save review:** the ticked calls, a chosen run, or the calls listed, as one Markdown file with whole arguments, results, policy and the run's source documentation.
 - **Export** writes the listed calls as JSON Lines.
