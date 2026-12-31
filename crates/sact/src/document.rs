@@ -6,9 +6,13 @@ use serde::{Deserialize, Serialize};
 pub const TEXT_CONTRACT: &str = "document-text-v1";
 /// At most 24 KiB of escaped text in a tool response, plus its receipt.
 pub const MAX_READ_CHARS: usize = 4096;
-pub const DEFAULT_SEARCH_HITS: usize = 10;
+pub const DEFAULT_SEARCH_HITS: usize = 6;
 pub const MAX_SEARCH_HITS: usize = 20;
 pub const MAX_QUERY_CHARS: usize = 256;
+
+fn full_window() -> usize {
+    MAX_READ_CHARS
+}
 
 #[derive(Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
@@ -18,9 +22,11 @@ pub struct ArtifactReadArgs {
     /// One-based page number. Use 1 for static HTML.
     #[schemars(range(min = 1))]
     pub page: u32,
-    /// Zero-based Unicode scalar offset in the retained page text.
+    /// Zero-based Unicode scalar offset in the retained page text. Default 0.
+    #[serde(default)]
     pub offset: usize,
-    /// Maximum number of Unicode scalar values to return.
+    /// Maximum number of Unicode scalar values to return. Default 4096.
+    #[serde(default = "full_window")]
     #[schemars(range(min = 1, max = MAX_READ_CHARS))]
     pub length: usize,
     /// Completed extraction attempt whose output is the named digest.
@@ -41,6 +47,12 @@ pub struct ArtifactSearchArgs {
     /// Maximum number of hits to return.
     #[schemars(range(min = 1, max = MAX_SEARCH_HITS))]
     pub limit: Option<usize>,
+    /// Search only one document, named by the digest of the original file or
+    /// of its extracted text.
+    pub digest: Option<String>,
+    /// Search only what this extraction attempt produced.
+    #[schemars(range(min = 1))]
+    pub extraction_attempt_id: Option<i64>,
     /// Thread to search. An operator must name one; Wallace searches its own.
     #[schemars(range(min = 1))]
     pub thread: Option<i64>,

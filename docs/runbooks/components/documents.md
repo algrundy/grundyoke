@@ -4,6 +4,16 @@ Use `artifact_read` to quote a retained passage and reopen the source it came fr
 
 Decisions [0028](../../decisions/0028-retained-document-retrieval.md), [0022](../../decisions/0037-capabilities-and-sources.md), and [0016](../../decisions/0037-capabilities-and-sources.md) cover the document contract and component distribution. The [capabilities runbook](capabilities.md) explains signing, trust, and approval.
 
+## Install on Smackstation
+
+From the Mac, once, after deploying the code:
+
+```sh
+scripts/install-document-extractor.sh
+```
+
+It copies the signed release from `.grundyoke/0028-html-proof/`, then adds, syncs, and approves it in the server's state. Running it is the approval. The release is signed with the proof key kept there (`signing.key`): later versions of `vextract.document-text` must use the same key, so keep it. The extractor reads at most 4 MiB, which is also the default `--max-input-kib`.
+
 ## Retain, extract, and read
 
 Publish the guest from Vact with `scripts/publish-document-text.sh`. Set `SIGNING_KEY`, `SIGNING_KEY_ID`, and `RELEASE_DIR` as in the capabilities runbook. The same release accepts `document.html` and `document.pdf`, so specify the input contract in the call. Add the signed release directory as a source and approve its staged release before the first extraction.
@@ -18,6 +28,8 @@ grundyoke call artifact_read '{"digest":"blake3:<output digest>","page":1,"offse
 grundyoke artifact get 'blake3:<source_digest from citation>' > original.html
 ```
 
+`artifact_read` needs only `digest` and `page`; `offset` defaults to 0 and `length` to 4,096. It reads extracted text, not the original file.
+
 Use the digest from `receipt.outputs[0].digest` and the extractor's `attempt_id` in the read call. The read returns the text, its half-open `start` and `end` offsets, and `next_offset` when another window is available. Offsets count Unicode scalar values in the stored text. For HTML, the citation identifies the retained HTML and the range in its normalized text. A PDF citation also identifies its physical page. Read a standalone `document-text-v1` fixture by omitting `extraction_attempt_id`. That result has no source citation.
 
 ## Search a thread
@@ -28,6 +40,8 @@ Use the digest from `receipt.outputs[0].digest` and the extractor's `attempt_id`
 grundyoke call artifact_search '{"query":"acme holdings","thread":1}'
 grundyoke call artifact_search '{"query":"\\$[0-9,]{4,}","regex":true,"thread":1}'
 ```
+
+Add `digest` (the original file's or the extracted text's) or `extraction_attempt_id` to search one document. Matches close enough to share a snippet come back as one hit with a `matches` count; snippets show each run of whitespace as one space, while offsets refer to the stored text.
 
 A space in a literal query also matches a line break. `coverage.pages_without_text` counts scanned pages search cannot see. Documents extracted with `grundyoke call` belong to no thread, so no thread search finds them; have Wallace extract in the thread.
 

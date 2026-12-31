@@ -80,7 +80,13 @@ pub(crate) fn read(state: &Path, db: &Connection, args: ArtifactReadArgs) -> Res
         &args.digest,
         cruntime::vact::DEFAULT_LIMITS.maximum_output_bytes,
     )?;
-    let document = parse(&bytes)?;
+    let document = parse(&bytes).map_err(|error| {
+        anyhow!(
+            "{} is not extracted text ({error}). For a PDF or web page, call a document \
+             extraction tool with this digest as its input, then read the digest it outputs",
+            args.digest
+        )
+    })?;
     let page = document
         .pages
         .get(page_index)
@@ -137,6 +143,32 @@ pub(crate) const SEARCH_LIMITS: SearchLimits = SearchLimits {
 const MAX_PATTERN_BYTES: usize = 256 * 1024;
 const SNIPPET_LEAD_CHARS: usize = 60;
 const MAX_SNIPPET_CHARS: usize = 200;
+
+/// A snippet starting a little before `from`, with each run of whitespace
+/// shown as one space, and the byte of the page where it stops.
+fn snippet(text: &str, from: usize) -> (String, usize) {
+    let lead = text[..from]
+        .char_indices()
+        .rev()
+        .nth(SNIPPET_LEAD_CHARS - 1)
+        .map_or(0, |(index, _)| index);
+    let (mut shown, mut length, mut end) = (String::new(), 0, lead);
+    for (index, character) in text[lead..].char_indices() {
+        if length == MAX_SNIPPET_CHARS {
+            break;
+        }
+        if !character.is_whitespace() {
+            shown.push(character);
+            length += 1;
+        } else if !shown.is_empty() && !shown.ends_with(' ') {
+            shown.push(' ');
+            length += 1;
+        }
+        end = lead + index + character.len_utf8();
+    }
+    shown.truncate(shown.trim_end().len());
+    (shown, end)
+}
 
 pub(crate) struct Search {
     /// What the caller sees.
@@ -228,11 +260,20 @@ pub(crate) fn search(
         ))
     })? {
         let (attempt, source, text, size) = row?;
-        if seen.insert((source.clone(), text.clone())) {
+        let named = args
+            .digest
+            .as_ref()
+            .is_none_or(|d| *d == source || *d == text)
+            && args.extraction_attempt_id.is_none_or(|a| a == attempt);
+        if named && seen.insert((source.clone(), text.clone())) {
             bytes = bytes.saturating_add(size);
             documents.push((attempt, source, text));
         }
     }
+    ensure_argument!(
+        !documents.is_empty() || (args.digest.is_none() && args.extraction_attempt_id.is_none()),
+        "thread {thread} has no extracted document matching that digest or extraction attempt"
+    );
     ensure!(
         documents.len() <= limits.documents && bytes <= limits.bytes,
         "thread {thread} holds {} documents ({bytes} bytes of text), more than one search scans \
@@ -242,7 +283,7 @@ pub(crate) fn search(
         limits.bytes
     );
 
-    let mut hits = Vec::new();
+    let mut hits: Vec<Value> = Vec::new();
     let mut has_more = false;
     let (mut pages, mut pages_without_text) = (0usize, 0usize);
     for (attempt, source, text) in &documents {
@@ -261,19 +302,23 @@ pub(crate) fn search(
             // Offsets are Unicode scalar values, counted forward from the
             // previous match.
             let (mut counted_bytes, mut counted_chars) = (0, 0);
+            // Where the last snippet of this page stops.
+            let mut shown = 0;
             for found in pattern.find_iter(&page.text).filter(|m| !m.is_empty()) {
+                if found.end() <= shown
+                    && let Some(last) = hits.last_mut()
+                {
+                    last["matches"] = json!(last["matches"].as_u64().unwrap_or(1) + 1);
+                    continue;
+                }
                 if hits.len() == limit {
                     has_more = true;
                     break;
                 }
                 counted_chars += page.text[counted_bytes..found.start()].chars().count();
                 counted_bytes = found.start();
-                let lead = page.text[..found.start()]
-                    .char_indices()
-                    .rev()
-                    .nth(SNIPPET_LEAD_CHARS - 1)
-                    .map_or(0, |(index, _)| index);
-                let snippet: String = page.text[lead..].chars().take(MAX_SNIPPET_CHARS).collect();
+                let (snippet, end) = snippet(&page.text, found.start());
+                shown = end;
                 hits.push(json!({
                     "location": {
                         "extraction_attempt_id": attempt, "text_digest": text,
@@ -282,6 +327,7 @@ pub(crate) fn search(
                         "end": counted_chars + found.as_str().chars().count(),
                     },
                     "snippet": snippet,
+                    "matches": 1,
                 }));
             }
         }
@@ -534,6 +580,62 @@ mod tests {
         assert_eq!(
             receipt["search"]["extraction_attempts"],
             json!([first, second])
+        );
+
+        // Matches that one snippet shows are one hit, on one line, and a
+        // search can be held to one document.
+        let (long, long_thread) = wallace(&c, None);
+        let packed = format!("Acme\n\n \n Acme  ACME {} acme", "x ".repeat(200));
+        let filing = extract(&c, dir.path(), &long, "filing", &[&packed]);
+        extract(&c, dir.path(), &long, "exhibit", &["acme"]);
+        let all = find(&c, &long, json!({"query": "acme"}));
+        assert_eq!(all["hits"].as_array().unwrap().len(), 3);
+        assert_eq!(all["hits"][0]["matches"], 3);
+        assert!(
+            all["hits"][0]["snippet"]
+                .as_str()
+                .unwrap()
+                .starts_with("Acme Acme ACME x")
+        );
+        let source = all["hits"][0]["location"]["source_digest"].clone();
+        for filter in [
+            json!({"query": "acme", "extraction_attempt_id": filing}),
+            json!({"query": "acme", "digest": source}),
+            json!({"query": "acme", "digest": all["hits"][0]["location"]["text_digest"]}),
+        ] {
+            let one = find(&c, &long, filter);
+            assert_eq!(one["coverage"]["documents"], 1);
+            assert_eq!(one["hits"].as_array().unwrap().len(), 2);
+        }
+        let none = c
+            .call(
+                &long,
+                Capability::ArtifactSearch,
+                json!({"query": "acme", "extraction_attempt_id": first, "thread": long_thread}),
+            )
+            .unwrap_err();
+        assert!(
+            format!("{none:#}").contains("no extracted document"),
+            "{none:#}"
+        );
+
+        // Only the digest and page are needed, and a file that was never
+        // extracted says what to do about it.
+        let read = |digest: &Value| {
+            c.call(
+                &run,
+                Capability::ArtifactRead,
+                json!({"digest": digest, "page": 1}),
+            )
+        };
+        assert_eq!(
+            read(&at["text_digest"]).unwrap()["result"]["text"],
+            "Café 𐐷 paid ACME\nHoldings $1,200."
+        );
+        let error = read(&at["source_digest"]).unwrap_err();
+        assert!(
+            format!("{error:#}").contains("extraction tool"),
+            "{error:#}"
         );
 
         // Over budget, nothing is searched.
