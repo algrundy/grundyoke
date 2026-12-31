@@ -12,7 +12,7 @@ pub mod lines;
 mod profile;
 mod tables;
 
-pub use archive::{Catalog, Spec, download, search, spec};
+pub use archive::{Catalog, Spec, download, member_bytes, search, spec};
 pub use profile::{Profile, profile};
 pub use tables::{Report, check_proposal, table_name};
 

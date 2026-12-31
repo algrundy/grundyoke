@@ -60,6 +60,16 @@ A fixed rule that remains must state which of these it serves.
 
 Unless a caller narrows it, an operation covers the whole of its source. Samples, prefixes, and caps are explicit choices, and they appear in the receipt.
 
+### 27 — Components are built outside Grundyoke.
+
+*Restates [decision 0030](docs/decisions/0030-source-capabilities-leave-grundyoke.md) (Accepted 2026-12-27) §1–2. Added at the lead's direction, 2026-12-31.*
+
+A new tool for Wallace that reaches a source, reads a format or wraps an outside program is a component. It is developed in its own repository, `grundy-barn`, published as a signed release, and registered at runtime by the operator. Its code does not live in this repository, and Grundyoke's build and tests never build a capability from source.
+
+Grundyoke keeps what works on any data (artifacts, table definitions, publication, links, queries, saved results, runs, threads, notes and views), the component contract and SDK, the host, the policies and the publisher.
+
+The built-in FEC and SEC tools predate this rule and leave under [plan 0024](docs/plans/active/0024-source-capabilities-leave.md). Nothing new joins them.
+
 ## III. Human agency and transparency
 
 ### 09 — All operational work performed by Wallace must be observable.

@@ -178,4 +178,9 @@ pub struct RunInspectArgs {
     pub attempt_offset: Option<u32>,
     /// Attempts to return. Defaults to 25, maximum 100.
     pub attempt_limit: Option<u32>,
+    /// Read the whole recorded output of this one attempt of the run, in
+    /// parts.
+    pub attempt: Option<i64>,
+    /// Character to start that part at. Use next_offset to continue.
+    pub output_offset: Option<u64>,
 }

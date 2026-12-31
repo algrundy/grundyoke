@@ -43,6 +43,8 @@ pub const LOCAL_FEC_POLICY: &str = include_str!("../../../policies/local-fec.sta
 pub const LOCAL_COMPONENT_POLICY: &str = include_str!("../../../policies/local-components.star");
 /// Governs appending dataset revisions.
 pub const LOCAL_DATASET_POLICY: &str = include_str!("../../../policies/local-datasets.star");
+/// Governs whether one full publication may run.
+pub const LOCAL_IMPORT_POLICY: &str = include_str!("../../../policies/local-imports.star");
 /// Governs read-only queries of published revisions.
 pub const LOCAL_QUERY_POLICY: &str = include_str!("../../../policies/local-queries.star");
 
@@ -56,6 +58,10 @@ pub fn component_policy_digest() -> String {
 
 pub fn dataset_policy_digest() -> String {
     digest(LOCAL_DATASET_POLICY)
+}
+
+pub fn import_policy_digest() -> String {
+    digest(LOCAL_IMPORT_POLICY)
 }
 
 pub fn query_policy_digest() -> String {
@@ -127,6 +133,33 @@ pub fn decide_publication(publication: &Publication<'_>) -> Result<Decision> {
     )
 }
 
+/// Facts CPM resolved about one full publication.
+pub struct Import<'a> {
+    pub actor: &'a str,
+    pub server_grant: bool,
+    /// The operator's decision on this exact import: empty, `approved`, or
+    /// `refused`.
+    pub decision: &'a str,
+    pub unattended: bool,
+    pub member_bytes: u64,
+    pub budget_bytes: u64,
+}
+
+pub fn decide_import(import: &Import<'_>) -> Result<Decision> {
+    evaluate(
+        "local-imports.star",
+        LOCAL_IMPORT_POLICY,
+        &[
+            Arg::Str(import.actor),
+            Arg::Bool(import.server_grant),
+            Arg::Str(import.decision),
+            Arg::Bool(import.unattended),
+            Arg::Int(import.member_bytes),
+            Arg::Int(import.budget_bytes),
+        ],
+    )
+}
+
 /// Facts CPM resolved for one requested query.
 pub struct Query<'a> {
     pub actor: &'a str,
@@ -164,6 +197,7 @@ pub fn decide_query(query: &Query<'_>) -> Result<Decision> {
 enum Arg<'a> {
     Str(&'a str),
     Bool(bool),
+    Int(u64),
 }
 
 /// Evaluates a policy module and calls its `decide` function, which must
@@ -185,6 +219,7 @@ fn evaluate(name: &str, source: &str, arguments: &[Arg<'_>]) -> Result<Decision>
             .map(|argument| match argument {
                 Arg::Str(value) => heap.alloc(*value),
                 Arg::Bool(value) => heap.alloc(*value),
+                Arg::Int(value) => heap.alloc(*value),
             })
             .collect();
         let value = evaluator

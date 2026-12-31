@@ -55,6 +55,10 @@ struct Cli {
     max_download_mib: u64,
     #[arg(long)]
     allow_full_import: bool,
+    /// With `wallace --unattended`: the most MiB of rows that run may publish
+    /// whole without the operator's approval.
+    #[arg(long, default_value_t = 0)]
+    unattended_import_mib: u64,
     /// Registered calls that may load, compile, or execute at once. Further
     /// calls wait as queued attempts.
     #[arg(long, default_value_t = 4)]
@@ -86,6 +90,10 @@ enum Command {
         /// recording `cancelled` if the supervising parent closes stdin (crash).
         #[arg(long, hide = true)]
         abort_on_stdin_eof: bool,
+        /// Record that nobody is watching this run, so a whole dataset larger
+        /// than --unattended-import-mib waits for approval.
+        #[arg(long)]
+        unattended: bool,
         /// Reuse a finished run's immutable prompt and thread context.
         #[arg(long,conflicts_with_all=["objective","thread"])]
         rerun: Option<i64>,
@@ -161,6 +169,11 @@ enum Command {
         #[command(subcommand)]
         command: DiagnosticsCommand,
     },
+    /// List or decide requests to publish whole datasets (operator only).
+    Imports {
+        #[command(subcommand)]
+        command: Option<ImportCommand>,
+    },
     /// Read a persisted run and its ordered tool attempts.
     Inspect {
         run_id: i64,
@@ -192,6 +205,14 @@ enum Command {
         #[command(subcommand)]
         command: ArtifactCommand,
     },
+}
+
+#[derive(Subcommand)]
+enum ImportCommand {
+    /// Allow one requested import. Ask Wallace to publish it again afterwards.
+    Approve { request: i64 },
+    /// Refuse one requested import.
+    Refuse { request: i64 },
 }
 
 #[derive(Subcommand)]
@@ -447,6 +468,17 @@ async fn main() -> Result<()> {
             command: SourceCommand::List,
         } => return print_json(&cpm::sources(&cli.state)?),
         Command::Releases => return print_json(&cpm::releases(&cli.state)?),
+        Command::Imports { command } => {
+            return print_json(&match command {
+                None => cpm::imports(&cli.state)?,
+                Some(ImportCommand::Approve { request }) => {
+                    cpm::decide_import(&cli.state, *request, true)?
+                }
+                Some(ImportCommand::Refuse { request }) => {
+                    cpm::decide_import(&cli.state, *request, false)?
+                }
+            });
+        }
         Command::Runs {
             status,
             actor,
@@ -604,6 +636,7 @@ async fn main() -> Result<()> {
             thread,
             objective,
             rerun,
+            unattended,
             ..
         } => {
             let (thread, objective) = match rerun {
@@ -624,6 +657,9 @@ async fn main() -> Result<()> {
                     preamble: wallace::PREAMBLE,
                 },
             )?;
+            if *unattended {
+                coordinator.mark_unattended(&run, cli.unattended_import_mib * 1024 * 1024)?;
+            }
             eprintln!("Grundyoke run {}", run.id);
             eprintln!(
                 "Grundyoke thread {} ({}), model {}{}",
@@ -721,11 +757,13 @@ async fn execute(
                     admission.context, admission.objective
                 );
                 let style = admission.temperament.style.clone();
+                let request = admission.objective.clone();
                 let selector = selection::selector(coordinator.clone(), run.clone(), admission);
                 wallace::pursue(
                     client.peer().clone(),
                     &selector.model.clone(),
                     &prompt,
+                    &request,
                     style.as_deref(),
                     move |turn| selector.select(turn),
                     {
@@ -753,6 +791,13 @@ async fn execute(
                                 turn.output_tokens,
                                 turn.finish_reason.as_deref(),
                             )
+                        }
+                    },
+                    {
+                        let coordinator = coordinator.clone();
+                        let run = run.clone();
+                        move |turn, results: &[Value]| {
+                            coordinator.shorten_results(&run, turn, results)
                         }
                     },
                 )

@@ -53,6 +53,7 @@
   import ThreadSettings from './ThreadSettings.svelte';
   import ThreadsSidebar from './ThreadsSidebar.svelte';
   import { directory, timeline, conversation } from './threads.js';
+  import ImportRequests from './ImportRequests.svelte';
 
   // Read on every run start as well as on change: browsers dispatch the
   // change event only while the window is rendering frames.
@@ -406,6 +407,7 @@
       </div>
       <div class="composer-area">
         {#if error}<div class="error" role="alert">{error}</div>{/if}
+        {#if status?.ready}<ImportRequests {bridge} stamp={messages.length} busy={Boolean(working)} />{/if}
         {#if !loading && !status?.ready}<div class="connection-notice">{status?.error || (bridge ? 'Grundyoke is not available. Start the desktop with ./run-grundyoke.py.' : 'Open this page through ./run-grundyoke.py to connect to Grundyoke.')}<button onclick={() => void refresh()}>Check again</button></div>{/if}
         <form class="composer" onsubmit={(event) => { event.preventDefault(); void send(); }}>
           <label class="sr-only" for="wallace-message">Message Wallace</label>

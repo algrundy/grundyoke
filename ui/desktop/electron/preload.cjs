@@ -17,6 +17,8 @@ contextBridge.exposeInMainWorld('grundyoke', {
   saveThreadView: (id, chart, title) => ipcRenderer.invoke('grundyoke:save-thread-view', id, chart, title),
   listViews: (before, thread) => ipcRenderer.invoke('grundyoke:list-views', before, thread),
   openView: (viewId) => ipcRenderer.invoke('grundyoke:open-view', viewId),
+  listImports: () => ipcRenderer.invoke('grundyoke:list-imports'),
+  decideImport: (request, approve) => ipcRenderer.invoke('grundyoke:decide-import', request, approve),
   diagnostics: (filter) => ipcRenderer.invoke('grundyoke:diagnostics', filter),
   attempt: (id) => ipcRenderer.invoke('grundyoke:attempt', id),
   exportDiagnostics: (filter) => ipcRenderer.invoke('grundyoke:export-diagnostics', filter),

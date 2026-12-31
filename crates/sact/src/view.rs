@@ -3,13 +3,17 @@
 use schemars::JsonSchema;
 use serde::Deserialize;
 
+/// Rows a chart or graph may draw.
 pub const MAX_VIEW_ROWS: u64 = 40;
+/// Rows a table may list: one result page.
+pub const MAX_TABLE_ROWS: u64 = crate::MAX_RESULT_PAGE as u64;
 
 #[derive(Debug, Deserialize, JsonSchema)]
 #[serde(deny_unknown_fields)]
 pub struct ViewSaveArgs {
     pub title: String,
     /// ID returned by dataset_query with save enabled.
+    #[serde(alias = "result_id")]
     pub result: i64,
     pub kind: ViewKind,
     /// Label column for a bar chart.
@@ -22,6 +26,8 @@ pub struct ViewSaveArgs {
     pub target: Option<String>,
     /// Optional column describing or measuring a connection.
     pub detail: Option<String>,
+    /// Columns a table shows, in order. All of the result's columns when omitted.
+    pub columns: Option<Vec<String>>,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]
@@ -29,6 +35,7 @@ pub struct ViewSaveArgs {
 pub enum ViewKind {
     Bar,
     Connections,
+    Table,
 }
 
 #[derive(Debug, Deserialize, JsonSchema)]

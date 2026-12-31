@@ -1,9 +1,11 @@
 <script>
   import { onMount } from 'svelte';
   import ConnectionGraph from './ConnectionGraph.svelte';
+  import DataTable from './DataTable.svelte';
 
   import { groupedViews } from './threads.js';
   let { current, bridge, initialView, onReceipt } = $props();
+  const KINDS = { bar: 'Bar chart', connections: 'Connections', table: 'Table' };
   let views = $state([]);
 
   let selected = $state(null);
@@ -55,6 +57,10 @@
     if (!selection) return [];
     const { view, page } = selection;
     const spec = view.spec;
+    if (spec.kind === 'table') {
+      const at = spec.columns.map((field) => page.columns.findIndex((column) => column.name === field));
+      return page.rows.map((row) => at.map((position) => row[position]));
+    }
     const bar = spec.kind === 'bar';
     const fields = bar ? [spec.label, spec.value] : [spec.source, spec.target, spec.detail];
     const positions = fields.map((field) => page.columns.findIndex((column) => column.name === field));
@@ -83,7 +89,7 @@
     {#each items as view (view.view_id)}
       <button class="entry" class:active={view.view_id === selected?.view.view_id} onclick={() => open(view.view_id)}>
         <strong>{view.title}</strong>
-        <span>{view.spec.kind === 'connections' ? 'Connections' : 'Bar chart'} · View {view.view_id}</span>
+        <span>{KINDS[view.spec.kind] ?? view.spec.kind} · View {view.view_id}</span>
       </button>
     {/each}
     </details>{/each}
@@ -110,6 +116,10 @@
       {/if}
       {#if !rows.length}
         <p>This result has no rows with values for the selected columns.</p>
+      {:else if view.spec.kind === 'table'}
+        {#key view.view_id}
+          <DataTable columns={view.spec.columns} {rows} />
+        {/key}
       {:else if view.spec.kind === 'connections'}
         {#key view.view_id}
           <ConnectionGraph {rows} source={view.spec.source} target={view.spec.target} detail={view.spec.detail} />

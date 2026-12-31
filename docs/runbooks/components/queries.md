@@ -18,8 +18,8 @@ Design: [decision 0008](../../decisions/0038-datasets-queries-and-results.md) (q
 | `result_page` | `read_records` | Returns a page of a saved result in saved order without SQL (`offset`, `limit` ≤ 1000), with `next_offset`, `rows_total`, and coverage. |
 | `query_save` | `record_evidence` | Saves the statement of a completed `dataset_query` attempt under a name. Saving the name again adds a version. |
 | `run_list` | `read_records` | Lists runs newest first with typed filters (`status`, `actor`), paging (`before`, `limit` ≤ 50), and each run's latest recorded attempt. |
-| `run_inspect` | `read_records` | Returns one run: its status, its answer or error, and a page of attempts (`attempt_offset`, `attempt_limit` ≤ 100). Each attempt has its tool, status, timestamps, clipped arguments and errors, and the references its contract returns. Also the revisions and links the run created, and a `recorded_state` sentence. |
-| `view_save` | `record_evidence` | Saves a titled bar chart or connection graph over a small saved result and returns a view ID. |
+| `run_inspect` | `read_records` | Returns one run: its status, its answer or error, and a page of attempts (`attempt_offset`, `attempt_limit` ≤ 100). Each attempt has its tool, status, timestamps, clipped arguments and errors, and the references its contract returns. Also the revisions and links the run created, and a `recorded_state` sentence. With `attempt`, returns that attempt's whole recorded output in parts of 4,000 characters (`output_offset`). |
+| `view_save` | `record_evidence` | Saves a titled bar chart, connection graph or table over a saved result and returns a view ID. |
 | `view_catalog` | `read_records` | Lists saved views, newest first, or opens one by view ID. Pass `before` to page back. In a Wallace thread it lists and opens only that thread's views. |
 
 Every tool in `tools/list` carries its capability contract in `_meta["grundyoke/contract"]` (see [Capability contracts](#capability-contracts)). The `dataset_query` contract lists the installed dialects. Read-only tools also carry the MCP `readOnlyHint`.
@@ -52,7 +52,7 @@ grundyoke call dataset_query '{"revision":1,"saved_query":"states by records"}'
 grundyoke call result_page '{"result":1,"offset":0,"limit":50}'
 ```
 
-A full-cycle answer needs a complete revision. That is published only with `--allow-full-import` and an explicit request; see [0006](../../plans/backlog/0006-full-cycle-donor-ranking.md). A saved result keeps its source's coverage, so a result derived from a prefix sample says so whenever it is queried or paged.
+A full-cycle answer needs a complete revision. That is published only on an explicit request, with `--allow-full-import` or the operator's approval of that import; see [0006](../../plans/backlog/0006-full-cycle-donor-ranking.md). A saved result keeps its source's coverage, so a result derived from a prefix sample says so whenever it is queried or paged.
 
 ## Linked sources
 
@@ -109,8 +109,9 @@ The read-only paths open SQLite read-only and read saved results from their immu
 | --- | --- | --- |
 | `bar` | `label`, `value` | One bar per row. The value column must be numeric. |
 | `connections` | `source`, `target`, optional `detail` | One edge per row between the two named columns. Equal values within a column share a node. Selecting a node filters the displayed connection list. |
+| `table` | optional `columns` | Up to 1,000 rows with search, column filters and sorting; the desktop can graph the filtered rows. |
 
-Save a query of 1–40 rows with `dataset_query` and pass its result ID to `view_save`. CPM checks the row count and column names from the saved result. The completed attempt is the view's durable record, and its ID is the view ID. It stores the column mapping, originating run, result ID, digest, and coverage. The Parquet artifact remains the source of the plotted values. The desktop opens the receipt with `view_catalog`, reads and checks the result reference with `result_page`, and reports rows omitted by the response bound or missing values.
+Save a query with `dataset_query` (1–40 rows for a bar chart or graph, up to 1,000 for a table) and pass its result ID to `view_save`. CPM checks the row count and column names from the saved result. The completed attempt is the view's durable record, and its ID is the view ID. It stores the column mapping, originating run, result ID, digest, and coverage. The Parquet artifact remains the source of the plotted values. The desktop opens the receipt with `view_catalog`, reads and checks the result reference with `result_page`, and reports rows omitted by the response bound or missing values.
 
 ## Query receipts
 

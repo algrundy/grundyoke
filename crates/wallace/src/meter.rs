@@ -6,7 +6,7 @@
 //! totals at all.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 
 use anyhow::Result;
 use futures_util::StreamExt;
@@ -34,6 +34,8 @@ pub(crate) struct Meter {
     calls: Arc<AtomicUsize>,
     record: Arc<Record>,
     window: Option<u64>,
+    /// Input plus output tokens of the latest reply.
+    used: Arc<AtomicU64>,
 }
 
 impl Meter {
@@ -47,7 +49,12 @@ impl Meter {
             calls: Arc::default(),
             record: Arc::new(record),
             window,
+            used: Arc::default(),
         }
+    }
+
+    pub(crate) fn used(&self) -> Arc<AtomicU64> {
+        Arc::clone(&self.used)
     }
 }
 
@@ -83,6 +90,7 @@ where
         let opening = Transport::<W>::send(&self.http, payload, exchange);
         let record = Arc::clone(&self.record);
         let window = self.window;
+        let used = Arc::clone(&self.used);
         Opening::new(async move {
             Ok(opening.await?.map_frames(move |frames| {
                 frames.map(move |frame| {
@@ -90,6 +98,12 @@ where
                     // Like a refused call, a reply that cannot be recorded
                     // ends the run.
                     let counted = read(turn, &frame.as_str());
+                    if let Some(input) = counted.input_tokens {
+                        used.store(
+                            input + counted.output_tokens.unwrap_or(0),
+                            Ordering::Relaxed,
+                        );
+                    }
                     let full = crate::window::check(&counted, window);
                     record(counted).map_err(|error| {
                         ProviderError::Response(format!("record model turn: {error:#}"))

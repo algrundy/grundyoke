@@ -432,3 +432,59 @@ CREATE TRIGGER IF NOT EXISTS protect_prompt_objective
 BEFORE UPDATE OF objective ON runs WHEN NEW.objective IS NOT OLD.objective
 AND EXISTS (SELECT 1 FROM prompt_inputs WHERE run_id=OLD.id)
 BEGIN SELECT RAISE(ABORT, 'recorded prompt is immutable'); END;
+
+-- Whole-dataset publications awaiting or holding the operator's decision
+-- (decision 0034, D1b). Decisions are a log: the latest one counts.
+CREATE TABLE IF NOT EXISTS import_requests (
+    id INTEGER PRIMARY KEY,
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
+    definition_id INTEGER NOT NULL,
+    dataset TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    source_sha256 TEXT NOT NULL,
+    member TEXT NOT NULL,
+    normalizer TEXT NOT NULL,
+    archive_bytes INTEGER NOT NULL,
+    member_bytes INTEGER NOT NULL,
+    requested_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS import_requests_immutable BEFORE UPDATE ON import_requests
+BEGIN SELECT RAISE(ABORT, 'import requests are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS import_requests_kept BEFORE DELETE ON import_requests
+BEGIN SELECT RAISE(ABORT, 'import requests are kept'); END;
+
+CREATE TABLE IF NOT EXISTS import_decisions (
+    id INTEGER PRIMARY KEY,
+    request_id INTEGER NOT NULL REFERENCES import_requests(id),
+    approved INTEGER NOT NULL,
+    decided_by TEXT NOT NULL CHECK (decided_by = 'human'),
+    decided_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS import_decisions_immutable BEFORE UPDATE ON import_decisions
+BEGIN SELECT RAISE(ABORT, 'import decisions are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS import_decisions_kept BEFORE DELETE ON import_decisions
+BEGIN SELECT RAISE(ABORT, 'import decisions are kept'); END;
+
+-- Runs started with nobody watching, and the budget each was given (D1c).
+CREATE TABLE IF NOT EXISTS unattended_runs (
+    run_id INTEGER PRIMARY KEY REFERENCES runs(id),
+    budget_bytes INTEGER NOT NULL
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS unattended_immutable BEFORE UPDATE ON unattended_runs
+BEGIN SELECT RAISE(ABORT, 'a run''s attendance is immutable'); END;
+CREATE TRIGGER IF NOT EXISTS unattended_kept BEFORE DELETE ON unattended_runs
+BEGIN SELECT RAISE(ABORT, 'a run''s attendance is kept'); END;
+
+-- Older tool results a run shortened before sending them again (D4c).
+CREATE TABLE IF NOT EXISTS context_cuts (
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    attempt_id INTEGER NOT NULL REFERENCES attempts(id),
+    turn INTEGER NOT NULL,
+    before_chars INTEGER NOT NULL,
+    after_chars INTEGER NOT NULL,
+    PRIMARY KEY(run_id, attempt_id)
+) STRICT;
+CREATE TRIGGER IF NOT EXISTS cuts_immutable BEFORE UPDATE ON context_cuts
+BEGIN SELECT RAISE(ABORT, 'context cuts are immutable'); END;
+CREATE TRIGGER IF NOT EXISTS cuts_kept BEFORE DELETE ON context_cuts
+BEGIN SELECT RAISE(ABORT, 'context cuts are kept'); END;
