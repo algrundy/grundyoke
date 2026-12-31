@@ -1,7 +1,7 @@
 # 0012 — Drop the Valle `core` dependency
 
 - **Owner:** development agent (Claude), for the human lead
-- **Status:** completed (commit `3c38448`, branch `drop-valle-core`). Decision 0011 was then superseded by [0012](../../decisions/0012-capability-contract-in-grundyoke.md); follow-on work is [0013](../active/0013-capability-contract.md).
+- **Status:** completed (commit `3c38448`, branch `drop-valle-core`). Decision 0011 was then superseded by [0012](../../decisions/0037-capabilities-and-sources.md); follow-on work is [0013](../active/0013-capability-contract.md).
 
 ## Objective
 

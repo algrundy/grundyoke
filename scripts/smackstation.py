@@ -28,7 +28,7 @@ WAKE_TIMEOUT_SECONDS = 90
 SERVICE = "grundyoke-serve.service"
 COMFY_SERVICE = "smackstation-comfyui.service"
 REMOTE_PORT = 4810
-DEFAULT_MODEL = "qwen3:32b-8k"
+DEFAULT_MODEL = "qwen3:32b-16k"
 SSH = [
     "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
     "-o", "ConnectTimeout=8", "-o", "ForwardAgent=no",

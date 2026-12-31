@@ -2,7 +2,7 @@
 
 Use `artifact_read` to quote a retained passage and reopen the source it came from. The signed Vextract document-text component reads retained UTF-8 HTML or a PDF text layer and writes `document-text-v1`. HTML is one logical page. A PDF keeps its physical page order, including pages with `no_text` status.
 
-Decisions [0028](../../decisions/0028-retained-document-retrieval.md), [0022](../../decisions/0022-capability-sources-component-only.md), and [0016](../../decisions/0016-retire-external-sact-services.md) cover the document contract and component distribution. The [capabilities runbook](capabilities.md) explains signing, trust, and approval.
+Decisions [0028](../../decisions/0028-retained-document-retrieval.md), [0022](../../decisions/0037-capabilities-and-sources.md), and [0016](../../decisions/0037-capabilities-and-sources.md) cover the document contract and component distribution. The [capabilities runbook](capabilities.md) explains signing, trust, and approval.
 
 ## Retain, extract, and read
 
@@ -19,6 +19,17 @@ grundyoke artifact get 'blake3:<source_digest from citation>' > original.html
 ```
 
 Use the digest from `receipt.outputs[0].digest` and the extractor's `attempt_id` in the read call. The read returns the text, its half-open `start` and `end` offsets, and `next_offset` when another window is available. Offsets count Unicode scalar values in the stored text. For HTML, the citation identifies the retained HTML and the range in its normalized text. A PDF citation also identifies its physical page. Read a standalone `document-text-v1` fixture by omitting `extraction_attempt_id`. That result has no source citation.
+
+## Search a thread
+
+`artifact_search` finds text in every document extracted in one thread, ignoring case. An operator names the thread; Wallace searches its own.
+
+```sh
+grundyoke call artifact_search '{"query":"acme holdings","thread":1}'
+grundyoke call artifact_search '{"query":"\\$[0-9,]{4,}","regex":true,"thread":1}'
+```
+
+A space in a literal query also matches a line break. `coverage.pages_without_text` counts scanned pages search cannot see. Documents extracted with `grundyoke call` belong to no thread, so no thread search finds them; have Wallace extract in the thread.
 
 ## Ownership and failure handling
 

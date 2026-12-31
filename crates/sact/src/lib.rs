@@ -81,6 +81,7 @@ pub enum Capability {
     Join,
     SourceLines,
     ArtifactRead,
+    ArtifactSearch,
     SecCompanyConcept,
     DatasetQuery,
     RunList,
@@ -94,7 +95,7 @@ pub enum Capability {
 }
 
 impl Capability {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 22] = [
         Self::Search,
         Self::Documentation,
         Self::Download,
@@ -106,6 +107,7 @@ impl Capability {
         Self::Join,
         Self::SourceLines,
         Self::ArtifactRead,
+        Self::ArtifactSearch,
         Self::SecCompanyConcept,
         Self::DatasetQuery,
         Self::RunList,
@@ -147,6 +149,7 @@ impl Capability {
             Self::Join => "table_join",
             Self::SourceLines => "fec_source_lines",
             Self::ArtifactRead => "artifact_read",
+            Self::ArtifactSearch => "artifact_search",
             Self::SecCompanyConcept => "sec_company_concept",
             Self::DatasetQuery => "dataset_query",
             Self::RunList => "run_list",
@@ -195,6 +198,9 @@ impl Capability {
             Self::ArtifactRead => {
                 "Read up to 4096 Unicode characters from a retained document-text-v1 page by its output digest and one-based page number. Use next_offset to continue. Supply the extractor's attempt ID in extraction_attempt_id to get a citation to the original artifact. Page 1 is the entire extracted text of a static webpage."
             }
+            Self::ArtifactSearch => {
+                "Search the text of documents extracted in this thread, ignoring case. query is literal text, where a space also matches a line break; set regex to use a Rust regular expression. Each hit has a snippet and a location: read around it with artifact_read, passing location.text_digest, location.page, an offset, and location.extraction_attempt_id. coverage counts what was searched. pages_without_text are pages with no text layer, which search cannot see, so say so before concluding something is absent. Extract a document before searching it."
+            }
             Self::SecCompanyConcept => {
                 "Fetch and retain the official SEC XBRL Company Concept response for a known issuer CIK and taxonomy tag. Returns exact numeric values for the requested unit and period end, with each filing accession, period, JSON pointer, and source digest. Specify form and period_start to distinguish annual and interim observations. Report each value with its exact digits and reported unit, and cite its accession and the retained source digest."
             }
@@ -236,7 +242,8 @@ impl Capability {
             | Self::DatasetCatalog
             | Self::Join
             | Self::SourceLines
-            | Self::ArtifactRead => "read_source",
+            | Self::ArtifactRead
+            | Self::ArtifactSearch => "read_source",
             Self::ProposeTable | Self::Link => "record_evidence",
             Self::PublishTable => "write_dataset",
             Self::DatasetQuery => "query_dataset",
@@ -263,6 +270,7 @@ impl Capability {
             Self::Join => schema_for!(JoinArgs).to_value(),
             Self::SourceLines => schema_for!(SourceLinesArgs).to_value(),
             Self::ArtifactRead => schema_for!(document::ArtifactReadArgs).to_value(),
+            Self::ArtifactSearch => schema_for!(document::ArtifactSearchArgs).to_value(),
             Self::SecCompanyConcept => schema_for!(SecCompanyConceptArgs).to_value(),
             Self::DatasetQuery => schema_for!(DatasetQueryArgs).to_value(),
             Self::RunList => schema_for!(RunListArgs).to_value(),
@@ -382,6 +390,11 @@ impl Capability {
                     reference(R::ArtifactDigest, "/result/text_digest"),
                     reference(R::TextLocation, "/result/citation"),
                 ],
+                None,
+            ),
+            Self::ArtifactSearch => (
+                vec![Accepts::new(T::Thread, "thread")],
+                vec![reference(R::TextLocation, "/result/hits/*/location")],
                 None,
             ),
             Self::SecCompanyConcept => (

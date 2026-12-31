@@ -2,7 +2,7 @@
 //!
 //! `grundyctl publish` writes these documents and `grundyoke register`
 //! verifies them. Grundyoke is the only owner of the format
-//! ([decision 0012]); capability repositories never handle it directly.
+//! ([decision 0037]); capability repositories never handle it directly.
 //!
 //! - [`descriptor_signature_payload`] defines the exact bytes a release key
 //!   signs. Changing [`ObjectRef`]'s serialized field order or names, or the
@@ -12,7 +12,7 @@
 //! - The format descends from Valle core's component release (schema 3). It
 //!   uses its own payload kind, so a Valle-era release is refused by name.
 //!
-//! [decision 0012]: ../../../docs/decisions/0012-capability-contract-in-grundyoke.md
+//! [decision 0037]: ../../../docs/decisions/0037-capabilities-and-sources.md
 
 use std::collections::BTreeSet;
 

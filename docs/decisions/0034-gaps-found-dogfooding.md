@@ -1,11 +1,11 @@
 # 0034 — Gaps found dogfooding: whole datasets, answers, views and context within a run
 
-- Status: **Proposed**
+- Status: **Accepted** by the lead on 2026-12-30. Active work: [plan 0034](../plans/active/0034-gaps-found-dogfooding.md).
 - Date: 2026-12-29
-- Decided by: pending. The lead asked for one record covering these gaps, with the decisions called out.
+- Decided by: the human lead, 2026-12-30. The lead asked for one record covering these gaps, with the decisions called out.
 - Subsystems: `policies/`, `serve`, `cpm`, `sact::view`, `wallace`, `ui/desktop`, launch scripts
 - Invariants: 01, 02, 08, 09, 12, 13, 14, 16, 25
-- Builds on: [0018](0018-thread-centric-analytics.md) (**the context decision between runs**), [0005](0005-table-definitions-and-dataset-revisions.md), [0009](0009-saved-results-and-query-executors.md), [0015](0015-temperament.md), [0019](0019-pinned-links-as-query-sources.md), [plan 0006](../plans/backlog/0006-full-cycle-donor-ranking.md). Related: Proposed [0027](0027-step-transitions-evidence-authorization-stop.md)
+- Builds on: [0018](0018-thread-centric-analytics.md) (**the context decision between runs**), [0005](0038-datasets-queries-and-results.md), [0009](0038-datasets-queries-and-results.md), [0015](0015-temperament.md), [0019](0019-pinned-links-as-query-sources.md), [plan 0006](../plans/backlog/0006-full-cycle-donor-ranking.md). Related: Proposed [0027](0027-step-transitions-evidence-authorization-stop.md)
 
 ## Context
 
@@ -26,7 +26,7 @@ Thread 10, run 36 (`qwen3:32b-16k`, 2026-12-29) asked for the top 2024 donor, wh
 
 ## Decisions needed
 
-Nothing is built until the lead fills in **Choice**. One is partly filled: D4.
+Choices are the lead's, 2026-12-30. Built so far: D4's recording and D5.
 
 ### D1. Who can authorize a whole-dataset publication?
 
@@ -37,7 +37,9 @@ Nothing is built until the lead fills in **Choice**. One is partly filled: D4.
 | c. A configured row or byte budget | Unattended work within limits. | Needs size estimates that do not exist yet. |
 
 **Recommended:** a, temporarily and with someone watching, to get plan 0006's benchmark. Then b.
-**Choice:** pending
+**Choice:** b and c. As operator, the lead authorizes whole datasets. A policy in the autonomous profile sets the limit Wallace works within while unattended. Later, the lead should be able to grant a single exception to the budget remotely, recorded and marked in diagnostics as a measure of what Wallace finds useful ([0033](0033-review-inbox-and-operator-alerts.md)).
+
+Open before building, noted by the agent: the approval has to be an operator action, because words in a prompt or in source data reach the model and cannot authorize anything (13); nothing today marks a run as unattended; and both b and c need a size estimate before download.
 
 ### D2. What may an answer drawn from a sample claim?
 
@@ -48,7 +50,7 @@ Saved views already print the coverage note. Wallace's prose depends on him repe
 - c. Refuse rankings and totals over a prefix (plan 0006's open question).
 
 **Recommended:** b. It does not rely on the model, and keeps samples useful.
-**Choice:** pending
+**Choice:** b.
 
 ### D3. Do views need more than `bar` and `connections`?
 
@@ -57,7 +59,7 @@ Saved views already print the coverage note. Wallace's prose depends on him repe
 - c. A general chart specification.
 
 **Recommended:** b. c is a large contract with nothing yet asking for it.
-**Choice:** pending
+**Choice:** b, with a capable table: it can be filtered, and connection views can be made from it. Build it so that c is easier later. c is wanted for an investigation view, but not now.
 
 ### D4. What happens when one run outgrows the window?
 
@@ -68,32 +70,35 @@ Saved views already print the coverage note. Wallace's prose depends on him repe
 - e. Model-written summaries. Not deterministic, and 0018 deferred them.
 
 **Recommended:** b first, because today we guess. Then c, then d if the counts show schemas dominate. Notes (`note_write`) stay the place for what Wallace chooses to keep; CPM decides what is dropped, so replays stay exact.
-**Choice:** b, in two halves (lead, 2026-12-30). The lead directed that the recording half be built now, while this record is still Proposed. The failing half waits for real counts, which have to show where a prompt is cut. c, d and e are not chosen.
+**Choice:** the recommendation: b, then c, then d if the counts show schemas dominate. e is not chosen. b is built in two halves: the lead directed the recording half on 2026-12-30, while this record is still Proposed. The failing half waits for real counts, which have to show where a prompt is cut.
 
 As built, `wallace` reads each model reply on the transport, under the agent loop, and CPM appends it to `model_turns` (turn, input tokens, output tokens, the server's finishing word). The loop's turn-finished hook was rejected: it does not fire for a turn holding a refused call, and a failed run returns no totals. A reply that cannot be recorded ends the run. The count is what the server evaluated, so after truncation it describes the cut prompt, not the one sent.
 
 ### D5. Default model tag and window
 
 `qwen3:32b-8k` is named in the unit file and `scripts/smackstation.py`. **Recommended:** move to `qwen3:32b-16k` once `ollama ps` shows it entirely on the GPU. Not yet recorded.
-**Choice:** pending
+**Choice:** move to `qwen3:32b-16k`. Built: the unit file, launcher, desktop and `serve` defaults. Existing threads keep the model in their profile.
 
 ### D6. Which desktop quirks are in scope?
 
-Known: source-specific prompt suggestions. **Lead to list the rest.** Fixes that keep contracts need no further record.
-**Choice:** pending
+Known: source-specific prompt suggestions. Fixes that keep contracts need no further record.
+**Choice:** none for now. Reported and left as they are: **New thread** does not work from Diagnostics, and **Open run N** in Views lands on a new thread.
 
 ### D7. Search before or after this?
 
-**Recommended:** after D1, D2 and D4, following [0029](0029-stabilize-existing-workflows.md). More sources will test these paths harder. [0028](0028-retained-document-retrieval.md) keeps the search design.
-**Choice:** pending
+**Recommended:** after D1, D2 and D4, following [0029](archive/0029-stabilize-existing-workflows.md). More sources will test these paths harder. [0028](0028-retained-document-retrieval.md) keeps the search design.
+**Choice:** after D1, D2 and D4, together with unstructured data ([plan 0008](../plans/active/0008-unstructured-retrieval.md), 0028). ADR housekeeping follows: the records are growing, and several no longer apply or were never worked on.
 
-## Slices, once decided
+## Slices
+
+Order proposed by the agent from the choices above.
 
 1. Token counts per turn (**built**), then a visible truncation failure (D4b).
-2. Coverage beside answers (D2), and view errors and `table` kind (D3).
-3. Full-publication benchmark under D1a: time, disk, peak memory, query time against the timeout.
-4. Objective pinning and result shortening (D4c).
-5. Per-request approval (D1b).
+2. Coverage beside answers (D2), and view errors and the `table` kind (D3).
+3. Per-request approval (D1b), then the full-publication benchmark: time, disk, peak memory, query time against the timeout.
+4. The unattended budget (D1c).
+5. Objective pinning and result shortening (D4c), and fewer tools per turn (D4d) if the counts call for it.
+6. Search over tables and documents (D7), with [0028](0028-retained-document-retrieval.md): thread-local text search, then OCR, then citations end to end through Wallace ([plan 0008](../plans/active/0008-unstructured-retrieval.md), slices 3–5).
 
 Each is demonstrated on a real model with run IDs recorded.
 

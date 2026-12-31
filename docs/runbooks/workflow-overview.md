@@ -40,4 +40,4 @@ For a routine update, push to `incoming`, reset the checkout, and re-run `script
 | Capability packaging and signing | `grundyctl`, followed by operator registration with `grundyoke register` |
 | Conversation, progress, and inspection | Electron on the Mac |
 
-[Remote execution decision](../decisions/0014-remote-wallace-execution.md) · [Capability contract decision](../decisions/0012-capability-contract-in-grundyoke.md)
+[Remote execution decision](../decisions/0039-desktop-and-remote-execution.md) · [Capability contract decision](../decisions/0037-capabilities-and-sources.md)

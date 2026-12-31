@@ -589,6 +589,21 @@ impl Coordinator {
                 let args = parsed(serde_json::from_value(arguments))?;
                 complete(db, attempt, |tx| documents::read(&self.state, tx, args))
             }
+            Capability::ArtifactSearch => {
+                let args = parsed(serde_json::from_value(arguments))?;
+                let scope = threads::discovery_scope(db, run.id, run.actor)?;
+                let tx = db.transaction()?;
+                let search =
+                    documents::search(&self.state, &tx, args, scope, documents::SEARCH_LIMITS)?;
+                let output = json!({"attempt_id": attempt, "result": search.result});
+                // The receipt also keeps what was scanned, which the caller
+                // does not need to read.
+                let mut receipt = output.clone();
+                receipt["search"] = search.record;
+                finish_attempt(&tx, attempt, "completed", &receipt)?;
+                tx.commit()?;
+                Ok(output)
+            }
         }
     }
 

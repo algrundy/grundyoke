@@ -1,11 +1,17 @@
-//! Validate normalized document artifacts and resolve citations through CPM's component receipts.
+//! Validate normalized document artifacts, search them within a thread, and
+//! resolve citations through CPM's component receipts.
 
-use crate::diagnostics::ensure_argument;
+use crate::diagnostics::{InvalidArguments, ensure_argument, ensure_scope};
+use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::{Context, Result, anyhow, ensure};
+use regex::{Regex, RegexBuilder};
 use rusqlite::{Connection, OptionalExtension, params};
-use sact::document::{ArtifactReadArgs, DocumentText, MAX_READ_CHARS, PageStatus, TEXT_CONTRACT};
+use sact::document::{
+    ArtifactReadArgs, ArtifactSearchArgs, DEFAULT_SEARCH_HITS, DocumentText, MAX_QUERY_CHARS,
+    MAX_READ_CHARS, MAX_SEARCH_HITS, PageStatus, TEXT_CONTRACT,
+};
 use serde_json::{Value, json};
 
 use crate::components::read_recorded_bounded;
@@ -114,6 +120,191 @@ pub(crate) fn read(state: &Path, db: &Connection, args: ArtifactReadArgs) -> Res
     }))
 }
 
+/// The most one search scans. A larger thread fails instead of being searched
+/// in part, so "no hits" always means the whole thread was read.
+#[derive(Clone, Copy)]
+pub(crate) struct SearchLimits {
+    pub documents: usize,
+    pub bytes: u64,
+}
+
+pub(crate) const SEARCH_LIMITS: SearchLimits = SearchLimits {
+    documents: 500,
+    bytes: 64 * 1024 * 1024,
+};
+
+/// Bounds a compiled pattern, and with it the cost of matching each character.
+const MAX_PATTERN_BYTES: usize = 256 * 1024;
+const SNIPPET_LEAD_CHARS: usize = 60;
+const MAX_SNIPPET_CHARS: usize = 200;
+
+pub(crate) struct Search {
+    /// What the caller sees.
+    pub result: Value,
+    /// What only the receipt keeps: the scope, inputs, and limits.
+    pub record: Value,
+}
+
+fn pattern(query: &str, is_regex: bool) -> Result<Regex> {
+    ensure_argument!(
+        !query.trim().is_empty() && query.chars().count() <= MAX_QUERY_CHARS,
+        "query must be 1 to {MAX_QUERY_CHARS} characters and not only spaces"
+    );
+    // Extracted text wraps lines wherever the source did, so the words of a
+    // literal query may be separated by any whitespace.
+    let expression = if is_regex {
+        query.to_owned()
+    } else {
+        query
+            .split_whitespace()
+            .map(regex::escape)
+            .collect::<Vec<_>>()
+            .join(r"\s+")
+    };
+    RegexBuilder::new(&expression)
+        .case_insensitive(true)
+        .multi_line(true)
+        .size_limit(MAX_PATTERN_BYTES)
+        .build()
+        .map_err(|error| InvalidArguments(format!("invalid regular expression: {error}")).into())
+}
+
+/// `scope` is the calling run's thread, or `None` for an operator.
+pub(crate) fn search(
+    state: &Path,
+    db: &Connection,
+    args: ArtifactSearchArgs,
+    scope: Option<i64>,
+    limits: SearchLimits,
+) -> Result<Search> {
+    let limit = args.limit.unwrap_or(DEFAULT_SEARCH_HITS);
+    ensure_argument!(
+        (1..=MAX_SEARCH_HITS).contains(&limit),
+        "limit must be between 1 and {MAX_SEARCH_HITS}"
+    );
+    let pattern = pattern(&args.query, args.regex)?;
+    let thread = match scope {
+        Some(own) => {
+            ensure_scope!(
+                args.thread.is_none_or(|thread| thread == own),
+                "artifact_search is scoped to the active thread"
+            );
+            own
+        }
+        None => {
+            let thread = args
+                .thread
+                .ok_or_else(|| InvalidArguments("name the thread to search".into()))?;
+            ensure_argument!(
+                db.prepare("SELECT 1 FROM threads WHERE id=?1")?
+                    .exists([thread])?,
+                "there is no thread {thread}"
+            );
+            thread
+        }
+    };
+
+    // Extracting the same source again adds nothing to find: keep the first
+    // attempt for each (source, text). Different sources with identical text
+    // stay separate, because each is its own citation.
+    let mut rows = db.prepare(
+        "SELECT c.attempt_id, c.input_digest, o.digest, o.bytes
+         FROM component_outputs o
+         JOIN component_calls c ON c.attempt_id=o.attempt_id
+         JOIN attempts a ON a.id=c.attempt_id
+         JOIN runs r ON r.id=a.run_id
+         WHERE r.thread_id=?1 AND a.status='completed' AND o.contract=?2
+         ORDER BY c.attempt_id, o.ordinal",
+    )?;
+    let mut seen = HashSet::new();
+    let mut documents = Vec::new();
+    let mut bytes = 0u64;
+    for row in rows.query_map(params![thread, TEXT_CONTRACT], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, u64>(3)?,
+        ))
+    })? {
+        let (attempt, source, text, size) = row?;
+        if seen.insert((source.clone(), text.clone())) {
+            bytes = bytes.saturating_add(size);
+            documents.push((attempt, source, text));
+        }
+    }
+    ensure!(
+        documents.len() <= limits.documents && bytes <= limits.bytes,
+        "thread {thread} holds {} documents ({bytes} bytes of text), more than one search scans \
+         ({} documents, {} bytes); nothing was searched",
+        documents.len(),
+        limits.documents,
+        limits.bytes
+    );
+
+    let mut hits = Vec::new();
+    let mut has_more = false;
+    let (mut pages, mut pages_without_text) = (0usize, 0usize);
+    for (attempt, source, text) in &documents {
+        let content = read_recorded_bounded(
+            state,
+            db,
+            text,
+            cruntime::vact::DEFAULT_LIMITS.maximum_output_bytes,
+        )?;
+        for page in parse(&content)?.pages {
+            pages += 1;
+            pages_without_text += usize::from(matches!(page.status, PageStatus::NoText));
+            if has_more {
+                continue;
+            }
+            // Offsets are Unicode scalar values, counted forward from the
+            // previous match.
+            let (mut counted_bytes, mut counted_chars) = (0, 0);
+            for found in pattern.find_iter(&page.text).filter(|m| !m.is_empty()) {
+                if hits.len() == limit {
+                    has_more = true;
+                    break;
+                }
+                counted_chars += page.text[counted_bytes..found.start()].chars().count();
+                counted_bytes = found.start();
+                let lead = page.text[..found.start()]
+                    .char_indices()
+                    .rev()
+                    .nth(SNIPPET_LEAD_CHARS - 1)
+                    .map_or(0, |(index, _)| index);
+                let snippet: String = page.text[lead..].chars().take(MAX_SNIPPET_CHARS).collect();
+                hits.push(json!({
+                    "location": {
+                        "extraction_attempt_id": attempt, "text_digest": text,
+                        "source_digest": source, "page": page.page,
+                        "start": counted_chars,
+                        "end": counted_chars + found.as_str().chars().count(),
+                    },
+                    "snippet": snippet,
+                }));
+            }
+        }
+    }
+
+    let mut attempts: Vec<i64> = documents.iter().map(|document| document.0).collect();
+    attempts.dedup();
+    Ok(Search {
+        result: json!({
+            "thread": thread, "regex": args.regex, "case_sensitive": false,
+            "hits": hits, "has_more": has_more,
+            "coverage": {
+                "documents": documents.len(), "pages": pages,
+                "pages_without_text": pages_without_text,
+            },
+        }),
+        record: json!({
+            "thread": thread, "extraction_attempts": attempts, "text_bytes": bytes,
+            "limits": {"hits": limit, "documents": limits.documents, "bytes": limits.bytes},
+        }),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -151,5 +342,215 @@ mod tests {
                 .to_string()
                 .contains("span")
         );
+    }
+
+    use crate::{Actor, Coordinator, Prompt, Run};
+    use sact::Capability;
+    use std::sync::Arc;
+
+    fn wallace(c: &Coordinator, thread: Option<i64>) -> (Run, i64) {
+        let (run, admission) = c
+            .begin_prompt(
+                Actor::Wallace,
+                "look",
+                false,
+                &Prompt {
+                    thread,
+                    model: Some("test"),
+                    preamble: "fixed",
+                    rerun_of: None,
+                },
+            )
+            .unwrap();
+        (run, admission.thread)
+    }
+
+    /// Records an extraction the way a completed component call leaves it.
+    fn extract(c: &Coordinator, dir: &Path, run: &Run, source: &str, pages: &[&str]) -> i64 {
+        let add = |name: &str, content: &str| {
+            let path = dir.join(name);
+            std::fs::write(&path, content).unwrap();
+            c.add_artifact(&path).unwrap()["digest"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let pages: Vec<Value> = pages
+            .iter()
+            .enumerate()
+            .map(|(i, text)| {
+                let status = if text.is_empty() { "no_text" } else { "text" };
+                json!({"page": i + 1, "text": text, "status": status})
+            })
+            .collect();
+        let input = add("source", source);
+        let output = add("text", &json!({"version": 1, "pages": pages}).to_string());
+        let db = c.lock().unwrap();
+        db.execute(
+            "INSERT OR IGNORE INTO component_releases(id, component_id, version, tool, abi,
+                effect, descriptor_digest, artifact_digest, wit_digest, signing_key_id,
+                signing_public_key, release, approved_by, approved_at)
+             VALUES(1,'test.text','1','t','a','derive_artifact',?1,?1,?1,'k','p','{}','t','now')",
+            [&input],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO attempts(run_id, capability, version, arguments, effect, status)
+             VALUES(?1, 't', '1', '{}', 'derive_artifact', 'completed')",
+            [run.id],
+        )
+        .unwrap();
+        let attempt = db.last_insert_rowid();
+        db.execute(
+            "INSERT INTO component_calls(attempt_id, release_id, input_digest, input_bytes,
+                input_contract) VALUES(?1, 1, ?2, 1, 'document.html')",
+            params![attempt, input],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO component_outputs(attempt_id, ordinal, contract, digest, bytes,
+                emitted_records)
+             SELECT ?1, 0, ?2, digest, bytes, 1 FROM artifacts WHERE digest=?3",
+            params![attempt, TEXT_CONTRACT, output],
+        )
+        .unwrap();
+        attempt
+    }
+
+    fn find(c: &Coordinator, run: &Run, arguments: Value) -> Value {
+        c.call(run, Capability::ArtifactSearch, arguments).unwrap()["result"].clone()
+    }
+
+    #[test]
+    fn search_ignores_case_and_stays_in_its_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let c: Arc<Coordinator> = crate::thread_isolation::open(&dir.path().join("state")).unwrap();
+        let (run, thread) = wallace(&c, None);
+        let (other, other_thread) = wallace(&c, None);
+
+        let text = "Café 𐐷 paid ACME\nHoldings $1,200.";
+        let first = extract(&c, dir.path(), &run, "one", &[text, ""]);
+        // The same source again adds no hits; another source with the same
+        // text is its own citation.
+        extract(&c, dir.path(), &run, "one", &[text, ""]);
+        let second = extract(&c, dir.path(), &run, "two", &[text, ""]);
+        extract(
+            &c,
+            dir.path(),
+            &other,
+            "three",
+            &["acme holdings elsewhere"],
+        );
+
+        let found = find(&c, &run, json!({"query": "acme holdings"}));
+        let hits = found["hits"].as_array().unwrap();
+        let attempts: Vec<_> = hits
+            .iter()
+            .map(|h| h["location"]["extraction_attempt_id"].as_i64().unwrap())
+            .collect();
+        assert_eq!(attempts, [first, second]);
+        assert_eq!(
+            found["coverage"],
+            json!({"documents": 2, "pages": 4, "pages_without_text": 2})
+        );
+
+        // A hit's location reopens exactly the matched text, past non-ASCII.
+        let at = &hits[0]["location"];
+        let (start, end) = (at["start"].as_u64().unwrap(), at["end"].as_u64().unwrap());
+        let read = c
+            .call(
+                &run,
+                Capability::ArtifactRead,
+                json!({"digest": at["text_digest"], "page": at["page"], "offset": start,
+                       "length": end - start, "extraction_attempt_id": first}),
+            )
+            .unwrap();
+        assert_eq!(read["result"]["text"], "ACME\nHoldings");
+        assert_eq!(
+            read["result"]["citation"]["source_digest"],
+            at["source_digest"]
+        );
+
+        let regex = find(
+            &c,
+            &run,
+            json!({"query": r"\$[\d,]+", "regex": true, "limit": 1}),
+        );
+        assert!(
+            regex["hits"][0]["snippet"]
+                .as_str()
+                .unwrap()
+                .contains("$1,200")
+        );
+        assert_eq!(regex["has_more"], true);
+        // Literal text is never read as a pattern.
+        assert_eq!(find(&c, &run, json!({"query": "a.me"}))["hits"], json!([]));
+        assert_eq!(
+            find(&c, &run, json!({"query": "x*", "regex": true}))["hits"],
+            json!([])
+        );
+
+        for (arguments, message) in [
+            (
+                json!({"query": "("  , "regex": true}),
+                "invalid regular expression",
+            ),
+            (json!({"query": "  "}), "not only spaces"),
+            (json!({"query": "acme", "limit": 21}), "limit must be"),
+            (
+                json!({"query": "acme", "thread": other_thread}),
+                "active thread",
+            ),
+        ] {
+            let error = c
+                .call(&run, Capability::ArtifactSearch, arguments)
+                .unwrap_err();
+            assert!(format!("{error:#}").contains(message), "{error:#}");
+        }
+
+        // An operator names the thread.
+        let human = c.begin(Actor::Human, "artifact_search", false).unwrap();
+        let named = find(&c, &human, json!({"query": "acme", "thread": thread}));
+        assert_eq!(named["hits"].as_array().unwrap().len(), 2);
+        assert!(
+            c.call(&human, Capability::ArtifactSearch, json!({"query": "acme"}))
+                .is_err()
+        );
+
+        // The receipt keeps what was scanned; the response does not.
+        assert!(found.get("extraction_attempts").is_none());
+        let receipt: String = c
+            .lock()
+            .unwrap()
+            .query_row(
+                "SELECT output FROM attempts WHERE capability='artifact_search'
+                 AND status='completed' ORDER BY id LIMIT 1",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        let receipt: Value = serde_json::from_str(&receipt).unwrap();
+        assert_eq!(receipt["search"]["thread"], thread);
+        assert_eq!(
+            receipt["search"]["extraction_attempts"],
+            json!([first, second])
+        );
+
+        // Over budget, nothing is searched.
+        let args: ArtifactSearchArgs = serde_json::from_value(json!({"query": "acme"})).unwrap();
+        let db = c.lock().unwrap();
+        let error = search(
+            &dir.path().join("state"),
+            &db,
+            args,
+            Some(thread),
+            SearchLimits {
+                documents: 1,
+                bytes: u64::MAX,
+            },
+        )
+        .err()
+        .unwrap();
+        assert!(error.to_string().contains("nothing was searched"));
     }
 }

@@ -44,6 +44,8 @@ pub enum Execution {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum TargetKind {
+    /// An investigation thread.
+    Thread,
     Note,
     /// An official source outside Grundyoke, reached over the network.
     ExternalSource,

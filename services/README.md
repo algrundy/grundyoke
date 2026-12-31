@@ -1,6 +1,6 @@
 # Services
 
-**Status: none implemented.** Grundyoke has no service mechanism. The external Sact service path, the only one there was, was removed under [decision 0016](../docs/decisions/0016-retire-external-sact-services.md). Its runbook is kept as [history](../docs/runbooks/components/native-services.md), and its recorded calls stay readable through `grundyoke inspect` and `run_inspect`.
+**Status: none implemented.** Grundyoke has no service mechanism. The external Sact service path, the only one there was, was removed under [decision 0016](../docs/decisions/0037-capabilities-and-sources.md). Its runbook is kept as [history](../docs/runbooks/components/native-services.md), and its recorded calls stay readable through `grundyoke inspect` and `run_inspect`.
 
 This directory will hold capabilities implemented as **independently managed services**. A service is an exception to the component-first architecture. It is not an alternative default. See "Component Primacy and Service Justification" in [INVARIANTS.md](../INVARIANTS.md).
 

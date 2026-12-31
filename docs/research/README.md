@@ -2,7 +2,7 @@
 
 Hypotheses and methodology, written **before** an experiment runs: what we expect, why, how we will measure it, and what result would change our minds. Results go to [../experiments/](../experiments/README.md), which link back here.
 
-A research feature has two milestones that are tracked separately: **implemented** (the mechanism exists and is tested) and **validated** (an experiment measured its effect). The decision index records which one is done ([0021](../decisions/0021-documentation-structure-and-completion-evidence.md)).
+A research feature has two milestones that are tracked separately: **implemented** (the mechanism exists and is tested) and **validated** (an experiment measured its effect). The decision index records which one is done ([0021](../decisions/0040-how-work-is-decided-and-documented.md)).
 
 ## Template
 

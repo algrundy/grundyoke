@@ -1,10 +1,10 @@
 # Remote Wallace execution
 
-Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `192.168.0.73`, Fedora, RTX 4090) hosts Ollama, Wallace, SQLite operational receipts, DuckDB datasets, and retained artifacts. Decision [0014](../decisions/0014-remote-wallace-execution.md) records the architecture.
+Run the Electron desktop on a MacBook while a Linux workstation (Smackstation, `192.168.0.73`, Fedora, RTX 4090) hosts Ollama, Wallace, SQLite operational receipts, DuckDB datasets, and retained artifacts. Decision [0014](../decisions/0039-desktop-and-remote-execution.md) records the architecture.
 
-For the usual Mac workflow, run `./run-grundyoke.py`; first-time setup is in [install](install.md). The launcher starts an absent server with `qwen3:32b-8k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
+For the usual Mac workflow, run `./run-grundyoke.py`; first-time setup is in [install](install.md). The launcher starts an absent server with `qwen3:32b-16k` and explicitly requests that model for new threads even if the server is already running with a different default. Use `--model TAG` to choose another new-thread model. Existing threads follow their own profile. To change one, use **Edit thread & model** in Runs. The generic `run-grundyoke.py --remote` still honors the target server's default when no model is specified.
 
-The launcher also wakes Smackstation ([decision 0024](../decisions/0024-smackstation-service-and-wake.md)). If SSH doesn't answer, it broadcasts a Wake-on-LAN magic packet to the Wi-Fi MAC `22:63:A5:16:BE:6B`, resends it every 10 s, and waits up to 90 s for SSH. Pass `--no-wake` to skip this. If the systemd user unit below is installed, the launcher starts the server with `systemctl --user start grundyoke-serve`. Otherwise it uses the `grundyoke-remote` tmux session. Wake depends on NetworkManager keeping wake-on-WLAN armed for magic packets (`nmcli -g 802-11-wireless.wake-on-wlan connection show smokecrack` prints `0x8`). A powered-off box can't be woken over Wi-Fi.
+The launcher also wakes Smackstation ([decision 0024](../plans/backlog/0023-smackstation-power-policy.md)). If SSH doesn't answer, it broadcasts a Wake-on-LAN magic packet to the Wi-Fi MAC `22:63:A5:16:BE:6B`, resends it every 10 s, and waits up to 90 s for SSH. Pass `--no-wake` to skip this. If the systemd user unit below is installed, the launcher starts the server with `systemctl --user start grundyoke-serve`. Otherwise it uses the `grundyoke-remote` tmux session. Wake depends on NetworkManager keeping wake-on-WLAN armed for magic packets (`nmcli -g 802-11-wireless.wake-on-wlan connection show smokecrack` prints `0x8`). A powered-off box can't be woken over Wi-Fi.
 
 The launcher refuses to open against Smackstation while `smackstation-comfyui.service` is active (Krita mode), since ComfyUI and Ollama share the GPU. Switch back with `smackstation --mode wallace`. `install-serve.sh` and `push-smackstation.sh` do not check this and will start `serve` in Krita mode.
 
@@ -29,7 +29,7 @@ export OPENAI_BASE_URL=http://127.0.0.1:11434/v1   # Ollama
 export OPENAI_API_KEY=ollama
 ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve \
   --bind 127.0.0.1:4810 \
-  --model qwen3:32b-8k
+  --model qwen3:32b-16k
 ```
 
 ### Run as a systemd user service (Smackstation's setup)
@@ -56,7 +56,7 @@ systemctl --user enable --now grundyoke-serve.service
 
 ### Power policy: sleep when idle, wake on demand
 
-[Decision 0025](../decisions/0025-smackstation-power-policy.md) lets Smackstation sleep. Every minute, the root timer `smackstation-idle-suspend.timer` runs `scripts/smackstation/idle-suspend.py`. The script suspends the box after `IDLE_MINUTES` (30) in which none of the following happened:
+[Decision 0025](../plans/backlog/0023-smackstation-power-policy.md) lets Smackstation sleep. Every minute, the root timer `smackstation-idle-suspend.timer` runs `scripts/smackstation/idle-suspend.py`. The script suspends the box after `IDLE_MINUTES` (30) in which none of the following happened:
 
 - a block sleep inhibitor was held (a Grundyoke run holds one);
 - `serve` was busy, or received a request (`idle_seconds` in `/health`, where `/health` itself doesn't count);
@@ -79,7 +79,7 @@ Run the same commands inside a detached `tmux` session so the server outlives th
 ```bash
 tmux new-session -d -s grundyoke-serve -c ~/grundycraft/grundyoke \
   'export LD_LIBRARY_PATH="$PWD/target/debug/deps" OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama;
-   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3:32b-8k;
+   ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" serve --bind 127.0.0.1:4810 --model qwen3:32b-16k;
    echo "grundyoke serve exited with $?"; read -r'
 ```
 
@@ -168,7 +168,7 @@ Failure modes:
 - **Settlement blocked after a worker exits:** If CPM cannot record the run's terminal status (for example, another SQLite connection holds the write lock, or an operator CLI took `writer.lock`), the server logs the error, keeps the slot busy, and retries recovery after 250 ms, doubling to at most 5 s between attempts. Meanwhile `GET /health` and `409 busy` responses carry `recovery_error`, active SSE observers receive a `recovery_error` event, and no `terminal` frame is sent until the run is `completed`, `failed`, `cancelled`, or `interrupted`. During planned shutdown the same retries continue, so release the external lock and let the drain finish. After a forced stop, startup recovery marks a still-running run `interrupted`.
 - **Unexpected server crash (`SIGKILL` / host reboot):** The child's private stdin watchdog exits (`137`) without recording `cancelled`, releasing `writer.lock`. The next `grundyoke serve` startup calls `cpm::recover`, marking the run and unfinished attempts `interrupted` and removing `.tmp*` partial files while keeping earlier committed attempts intact.
 - **Box suspended:** with the unit installed, an active run holds a sleep inhibitor, so idle suspend waits until the run settles. A suspended box answers SSH with "No route to host" until the launcher's magic packet wakes it.
-- **Deferred operations and untested live edges:** GitLab deployment and concurrent recorded runs are deferred (systemd and Wake-on-LAN: [0024](../decisions/0024-smackstation-service-and-wake.md)); unexpected `SIGKILL` recovery and live mid-run auto-reattach were verified through automated integration and desktop tests rather than killing a live GPU run ([plan 0014](../plans/completed/0014-remote-wallace.md#unverified--limitations)).
+- **Deferred operations and untested live edges:** GitLab deployment and concurrent recorded runs are deferred (systemd and Wake-on-LAN: [0024](../plans/backlog/0023-smackstation-power-policy.md)); unexpected `SIGKILL` recovery and live mid-run auto-reattach were verified through automated integration and desktop tests rather than killing a live GPU run ([plan 0014](../plans/completed/0014-remote-wallace.md#unverified--limitations)).
 
 ### Extending or removing
 

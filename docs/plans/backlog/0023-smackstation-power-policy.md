@@ -1,17 +1,29 @@
-# 0023 — Smackstation power policy (0025)
+# 0023 — Smackstation power policy 
 
 - Status: **backlog** (moved 2026-12-29 at the lead's direction: largely done, low priority). Slices 1–3 are built and verified live. The lead installed the timer and wired WoL on 2026-12-24. Slice 1's long-run protection and a wake proven to come over the wire are still open. The lead revised 0025 the same day: there is no slice 4 (scheduled wake), and the setup is opt-in for a local Linux box.
 - Owner: development agent (Claude Code), directed by the human lead on 2026-12-24 (30 minutes; a busy GPU counts; Ethernet connected). Slice 2 followed the lead's report that "it sleeps but a prompt won't wake it".
-- Decision: [0025](../../decisions/0025-smackstation-power-policy.md) (Accepted 2026-12-24). It builds on accepted [0024](../../decisions/0024-smackstation-service-and-wake.md).
+- Decision: this plan now holds the rules in force. They were decided in [ADR 0024](../../decisions/archive/0024-smackstation-service-and-wake.md) and [ADR 0025](../../decisions/archive/0025-smackstation-power-policy.md), both accepted 2026-12-24 and archived at the lead's direction on 2026-12-30.
 - Runbook: [Remote Wallace execution, power policy](../../runbooks/remote.md#power-policy-sleep-when-idle-wake-on-demand).
 - Invariants:
   - 09 and 16: every tick logs its decision and reasons to the journal.
   - 13: the lead can disable the timer or hold the box awake.
   - 20: no new service. It is a timer plus one script.
-  - 23: removal is listed in 0025.
+  - 23: removal is listed below.
   - 25: the threshold and GPU level are host configuration.
 
 The live-only gap is recorded in the [invariant map](../../invariant-checks.md).
+
+## Rules in force
+
+Scope: a personal Linux box with systemd, today Smackstation. All of it is opt-in; Grundyoke runs the same without it.
+
+- **Service.** A systemd user unit runs `serve`. Stopping it drains the active run first. It restarts on failure.
+- **Runs hold sleep off.** `--inhibit-sleep-during-runs` takes a logind inhibitor only while a run holds the slot. It is off by default; the unit turns it on. A refusal is logged and the run continues.
+- **The host owns sleep.** A root timer suspends after the idle period (default 30 minutes) when there is no inhibitor, `serve` is idle, no terminal has had input and the GPU is below the busy level (default 10 %). Settings are in `/etc/smackstation/idle.conf`. Each decision is logged.
+- **Grundyoke only reports.** `/health` gives `idle_seconds`. Suspend only: no hibernate, no power cut.
+- **Wake on demand.** The launcher and desktop send magic packets to the wired and Wi-Fi MACs. There is no scheduled wake.
+- **Runs are never cut off for power.** The operator ends a run with Cancel or by stopping `serve`.
+- **Removal.** Disable the timer, delete the script, units and config, and drop the wake settings.
 
 ## What changed
 

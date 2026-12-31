@@ -1,6 +1,6 @@
 # 0017 — Thread controls and default model
 
-Owner Codex, reviewer human lead. **Completed 2026-12-24.** The live Smackstation check was finished by Claude Code on the [0024 deployment](0022-smackstation-service-and-wake.md). The lead requested the 32B-8K default and the remaining desktop controls. This first chunk uses the existing profile, thread events and writer slot of [0018](../../decisions/0018-thread-centric-analytics.md), [0007](../../decisions/0007-electron-desktop.md) and [0014](../../decisions/0014-remote-wallace-execution.md). No new permissions, storage or service. Follow [0020](0020-transient-data-configurable-tools.md) by retaining explicit model overrides.
+Owner Codex, reviewer human lead. **Completed 2026-12-24.** The live Smackstation check was finished by Claude Code on the [0024 deployment](0022-smackstation-service-and-wake.md). The lead requested the 32B-8K default and the remaining desktop controls. This first chunk uses the existing profile, thread events and writer slot of [0018](../../decisions/0018-thread-centric-analytics.md), [0007](../../decisions/0039-desktop-and-remote-execution.md) and [0014](../../decisions/0039-desktop-and-remote-execution.md). No new permissions, storage or service. Follow [0020](0020-transient-data-configurable-tools.md) by retaining explicit model overrides.
 
 ## Checks
 

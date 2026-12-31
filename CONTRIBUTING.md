@@ -1,6 +1,6 @@
 # Contributing to Grundyoke
 
-Grundyoke is built **decisions first**. Most contributions start as an argument about a design, written down, not as code. This applies the same way to the project lead, to outside contributors, and to AI development agents (Claude, ChatGPT, Gemini, or anything else). See [decision 0017](docs/decisions/0017-decisions-before-implementation.md) and invariant 24 in [INVARIANTS.md](INVARIANTS.md).
+Grundyoke is built **decisions first**. Most contributions start as an argument about a design, written down, not as code. This applies the same way to the project lead, to outside contributors, and to AI development agents (Claude, ChatGPT, Gemini, or anything else). See [decision 0040](docs/decisions/0040-how-work-is-decided-and-documented.md) and invariant 24 in [INVARIANTS.md](INVARIANTS.md).
 
 ## Before you start
 

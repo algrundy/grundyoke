@@ -2,7 +2,7 @@
 //!
 //! A capability repository (such as Vact's functions) builds WebAssembly
 //! components. Grundyoke hosts them. This crate is the single definition of
-//! everything the two sides must agree on ([decision 0012]):
+//! everything the two sides must agree on ([decision 0037]):
 //!
 //! - [`WIT`]: the component ABI, `grundy:capability@1.0.0`. Guests build
 //!   against it through `capability-sdk`; the host links against it through
@@ -22,7 +22,7 @@
 //! version change: bump [`ABI`] or the payload schema version, and record a
 //! decision.
 //!
-//! [decision 0012]: ../../../docs/decisions/0012-capability-contract-in-grundyoke.md
+//! [decision 0037]: ../../../docs/decisions/0037-capabilities-and-sources.md
 
 pub mod release;
 

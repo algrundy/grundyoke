@@ -10,7 +10,7 @@ Trace `dataset_catalog` and `view_catalog` from CPM dispatch in `crates/cpm/src/
 
 Test two threads on one disposable state, both with results and views, plus unthreaded legacy data. Prove lists, cursors and counts never reveal the other thread's work. Section 4 permits explicitly supplied cross-thread result IDs under normal policy. Test that exception separately from discovery. Do not infer broader view access or change this rule silently. If a blanket explicit-ID ban is wanted, propose an amendment and await lead review. Demonstrate via actual Wallace tools and operator inspection. Record thread, run, result and view IDs.
 
-## 7. Capability sources under [0013](../../decisions/0013-capability-registry.md)
+## 7. Capability sources under [0013](../../decisions/0037-capabilities-and-sources.md)
 
 Start with the design review. Read 0012, 0016 and the capability runbook. Resolve 0013's service phase in favor of 0016's component-only scope. Ask the lead about automatic approval versus staging and tool-name collisions. Write the Proposed amendment and wait for review before implementing any new trust or storage contract. Coordinate with Gemini's service removal before touching registration.
 
@@ -27,7 +27,7 @@ Owner: Claude (Opus 5.5), branch `claude-catalog-registry` in worktree `grundyok
 | Task | Status |
 |---|---|
 | 3. Thread catalogs | Implemented, tested and demonstrated. Its readings of 0018 §4 await the lead's review (see [0018, Slice 4](../../decisions/0018-thread-centric-analytics.md#slice-4-catalog-isolation-directed-2026-12-23-through-plan-0020)). |
-| 7. Capability sources | Design review done. [0022](../../decisions/0022-capability-sources-component-only.md) **accepted** 2026-12-23 after two reviews. Subsequent implementation and tests are in [plan 0021](0021-capability-sources.md#verification). |
+| 7. Capability sources | Design review done. [0022](../../decisions/0037-capabilities-and-sources.md) **accepted** 2026-12-23 after two reviews. Subsequent implementation and tests are in [plan 0021](0021-capability-sources.md#verification). |
 
 Task 3 commit: `234004f` ("Scope Wallace's catalogs to its thread").
 
@@ -102,7 +102,7 @@ On the Mac: `cargo check --workspace --all-targets` and `cargo clippy --workspac
 
 ## Task 7 progress
 
-**Design review.** Read [0013](../../decisions/0013-capability-registry.md), [0012](../../decisions/0012-capability-contract-in-grundyoke.md), [0016](../../decisions/0016-retire-external-sact-services.md) and the [capability runbook](../../runbooks/components/capabilities.md), and checked them against `cpm::components::register_release`, `cruntime::vact::release` (`Keyring::verify`, `verify_release`), `grundyctl::publish` and `policies/local-components.star`. Findings, each answered in 0022:
+**Design review.** Read [0013](../../decisions/0037-capabilities-and-sources.md), [0012](../../decisions/0037-capabilities-and-sources.md), [0016](../../decisions/0037-capabilities-and-sources.md) and the [capability runbook](../../runbooks/components/capabilities.md), and checked them against `cpm::components::register_release`, `cruntime::vact::release` (`Keyring::verify`, `verify_release`), `grundyctl::publish` and `policies/local-components.star`. Findings, each answered in 0022:
 
 1. 0013's service descriptors (section 4, phase 4) were first read as contradicting 0016. At acceptance the lead corrected this: a component can be the capability to use a service, so descriptors are unnecessary rather than contradictory. They are withdrawn, and sources carry signed components only.
 2. A "signed index" needs a new `payload_kind` in `capability`'s format, because `Keyring::verify` accepts only descriptor payloads. This is the one format change, so it needs review.
@@ -117,7 +117,7 @@ On the Mac: `cargo check --workspace --all-targets` and `cargo clippy --workspac
 
 Both are recorded in 0013's header, in 0022, and under **Rejected and removed**.
 
-**Lead's second review, 2026-12-23** (revises the first; recorded in [0022](../../decisions/0022-capability-sources-component-only.md)'s header):
+**Lead's second review, 2026-12-23** (revises the first; recorded in [0022](../../decisions/0037-capabilities-and-sources.md)'s header):
 
 - The signed-index contract change is approved.
 - **Approval:** a source the operator marks trusted (`--auto-approve`) approves what verifies, and others stage. Staging alone would surface a forgotten approval late, mid-run, as an ambiguous error. Auto-approval is for development sources; production sources stay untrusted (guidance). A staged release is refused with a reason naming the source and the approve command.

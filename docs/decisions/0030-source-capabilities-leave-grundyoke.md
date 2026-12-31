@@ -5,7 +5,7 @@
 - Decided by: the human lead, 2026-12-27. The lead set the direction the same day: Grundyoke is a core; capabilities for particular sources, such as FEC and SEC, are developed in isolation in another repository, and Wallace reaches them through the extension mechanism. The same day the lead created that repository, `grundy-barn`, and ruled out service binaries for Wallace to deploy. A development agent wrote the details.
 - Subsystems: `cruntime` (`fec`, `sec`), `sact` (tool names, `Dataset`), `cpm` (`local`, `datasets`), `capability` (WIT and release contract), `capability-sdk`, `crules` and `policies/`, `components/`, the `grundy-barn` repository
 - Invariants: 04, 05, 08, 09, 12, 13, 15, 16, 17, 20–25
-- Builds on: [0004](0004-external-components-and-services.md), [0012](0012-capability-contract-in-grundyoke.md), [0016](0016-retire-external-sact-services.md), [0022](0022-capability-sources-component-only.md), [0023](0023-hard-coding-review.md) §1, [0029](0029-stabilize-existing-workflows.md). Replaces 0023 §3 and [plan 0003](../plans/completed/0003-fec-indiv-through-vact.md).
+- Builds on: [0004](0037-capabilities-and-sources.md), [0012](0037-capabilities-and-sources.md), [0016](0037-capabilities-and-sources.md), [0022](0037-capabilities-and-sources.md), [0023](0038-datasets-queries-and-results.md) §1, [0029](archive/0029-stabilize-existing-workflows.md). Replaces 0023 §3 and [plan 0003](../plans/completed/0003-fec-indiv-through-vact.md).
 - Plan: [0024](../plans/active/0024-source-capabilities-leave.md)
 
 ## Context

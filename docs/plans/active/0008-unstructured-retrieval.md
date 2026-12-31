@@ -2,7 +2,7 @@
 
 - Status: **active.** Slices 1 and 2 are verified locally. The lead directed them on 2026-12-26, starting with webpages and reusing Vextract under 0022 and 0016. First proposed 2026-12-13 as the follow-on to [0007](../completed/0007-query-and-run-inspection.md).
 - Owner: development agent (Codex) for slices 1 and 2.
-- Decisions: implements Proposed [0028](../../decisions/0028-retained-document-retrieval.md). Builds on [0008](../../decisions/0008-dataset-queries-and-capability-contracts.md) (capability contracts), [0012](../../decisions/0012-capability-contract-in-grundyoke.md) (one component contract), [0016](../../decisions/0016-retire-external-sact-services.md) (components only), [0018](../../decisions/0018-thread-centric-analytics.md) (thread scope), and [0020](../completed/0020-transient-data-configurable-tools.md) (configurable tools). Use [0022](../../decisions/0022-capability-sources-component-only.md) for capability sources or use `grundyoke register` to admit an individual signed release.
+- Decisions: implements accepted [0028](../../decisions/0028-retained-document-retrieval.md). Builds on [0008](../../decisions/0038-datasets-queries-and-results.md) (capability contracts), [0012](../../decisions/0037-capabilities-and-sources.md) (one component contract), [0016](../../decisions/0037-capabilities-and-sources.md) (components only), [0018](../../decisions/0018-thread-centric-analytics.md) (thread scope), and [0020](../completed/0020-transient-data-configurable-tools.md) (configurable tools). Use [0022](../../decisions/0037-capabilities-and-sources.md) for capability sources or use `grundyoke register` to admit an individual signed release.
 - Rejected and removed, not to be reintroduced: the external Sact service path (the original version of this plan routed extraction through it), building from Git, a central registry service.
 
 ## Objective
@@ -23,7 +23,7 @@ Extraction and search are recorded capabilities. Each derived artifact is retain
 
 ### Slice 0 — Decision record and lead direction
 
-[0028](../../decisions/0028-retained-document-retrieval.md) specifies the page format, the existing component receipt as the derivation link, thread-scoped literal search, and where to measure OCR. The lead directed the reader and extraction slices. The remaining slices stay Proposed.
+[0028](../../decisions/0028-retained-document-retrieval.md) specifies the page format, the existing component receipt as the derivation link, thread-scoped literal search, and where to measure OCR. The lead directed the reader and extraction slices. The record was accepted on 2026-12-30, which covers the remaining slices.
 
 ### Slice 1 — Read a retained artifact (built-in)
 
@@ -38,7 +38,7 @@ A Vact component turns retained source bytes into `document-text-v1` using the s
 
 ### Slice 3 — Search
 
-`artifact_search {query, limit}` matches literal text across completed extractions in the thread. Each hit returns a snippet and a `text_location` reference containing the extraction attempt, both digests, and page and span. Measure a representative collection before proposing a persistent search index.
+**Built 2026-12-30.** `artifact_search {query, regex?, limit?, thread?}` finds text across completed extractions in the thread, ignoring case, as literal text or a regular expression ([0028](../../decisions/0028-retained-document-retrieval.md)). Each hit returns a snippet and a `text_location`. Still open: a run on a real model, and timing a representative collection before proposing a persistent index.
 
 ### Slice 4 — OCR for scans without a text layer
 
@@ -90,3 +90,4 @@ Ran the Rust workspace tests and Clippy with warnings denied, plus both fitness 
 | Public HTML | The HTML-only release extracted [RFC 20](https://www.rfc-editor.org/rfc/rfc20.html) in run 6, attempt 5, in `.grundyoke/0028-html-proof/state`. Run 7, attempt 6 reopened a passage with the original HTML digest. |
 
 The full component took 58 seconds through its first extraction in the Mac debug host, with a compiled-cache miss. In the same MCP process, the 82-page PDF took about 0.6 seconds with the cache warm. A size-optimized build passed the same workflow in `.grundyoke/0028-html-proof/size-state` and still took 52 seconds cold. The publishing script keeps the default release profile. The guest timeout starts after compilation. No deployment or cold-load measurement on Smackstation has been made. PDF reading order and rendering fidelity across other filings, live-model use, desktop page opening, search, and OCR remain unverified.
+- 2026-12-30: built slice 3 at the lead's direction, with case-insensitive literal and regex matching. The `search_ignores_case_and_stays_in_its_thread` test in `cpm` covers scope, Unicode offsets reopened by `artifact_read`, duplicate extractions, invalid patterns, the receipt, and the scan limit. The workspace tests and Clippy passed in a Linux cloud build. Not yet run against a real extracted document or a model, and `mcp_case.py` has no search step.

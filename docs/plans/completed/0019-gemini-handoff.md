@@ -10,7 +10,7 @@ Start from the local `thread-viewer` tip including plan 0018 in a separate workt
 2. Start with FEC wording in `crates/wallace/src/lib.rs`. Move source-specific guidance to capability descriptions or metadata. Preserve the quoted-history and handoff instructions. Demonstrate a non-FEC question and an FEC one. Confirm new preamble digests and unchanged old receipts.
 3. Review legacy `fec_import` against the generic publication path, prefix defaults and `sact::Dataset` variants. Trace consumers and retained state before removing anything. Then handle `max_rows` defaults and `sact::query` constants with the same criteria. Keep full-import consent, coverage disclosures, parser guards, policy and resource ceilings intact. Test omitted, explicit, invalid and over-limit inputs. Stop for a Proposed ADR review on any new configuration contract or changed authority.
 
-## 5. Retire external Sact services under [0016](../../decisions/0016-retire-external-sact-services.md)
+## 5. Retire external Sact services under [0016](../../decisions/0037-capabilities-and-sources.md)
 
 Follow the record's removal checklist across capability, cruntime, CPM, crules, policies, CLI, sact contracts and MCP discovery. Preserve internal Sact, signed Wasm components and historical inspection. Capture a disposable old service receipt before removal. Verify it still opens through run_inspect, registration and discovery are gone, and an approved component still works over MCP. Mark the native-service runbook historical and update services/README.md. Coordinate shared registration and contract changes with Claude before editing them. A listed check may only be retired under the repository decision rules.
 
@@ -29,8 +29,8 @@ Every follow-up 0020 lists, with what else the review found. **Category** says w
 | Follow-up | File and symbol | Current behavior | Owner | Category and rationale | Handling |
 |---|---|---|---|---|---|
 | FEC wording in the preamble | `crates/wallace/src/lib.rs` `PREAMBLE` | Named FEC `NAME` and `TRANSACTION_AMT`, an SEC reporting rule, the FEC table-definition procedure, and `fec_import` | `wallace` | Wallace: column meanings come from the catalog's documented titles and from each tool's description | **Done** (below). Moved to the `fec_search`, `fec_propose_table`, `fec_import` and `sec_company_concept` descriptions. The preamble keeps a general rule. |
-| Residual source vocabulary | `PREAMBLE`, `cpm::datasets` catalog JSON (`cycle`) | A revision's scope is called a "cycle" in the preamble and in catalog keys | `cpm` | Generic mechanism with an FEC name. Renaming the keys changes the catalog contract | Left as is. Noted in [0023](../../decisions/0023-hard-coding-review.md). |
-| `fec_import`'s fixed INDIV table | `sact::Capability::Import`, `ImportArgs`, `ImportReceipt`; `cpm::local` `Capability::Import`; `cruntime::fec::import`; `components/fec-indiv`; CLI `--component` | Loads the 21 INDIV fields, plus `amount_cents` and `source_line`, into the fixed SQLite table `fec_indiv` through a WASM normalizer. Nothing reads that table | `cruntime::fec`, `cpm` | Legacy. `fec_publish_table` does the same through a checked definition, typed DuckDB storage and explicit coverage | Proposed removal in [0023](../../decisions/0023-hard-coding-review.md). Tables `fec_imports` and `fec_indiv`, and old `fec_import` attempts, stay readable. |
+| Residual source vocabulary | `PREAMBLE`, `cpm::datasets` catalog JSON (`cycle`) | A revision's scope is called a "cycle" in the preamble and in catalog keys | `cpm` | Generic mechanism with an FEC name. Renaming the keys changes the catalog contract | Left as is. Noted in [0023](../../decisions/0038-datasets-queries-and-results.md). |
+| `fec_import`'s fixed INDIV table | `sact::Capability::Import`, `ImportArgs`, `ImportReceipt`; `cpm::local` `Capability::Import`; `cruntime::fec::import`; `components/fec-indiv`; CLI `--component` | Loads the 21 INDIV fields, plus `amount_cents` and `source_line`, into the fixed SQLite table `fec_indiv` through a WASM normalizer. Nothing reads that table | `cruntime::fec`, `cpm` | Legacy. `fec_publish_table` does the same through a checked definition, typed DuckDB storage and explicit coverage | Proposed removal in [0023](../../decisions/0038-datasets-queries-and-results.md). Tables `fec_imports` and `fec_indiv`, and old `fec_import` attempts, stay readable. |
 | Silent sample default | `cpm::local::row_limit`, `sact::DEFAULT_SAMPLE_ROWS` (1000) | `fec_import` without `max_rows` keeps a 1000-row prefix. `fec_publish_table` already refuses an omitted coverage | `cpm` | Violates "whole unless narrowed". The receipt does state it | Removed with `fec_import` (0023). Pinned by `publication_row_limits_default_bound_and_refuse`. |
 | Prefix publication without a stated reason | `fec_publish_table`, `crules::decide`, `policies/local-fec.star` | A full publication needs the operator's full-import grant (`--full`), otherwise it is a prefix of at most 100,000 rows | `crules`, `cpm` | Safeguard (13): a full import is an operator grant. The 100,000 ceiling is an operator choice | The reason is now stated in 0023. The ceiling becomes configuration under 0023. Full-import consent is unchanged. |
 | `max_rows` defaults suggested to the model | `DatasetQueryArgs` (100, or 10 with save, max 1000), `ProfileArgs` (10,000 / 100,000), `JoinArgs` (25 / 100), `SourceLinesArgs` (1 / 50), `ResultPageArgs` (100 / 1000), run, thread and view listings | Defaults apply when omitted. Values over the maximum are refused and recorded, never clamped | `sact`, `cpm` | A default is Wallace's to choose and is advertised in the schema. A maximum is a safeguard (08) | Defaults stay documented defaults. Maximums become configuration under 0023. Pinned by `query_rows_and_timeouts_default_bound_and_refuse`. |
@@ -74,11 +74,11 @@ The preamble no longer names a source. Smackstation (`smackman@192.168.0.73`) ra
 
 Both pass in `cargo test --workspace` on Smackstation (95 passed, 0 failed; `~/grundycraft/logs/claude-test-3.log`).
 
-Everything else in step 3 changes an MCP contract or adds a configuration contract, so it stops at [Proposed 0023](../../decisions/0023-hard-coding-review.md) for review.
+Everything else in step 3 changes an MCP contract or adds a configuration contract, so it stops at [Proposed 0023](../../decisions/0038-datasets-queries-and-results.md) for review.
 
 ## Task 5 evidence
 
-The external service path was removed under [0016](../../decisions/0016-retire-external-sact-services.md#removal-directed-2026-12-23-through-plan-0019), following its checklist. Smackstation, branch `isolation`, disposable checkout `~/grundycraft/grundyoke-claude`.
+The external service path was removed under [0016](../../decisions/0037-capabilities-and-sources.md), following its checklist. Smackstation, branch `isolation`, disposable checkout `~/grundycraft/grundyoke-claude`.
 
 **An old receipt, captured before removal.** No state on Smackstation had ever recorded a service call, so one was made with the pre-removal binary (kept as `~/grundycraft/bin/grundyoke-pre-0016`). It ran on `~/.local/state/grundyoke/service-retire-demo`, a reflink copy of `capability-e2e`.
 
@@ -126,8 +126,8 @@ Regression test: `a_retired_service_call_stays_readable_and_is_not_served` write
 
 **Decision gates for the lead.**
 
-- [0023](../../decisions/0023-hard-coding-review.md): retire `fec_import`, ceilings as host configuration, and where FEC dataset specs live.
-- ~~Accepting [0016](../../decisions/0016-retire-external-sact-services.md)~~: accepted by the lead on 2026-12-23, with a note that a future service could be a local daemon with a component as its routine.
+- [0023](../../decisions/0038-datasets-queries-and-results.md): retire `fec_import`, ceilings as host configuration, and where FEC dataset specs live.
+- ~~Accepting [0016](../../decisions/0037-capabilities-and-sources.md)~~: accepted by the lead on 2026-12-23, with a note that a future service could be a local daemon with a component as its routine.
 
 **Not verified.**
 

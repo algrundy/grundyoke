@@ -45,7 +45,7 @@ def run_launcher(argv):
 
 class LauncherTest(unittest.TestCase):
     def test_default_opens_smackstation_with_the_new_thread_model(self):
-        for argv, expected in [([], "qwen3:32b-8k"), (["--model", "other"], "other")]:
+        for argv, expected in [([], "qwen3:32b-16k"), (["--model", "other"], "other")]:
             with self.subTest(argv=argv):
                 calls = run_launcher(argv)
                 self.assertNotIn("local", calls)
@@ -72,7 +72,7 @@ class LauncherTest(unittest.TestCase):
 
     def test_server_preparation(self):
         prepare = smackstation.PREPARE_SERVER
-        self.assertIn("--model qwen3:32b-8k", prepare)
+        self.assertIn("--model qwen3:32b-16k", prepare)
         self.assertIn("systemctl --user start grundyoke-serve.service", prepare)
         self.assertIn('if ! listening && [ "$managed" = 0 ]; then', prepare)
 

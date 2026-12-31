@@ -5,7 +5,7 @@
 //! `grundyctl` validates it, describes it, signs the description, and writes
 //! the release into a directory that `grundyoke register` reads.
 //!
-//! Ported from Vact's `vactl` ([decision 0012]). Differences: releases are
+//! Ported from Vact's `vactl` ([decision 0037]). Differences: releases are
 //! written to a local directory instead of MinIO, there is no VGate handoff,
 //! the ABI is fixed to `capability::ABI`, and `keygen` creates signing keys.
 //!
@@ -18,7 +18,7 @@
 //! grundyoke register --release release.json --objects releases --keyring keyring.json
 //! ```
 //!
-//! [decision 0012]: ../../../docs/decisions/0012-capability-contract-in-grundyoke.md
+//! [decision 0037]: ../../../docs/decisions/0037-capabilities-and-sources.md
 
 mod publish;
 

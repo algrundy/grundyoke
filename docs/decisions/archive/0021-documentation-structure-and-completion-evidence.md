@@ -10,7 +10,7 @@
 - Decided by: pending (direction and scope: human lead)
 - Subsystems: repository documentation, AGENTS.md, CONTRIBUTING.md, `scripts/`.
 - Invariants: 17, 18, 19, 21, 22, 24.
-- Builds on [0017](0017-decisions-before-implementation.md) (decisions before implementation) and [0001](0001-repository-structure-and-crate-boundaries.md) (repository structure).
+- Builds on [0017](0017-decisions-before-implementation.md) (decisions before implementation) and [0001](../0001-repository-structure-and-crate-boundaries.md) (repository structure).
 
 ## Context
 

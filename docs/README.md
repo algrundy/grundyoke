@@ -1,6 +1,6 @@
 # Documentation
 
-Documents are split by purpose ([decision 0021](decisions/0021-documentation-structure-and-completion-evidence.md)). Start with the file that answers your question; you rarely need to read a whole directory.
+Documents are split by purpose ([decision 0040](decisions/0040-how-work-is-decided-and-documented.md)). Start with the file that answers your question; you rarely need to read a whole directory.
 
 | Where | Holds | Read it when |
 |---|---|---|
