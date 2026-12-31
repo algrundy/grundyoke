@@ -1,9 +1,13 @@
 """Smackstation session for the desktop launcher (decisions 0014, 0024, 0025).
 
 `run-grundyoke.py` uses `session()` by default: wake Smackstation if it is
-asleep, start `grundyoke serve` there if it is not answering, fetch the bearer
-token, open an SSH port forward on an ephemeral local port, and keep that
-tunnel alive while the desktop is open.
+asleep, check that `grundyoke serve` is answering there, open an SSH port
+forward on an ephemeral local port, and keep that tunnel alive while the
+desktop is open.
+
+The server runs as its own Linux user (decision 0046), so the operator's
+account cannot read its bearer token. The token is copied once to this Mac by
+`scripts/fetch-smackstation-token.sh`.
 """
 
 import contextlib
@@ -13,18 +17,21 @@ import os
 from pathlib import Path
 import re
 import shlex
+import stat
 import socket
 import subprocess
 import tempfile
 import threading
 import time
 
-HOST = "smackman@192.168.0.73"
-HOST_ADDRESS = "192.168.0.73"
+HOST_ADDRESS = os.environ.get("SMACKSTATION_HOST", "192.168.0.73")
+HOST = f"{os.environ.get('SMACKSTATION_USER', 'smackman')}@{HOST_ADDRESS}"
+TOKEN_FILE = Path.home() / ".config/grundyoke/smackstation.token"
 # Magic packets go to both interfaces: wired enp3s0 first (decision 0025),
 # then Wi-Fi, whose connection pins this MAC with wake-on-WLAN armed (0024).
 WAKE_MACS = ("9C:6B:00:1D:8F:A7", "22:63:A5:16:BE:6B")
 WAKE_TIMEOUT_SECONDS = 90
+TOKEN = re.compile(rb"[!-~]{32,1024}")
 SERVICE = "grundyoke-serve.service"
 COMFY_SERVICE = "smackstation-comfyui.service"
 REMOTE_PORT = 4810
@@ -33,70 +40,27 @@ SSH = [
     "ssh", "-o", "BatchMode=yes", "-o", "StrictHostKeyChecking=yes",
     "-o", "ConnectTimeout=8", "-o", "ForwardAgent=no",
 ]
-TOKEN_LINE = re.compile(rb"^Grundyoke bearer: ([!-~]{32,1024})\r?$", re.MULTILINE)
 PREPARE_SERVER = fr"""
 set -eu
-state="$HOME/.local/state/grundyoke/remote-verify"
 listening() {{
     curl --noproxy '*' -s --max-time 1 -o /dev/null http://127.0.0.1:{REMOTE_PORT}/health
 }}
 
 # The `smackstation` mode switcher runs ComfyUI for Krita on the same GPU.
-# Starting serve would bring Ollama up beside it.
 if systemctl --user is-active --quiet {COMFY_SERVICE} 2>/dev/null; then
     printf '%s\n' 'Smackstation is in Krita mode: ComfyUI holds the GPU.' \
         'Switch first, on this Mac: smackstation --mode wallace' >&2
     exit 1
 fi
 
-# A host with the user unit installed is managed by systemd only; the tmux
-# path below is the fallback for hosts without it.
-managed=0
-if systemctl --user cat {SERVICE} >/dev/null 2>&1; then
-    managed=1
-fi
-if ! listening && [ "$managed" = 1 ]; then
-    systemctl --user start {SERVICE}
-    for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        if listening; then break; fi
-        sleep 1
-    done
-fi
-
-if ! listening && [ "$managed" = 0 ]; then
-    cd "$HOME/grundycraft/grundyoke"
-    if [ ! -x ./target/debug/grundyoke ]; then
-        printf '%s\n' 'Build once on Smackstation from ~/grundycraft/grundyoke:' \
-            'DUCKDB_DOWNLOAD_LIB=1 cargo build --locked -p grundyoke' >&2
-        exit 1
-    fi
-    if ! tmux has-session -t =grundyoke-remote 2>/dev/null; then
-        tmux new-session -d -s grundyoke-remote -c "$PWD" '
-            export LD_LIBRARY_PATH="$PWD/target/debug/deps"
-            export OPENAI_BASE_URL=http://127.0.0.1:11434/v1 OPENAI_API_KEY=ollama
-            exec ./target/debug/grundyoke --state "$HOME/.local/state/grundyoke/remote-verify" \
-                serve --bind 127.0.0.1:{REMOTE_PORT} --model {DEFAULT_MODEL}
-        ' || tmux has-session -t =grundyoke-remote
-    fi
-
-    for attempt in 1 2 3 4 5 6 7 8 9 10; do
-        if listening; then break; fi
-        sleep 1
-    done
-fi
-
-if ! listening; then
-    printf '%s\n' 'Grundyoke did not start on Smackstation.' \
-        'Check: systemctl --user status {SERVICE} (or the grundyoke-remote tmux session).' >&2
-    exit 1
-fi
-test -r "$state/serve.token" || {{
-    printf '%s\n' "No readable bearer token at $state/serve.token" >&2
-    exit 1
-}}
-printf '\nGrundyoke bearer: '
-cat "$state/serve.token"
-printf '\n'
+# The system unit starts at boot; give it a moment after a fresh start.
+for attempt in 1 2 3 4 5 6 7 8 9 10; do
+    if listening; then exit 0; fi
+    sleep 1
+done
+printf '%s\n' 'Grundyoke is not answering on Smackstation.' \
+    'There: sudo systemctl start {SERVICE}, then sudo journalctl -u {SERVICE} -n 50' >&2
+exit 1
 """
 
 
@@ -144,15 +108,26 @@ def wake(timeout=WAKE_TIMEOUT_SECONDS):
     )
 
 
-def fetch_token():
-    result = subprocess.run(
+def prepare_server():
+    subprocess.run(
         [*SSH, "-nT", "-o", "ControlPath=none", "-o", "ClearAllForwardings=yes", HOST, PREPARE_SERVER],
-        stdout=subprocess.PIPE, check=True, timeout=40,
+        check=True, timeout=40,
     )
-    matches = TOKEN_LINE.findall(result.stdout)
-    if len(matches) != 1:
-        raise RuntimeError("Smackstation did not return a valid bearer token")
-    return matches[0]
+
+
+def read_token(path=None):
+    """The bearer token this Mac holds for the server."""
+    path = TOKEN_FILE if path is None else path
+    fetch = "Run scripts/fetch-smackstation-token.sh"
+    try:
+        if stat.S_IMODE(path.stat().st_mode) & 0o077:
+            raise RuntimeError(f"{path} is readable by others. Run: chmod 600 {path}")
+        token = path.read_bytes().strip()
+    except FileNotFoundError:
+        raise RuntimeError(f"No server token at {path}. {fetch}") from None
+    if not TOKEN.fullmatch(token):
+        raise RuntimeError(f"{path} does not hold a bearer token. {fetch}")
+    return token
 
 
 def open_tunnel(control, local_port):
@@ -200,6 +175,10 @@ def check_runtime(port, token):
     try:
         connection.request("GET", "/health", headers={"Authorization": b"Bearer " + token})
         response = connection.getresponse()
+        if response.status == 401:
+            raise RuntimeError(
+                "Grundyoke refused this Mac's token. Run scripts/fetch-smackstation-token.sh"
+            )
         if response.status != 200:
             raise RuntimeError(
                 f"Grundyoke on Smackstation returned HTTP {response.status}. "
@@ -240,7 +219,8 @@ def session(wake_enabled=True, pull_model=None):
         )
 
     print("Connecting to Smackstation", flush=True)
-    token = fetch_token()
+    token = read_token()
+    prepare_server()
     # An ephemeral local port lets the launcher coexist with a manual tunnel.
     with socket.socket() as port_picker:
         port_picker.bind(("127.0.0.1", 0))

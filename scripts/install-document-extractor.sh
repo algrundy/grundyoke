@@ -20,22 +20,5 @@ ssh "$remote" 'mkdir -p "$HOME/grundyoke-releases/document-text"'
 scp -qr "$releases/." "$remote:grundyoke-releases/document-text/"
 scp -q "$keyring" "$remote:grundyoke-releases/document-text.keyring.json"
 
-ssh "$remote" sh -s <<'REMOTE'
-set -eu
-repo="$HOME/grundycraft/grundyoke"
-grundyoke() {
-    LD_LIBRARY_PATH="$repo/target/debug/deps" "$repo/target/debug/grundyoke" \
-        --state "$HOME/.local/state/grundyoke/remote-verify" "$@"
-}
-dir="$HOME/grundyoke-releases"
-
-if grundyoke source list | grep -q '"vextract"'; then
-    echo "Source vextract is already added."
-else
-    grundyoke source add vextract --dir "$dir/document-text" \
-        --keyring "$dir/document-text.keyring.json"
-fi
-grundyoke source sync vextract
-grundyoke source approve vextract --release vextract.document-text@0.1.0
-grundyoke releases
-REMOTE
+# sudo asks for your password on Smackstation.
+ssh -t "$remote" 'sudo sh "$HOME/grundycraft/grundyoke/scripts/smackstation/approve-document-extractor.sh"'

@@ -1,6 +1,6 @@
 #!/bin/sh
-# Push a committed branch to Smackstation, build it, back up the state and
-# restart `grundyoke serve`. Run from the Mac:
+# Push a committed branch to Smackstation, build it, then install it with sudo,
+# which backs up the state and restarts `grundyoke serve`. Run from the Mac:
 #   scripts/push-smackstation.sh [branch]      (default: the current branch)
 # SMACKSTATION_USER and SMACKSTATION_HOST override smackman@192.168.0.73.
 set -eu
@@ -29,10 +29,6 @@ sha=$1
 cd "$HOME/grundycraft/grundyoke"
 [ -f "$HOME/.cargo/env" ] && . "$HOME/.cargo/env"
 
-if curl --noproxy '*' -s --max-time 2 http://127.0.0.1:4810/health | grep -q '"busy":true'; then
-    echo "A run is active. Try again when it finishes." >&2
-    exit 1
-fi
 if [ -n "$(git status --porcelain --untracked-files=no)" ]; then
     git status --short >&2
     echo "Smackstation has local edits. Stash them there first." >&2
@@ -48,16 +44,8 @@ fi
 echo "Building"
 DUCKDB_DOWNLOAD_LIB=1 $awake cargo build --locked -p grundyoke
 
-# Stopped first so the copy is consistent; migrations are one-way.
-systemctl --user stop grundyoke-serve.service
-state="$HOME/.local/state/grundyoke/remote-verify"
-if [ -d "$state" ]; then
-    backup="$state.backup-$(date +%Y%m%d-%H%M%S)"
-    cp -a --reflink=auto "$state" "$backup"
-    echo "State backed up to $backup"
-fi
-$awake sh scripts/smackstation/install-serve.sh
-systemctl --user is-active --quiet grundyoke-serve.service ||
-    { echo "serve did not start: journalctl --user -u grundyoke-serve -n 50" >&2; exit 1; }
-echo "Deployed $(git rev-parse --short HEAD)"
+echo "Built $(git rev-parse --short HEAD)"
 REMOTE
+
+# A separate connection with a terminal, so sudo can ask for your password.
+ssh -t "$remote" 'sudo sh "$HOME/grundycraft/grundyoke/scripts/smackstation/install-serve.sh"'

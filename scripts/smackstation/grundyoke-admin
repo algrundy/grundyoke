@@ -1,0 +1,8 @@
+#!/bin/sh
+# Run a grundyoke command against the server's state, as the server's user:
+#   grundyoke-admin imports
+#   grundyoke-admin diagnostics thread 1
+# Installed to /usr/local/bin by scripts/smackstation/install-serve.sh.
+exec sudo -u grundyoke env HOME=/var/lib/grundyoke LD_LIBRARY_PATH=/usr/local/libexec/grundyoke \
+    sh -c 'cd && exec /usr/local/libexec/grundyoke/grundyoke --state /var/lib/grundyoke/state "$@"' \
+    grundyoke-admin "$@"

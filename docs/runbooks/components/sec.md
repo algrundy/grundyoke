@@ -2,10 +2,10 @@
 
 `sec_company_concept` is a first structured SEC source for Wallace and the human CLI. It fetches a bounded public Company Concept response for an exact CIK, taxonomy, and tag, then selects observations by unit and period. The raw response is retained by digest. Each observation keeps its original numeric spelling, period, filing accession, filing index, and JSON pointer into the retained response. Distinct filings are returned as distinct observations.
 
-SEC requests use the operator's declared request identity. Set `SEC_USER_AGENT` to your organization name and contact address as described in the [SEC access guidance](https://www.sec.gov/about/webmaster-frequently-asked-questions). A local launch inherits it from your shell. On Smackstation, `serve` runs under systemd and does not read your shell profile: put it in a drop-in, which a redeploy does not overwrite, then `systemctl --user daemon-reload` and restart `grundyoke-serve`.
+SEC requests use the operator's declared request identity. Set `SEC_USER_AGENT` to your organization name and contact address as described in the [SEC access guidance](https://www.sec.gov/about/webmaster-frequently-asked-questions). A local launch inherits it from your shell. On Smackstation, `serve` runs under systemd and does not read your shell profile: put it in a drop-in, which a redeploy does not overwrite, then `sudo systemctl daemon-reload` and `sudo systemctl restart grundyoke-serve`.
 
 ```ini
-# ~/.config/systemd/user/grundyoke-serve.service.d/sec.conf
+# /etc/systemd/system/grundyoke-serve.service.d/sec.conf
 [Service]
 Environment="SEC_USER_AGENT=YOUR NAME you@example.com"
 ``` This source uses the public [EDGAR data API](https://www.sec.gov/search-filings/edgar-application-programming-interfaces).

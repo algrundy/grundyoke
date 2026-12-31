@@ -12,7 +12,7 @@ From the Mac, once, after deploying the code:
 scripts/install-document-extractor.sh
 ```
 
-It copies the signed release from `.grundyoke/0028-html-proof/`, then adds, syncs, and approves it in the server's state. Running it is the approval. The release is signed with the proof key kept there (`signing.key`): later versions of `vextract.document-text` must use the same key, so keep it. The extractor reads at most 4 MiB, which is also the default `--max-input-kib`.
+It copies the signed release from `.grundyoke/0028-html-proof/`, then adds, syncs, and approves it in the server's state, asking for your `sudo` password on Smackstation. Running it is the approval. The release is signed with the proof key kept there (`signing.key`): later versions of `vextract.document-text` must use the same key, so keep it. The extractor reads at most 4 MiB, which is also the default `--max-input-kib`.
 
 ## Retain, extract, and read
 

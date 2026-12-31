@@ -34,7 +34,7 @@ import urllib.request
 DEFAULTS = {
     "IDLE_MINUTES": "30",
     "SERVE_URL": "http://127.0.0.1:4810",
-    "SERVE_TOKEN_FILE": "/home/smackman/.local/state/grundyoke/remote-verify/serve.token",
+    "SERVE_TOKEN_FILE": "/var/lib/grundyoke/state/serve.token",
     "GPU_BUSY_PERCENT": "10",
     "STATE_FILE": "/run/smackstation-idle/state.json",
 }
