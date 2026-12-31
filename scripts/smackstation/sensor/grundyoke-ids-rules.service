@@ -1,0 +1,18 @@
+# Queues the grundyoke user's traffic to Suricata. grundyoke-serve requires
+# this unit, so the server does not run with its traffic uninspected.
+[Unit]
+Description=Queue Grundyoke's traffic to Suricata
+Wants=grundyoke-suricata.service
+After=grundyoke-suricata.service firewalld.service nftables.service
+Before=grundyoke-serve.service
+PartOf=nftables.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/sbin/nft -f /etc/grundyoke/sensor/ids.nft
+ExecReload=/usr/sbin/nft -f /etc/grundyoke/sensor/ids.nft
+ExecStop=/usr/sbin/nft delete table inet grundyoke_ids
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,27 @@
+# Suricata inline for the grundyoke user's traffic (decision 0046 §5).
+[Unit]
+Description=Suricata inline inspection of Grundyoke's traffic
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=simple
+ExecStartPre=/usr/bin/install -d -m 0750 -o suricata -g suricata /var/log/suricata/grundyoke
+# -k none: packets this host sends are queued before their checksums are
+# filled in, and Suricata would otherwise skip them.
+ExecStart=/usr/bin/suricata -c /etc/suricata/suricata.yaml -s /etc/grundyoke/sensor/local.rules -q 0 -k none -l /var/log/suricata/grundyoke --user suricata --group suricata --set nfq.fail-open=no --set unix-command.enabled=no --pidfile /run/grundyoke-suricata/suricata.pid
+ExecReload=/bin/kill -USR2 $MAINPID
+RuntimeDirectory=grundyoke-suricata
+RuntimeDirectoryMode=0755
+Restart=on-failure
+RestartSec=2
+# Hostile input is parsed here: the process drops to the suricata user and
+# keeps only what queueing needs.
+CapabilityBoundingSet=CAP_NET_ADMIN CAP_SYS_NICE CAP_SETUID CAP_SETGID CAP_SETPCAP CAP_CHOWN CAP_DAC_OVERRIDE CAP_FOWNER
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

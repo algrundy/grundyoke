@@ -1,0 +1,9 @@
+[Unit]
+Description=Update the Suricata ruleset for Grundyoke
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/grundyoke/update-rules
+ExecStartPost=/usr/bin/systemctl try-reload-or-restart grundyoke-suricata.service

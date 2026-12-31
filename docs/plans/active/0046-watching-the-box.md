@@ -1,6 +1,6 @@
 # 0046 — Watching the box
 
-- Status: **active.** Slice 1 is written and rehearsed, not yet run on Smackstation.
+- Status: **active.** Slice 1 runs on Smackstation. Slice 2 is written and rehearsed, not yet installed there.
 - Owner: development agent (Claude), with the lead reviewing. The lead runs what needs `sudo` on Smackstation.
 - Decision: [ADR 0046](../../decisions/0046-watching-the-box.md) (Accepted 2026-12-31).
 
@@ -14,8 +14,8 @@ Grundyoke's traffic is inspected before it leaves Smackstation, a signature hit 
 
 | # | Slice | Done when | Overlaps | Status |
 |---|---|---|---|---|
-| 1 | Grundyoke's own Linux user: service, state and push script move | A real run works as that user, and its secrets are not readable by the operator's other programs | 0045 | [Written](#slice-1-the-service-user), not yet run on Smackstation |
-| 2 | Suricata from `dnf`, inline by NFQUEUE, published ruleset, local rules with test captures. Loopback (Ollama) is not queued. Rules are applied with a timed rollback | A test signature drops; stopping Suricata stops Grundyoke's traffic and nothing else; SSH still works; Wallace's DNS lookups appear in the log | 0044 R1 | Not started |
+| 1 | Grundyoke's own Linux user: service, state and push script move | A real run works as that user, and its secrets are not readable by the operator's other programs | 0045 | [Running](#slice-1-the-service-user) on Smackstation since 2026-12-31 |
+| 2 | Suricata from `dnf`, inline by NFQUEUE, published ruleset, local rules with test captures. Loopback (Ollama) is not queued. Rules are applied with a timed rollback | A test signature drops; stopping Suricata stops Grundyoke's traffic and nothing else; SSH still works; Wallace's DNS lookups appear in the log | 0044 R1 | [Written](#slice-2-suricata-inline), not yet installed |
 | 3 | A hit kills the run with stop reason `blocked` and is recorded against it | Run ID shows the hit, the rule and the reason | 0027 §3, 0043 P7, plan 0032 | Not started |
 | 4 | Records and captures kept; a dataset Wallace can query, with no network tools in that run; connections matched to receipts | The operator asks Wallace about a run's traffic; a connection with no receipt is a finding | 0038, 0033 | Not started |
 | 5 | Posture checks | A planted difference is a finding | 0033, plan 0023 | Not started |
@@ -35,21 +35,36 @@ Built 2026-12-31. The [install runbook](../../runbooks/install.md#the-service-us
 
 **Rehearsed** in a Linux cloud container with `systemctl` stood in: the install script migrated an old state and a component source, a run completed as `grundyoke` against a stand-in model server, and a second account was refused the token and the state directory.
 
-**Not verified:** systemd and its sandboxing options, SELinux, the polkit rule and sleep inhibitor, `sudo` over SSH, the launcher against the real host, Ollama.
+**On Smackstation, 2026-12-31:** installed over `sudo` and SSH, existing history carried over, a run worked through the launcher with Ollama, and the operator's account was refused the token.
+
+**Not verified:** the polkit rule and sleep inhibitor, and whether SELinux logs any refusals.
+
+## Slice 2: Suricata inline
+
+Built 2026-12-31. The [sensor runbook](../../runbooks/sensor.md) describes installing and running it.
+
+- `nftables` queues only connections made by `grundyoke`, with no bypass, and `grundyoke-serve` requires the unit that loads those rules.
+- Name lookups are made to the network's resolver instead of `systemd-resolved`'s local socket, so they are inspected and recorded.
+- Ruleset: Emerging Threats Open, updated daily. Malware, command and control and known-bad address rules drop; the rest alert.
+- Captures of flagged connections are left to slice 4.
+
+**Rehearsed** in a Linux cloud container with Suricata 7.0.3 inline in a network namespace. The kernel there has no `nftables` queue statement, so `iptables` stood in for queueing: the test query dropped and was logged, `grundyoke` was cut off with Suricata stopped while other users were not, and Suricata ran as `suricata` with only `CAP_NET_ADMIN` and `CAP_SYS_NICE`. The installer ran end to end with `systemctl`, `nft` and the ruleset download stood in, both confirmed and unconfirmed.
+
+**Not verified:** Fedora's package and its Suricata version, the `queue` rules in `nftables`, the real ruleset, the systemd units and timer, SELinux, `firewalld` alongside, the name-resolution override, log rotation, and restoring an earlier install after a failed update.
 
 ## To revisit
 
 - `wireproxy` (ADR 0044 R1) before any route is built.
-- Which published ruleset, and how often it updates.
+- Whether the drop list is right once two weeks of records show what alerts.
 
 ## Invariants touched
 
-07, 12, 13, 14, 16, 20. No check exists yet.
+07, 12, 13, 14, 16, 20. The only check so far replays the local signatures.
 
 ## Verification
 
-None yet.
+`scripts/smackstation/sensor/test-rules.sh` replays each local signature's capture and fails on a hit in the clean one.
 
 ## Not verified
 
-Slices 2–7, and slice 1 on the real host. Whether Fedora's Suricata package handles this setup is checked in slice 2.
+Slices 3–7, slice 2 on the real host, and of slice 1 the sleep inhibitor.

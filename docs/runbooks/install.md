@@ -130,6 +130,10 @@ Set `SMACKSTATION_USER` and `SMACKSTATION_HOST` for the launcher and the Mac scr
 | `sudo ethtool enp3s0 \| grep Wake-on` | `Wake-on: g` |
 | `./run-grundyoke.py` (Mac) | the window opens with **Remote runtime ready** |
 
+## Network inspection
+
+Once the server runs as its own user, put Suricata in front of it: [Network inspection on Smackstation](sensor.md).
+
 ## Removing it
 
 - On Smackstation:

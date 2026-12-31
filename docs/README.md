@@ -13,6 +13,6 @@ Documents are split by purpose ([decision 0040](decisions/0040-how-work-is-decid
 | [plans/](plans/) | Work items: `active/`, `backlog/`, `completed/`, each with objective, scope, progress, and verification evidence. | Starting, continuing, or completing work. |
 | [research/](research/) | Hypotheses and methodology, written before an experiment. | Designing an experiment or a research feature. |
 | [experiments/](experiments/) | Empirical results: what ran, on which state and model, what was observed. | Comparing models, temperaments, or prompts; citing evidence. |
-| [runbooks/](runbooks/) | Operational procedures: desktop, remote, workflow, and one runbook per component. | Running, operating, or changing a component. |
+| [runbooks/](runbooks/) | Operational procedures: install, desktop, remote, workflow, network inspection, and one runbook per component. | Running, operating, or changing a component. |
 | [views/](views/README.md) | What each desktop screen shows and which file draws it. | Changing or reading the UI. |
 | [assets/](assets/) | Images used by the docs. | — |
