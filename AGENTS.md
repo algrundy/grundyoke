@@ -62,6 +62,7 @@ When the lead asks for one, compare ARCHITECTURE.md, the decision index, and the
 ## Collaboration
 
 - Declare the objective and scope of substantial work before implementation.
+- Write commit messages, code and comments for a reviewer who was not there: say what changed and why, in plain professional language, without profanity.
 - Identify overlapping work, shared contracts, and affected components.
 - Isolate concurrent changes where practical.
 - Preserve unrelated changes made by humans and other agents.

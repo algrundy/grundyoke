@@ -179,6 +179,16 @@ Changes to contracts, crate or repository boundaries, dependency edges, ownershi
 
 This applies equally to the human lead, outside contributors, and development agents. A contributor whose implementation contradicts a decision must return to the record rather than let the code become the decision.
 
+### 28 — Repeatable work is automated.
+
+*Added by [decision 0047](docs/decisions/0047-repeatable-work-is-automated.md) (Accepted 2026-12-31).*
+
+A process that a decision or plan introduces, and that will be repeated, is automated where automation is a good choice, which is the usual case. The record of the work says how to run the automation, or why the process stays manual.
+
+Automation is a good choice when the process repeats, a program can tell whether it worked, and doing it by hand invites mistakes or forgetting. It is a poor choice when the point of the step is a person's judgment or consent, when the step is so rare that keeping the automation working costs more than doing it, or when it would give a program authority that belongs to the human (13).
+
+Automation does not block the work: a slice may ship with a step still manual if the plan names the step and says when it will be automated, or why it will not be. An automated check fails visibly, and one that did not run is not a pass (16). A person can still carry out any automated step by hand (10).
+
 ### Component Primacy and Service Justification
 
 Grundyoke implements capabilities as composable, invocation-based components by default.

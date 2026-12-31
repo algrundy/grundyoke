@@ -223,7 +223,8 @@ impl Default for Budgets {
 #[serde(deny_unknown_fields)]
 pub struct Note {
     pub text: String,
-    /// Thread-local supporting run. Required for Wallace.
+    /// An earlier run of this thread that supports the note. When Wallace
+    /// omits it, the note cites the current run.
     pub run: Option<i64>,
     pub supersedes: Option<i64>,
 }

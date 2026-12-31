@@ -1,0 +1,25 @@
+# Sends the grundyoke user's traffic, and nothing else, through Suricata
+# (decision 0046 §5). `queue` has no `bypass`, so when Suricata is not running
+# these packets are dropped. Loaded by grundyoke-ids-rules.service.
+table inet grundyoke_ids
+delete table inet grundyoke_ids
+table inet grundyoke_ids {
+    chain output {
+        type filter hook output priority filter; policy accept;
+
+        # Lookups must cross the network to be seen, so the local resolver
+        # stubs are closed to this user. Other loopback traffic (Ollama, the
+        # server's own port) is not inspected.
+        oifname "lo" meta skuid "grundyoke" meta l4proto { tcp, udp } th dport 53 reject
+
+        oifname != "lo" meta skuid "grundyoke" ct mark set 0x46
+        oifname != "lo" ct mark 0x46 queue num 0
+    }
+
+    chain input {
+        type filter hook input priority filter; policy accept;
+
+        # Replies on connections marked above.
+        iifname != "lo" ct mark 0x46 queue num 0
+    }
+}

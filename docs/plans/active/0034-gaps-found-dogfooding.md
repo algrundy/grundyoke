@@ -78,6 +78,15 @@ The version and `num_ctx` come from Ollama's `/api/version` and `/api/show` at `
 
 Checked in a Linux cloud build against a stand-in server: a normal reply, a full window, a refusal and an old version. The refusal by a real Ollama was read in its source (commit `e968efb6`), not observed.
 
+## Note loop on the real model
+
+2026-12-31, Smackstation, run 47 (thread 15), "who is the current CEO of C.H. Robinson". Four `sec_company_concept` calls failed, then 11 of the next 12 calls were `note_write` failures. Wallace alternated between citing nothing and citing the attempt ID from its last error, because it is never told its own run ID. Input grew from 7.4K to 16.1K tokens over 17 turns, and the last reply went past a 16K window.
+
+Fixed: a note that cites nothing now cites the current run, and the refusal for a wrong ID says what to pass. Still open:
+
+- Nothing stops a run that keeps making a call CPM refuses. The two-try limit covers only calls the runtime refuses before CPM.
+- D4c shortens tool results only. Here the growth was the model's own turns, about 550 tokens each.
+
 ## Not verified
 
 The truncation failure on Smackstation. The D1b full-publication benchmark (time, disk, peak memory, query time). Whether 16K stays on the GPU under load.

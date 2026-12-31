@@ -70,24 +70,18 @@ class LauncherTest(unittest.TestCase):
                     patch("sys.stderr"):
                 LAUNCHER["parse_args"](bad)
 
-    def test_server_preparation(self):
-        prepare = smackstation.PREPARE_SERVER
-        self.assertIn("--model qwen3:32b-16k", prepare)
-        self.assertIn("systemctl --user start grundyoke-serve.service", prepare)
-        self.assertIn('if ! listening && [ "$managed" = 0 ]; then', prepare)
-
-    def test_server_preparation_refuses_while_comfyui_holds_the_gpu(self):
+    def test_server_preparation_checks_but_never_starts_the_service(self):
         """Runs the remote script against stand-in systemctl and curl."""
-        for comfy_active, refused in [(True, True), (False, False)]:
-            with self.subTest(comfy_active=comfy_active), tempfile.TemporaryDirectory() as home:
+        cases = [(True, True, "Krita mode"), (False, True, None), (False, False, "not answering")]
+        for comfy_active, listening, refusal in cases:
+            with self.subTest(comfy=comfy_active, listening=listening), \
+                    tempfile.TemporaryDirectory() as home:
                 log = Path(home) / "systemctl.log"
-                token = Path(home) / ".local/state/grundyoke/remote-verify/serve.token"
-                token.parent.mkdir(parents=True)
-                token.write_text("t" * 40)
                 stubs = {
                     "systemctl": f'echo "$*" >> "{log}"\n'
                                  f'case "$*" in *is-active*) exit {0 if comfy_active else 3};; esac',
-                    "curl": "exit 0",
+                    "curl": f"exit {0 if listening else 7}",
+                    "sleep": "exit 0",
                 }
                 for name, body in stubs.items():
                     stub = Path(home) / name
@@ -96,10 +90,25 @@ class LauncherTest(unittest.TestCase):
                 result = subprocess.run(
                     ["/bin/sh", "-c", smackstation.PREPARE_SERVER], capture_output=True, text=True,
                     env={"HOME": home, "PATH": f"{home}:/usr/bin:/bin"})
-                self.assertEqual(result.returncode != 0, refused, result.stderr)
-                self.assertEqual("Krita mode" in result.stderr, refused)
-                self.assertEqual("Grundyoke bearer:" in result.stdout, not refused)
+                self.assertEqual(result.returncode == 0, refusal is None, result.stderr)
+                if refusal:
+                    self.assertIn(refusal, result.stderr)
                 self.assertNotIn(" start ", log.read_text())
+
+    def test_token_is_read_from_a_private_file(self):
+        with tempfile.TemporaryDirectory() as home:
+            path = Path(home) / "token"
+            with self.assertRaisesRegex(RuntimeError, "fetch-smackstation-token"):
+                smackstation.read_token(path)
+            path.write_text("t" * 40 + "\n")
+            path.chmod(0o644)
+            with self.assertRaisesRegex(RuntimeError, "chmod 600"):
+                smackstation.read_token(path)
+            path.chmod(0o600)
+            self.assertEqual(smackstation.read_token(path), b"t" * 40)
+            path.write_text("not a token")
+            with self.assertRaisesRegex(RuntimeError, "does not hold"):
+                smackstation.read_token(path)
 
     def test_magic_packet(self):
         sent = []

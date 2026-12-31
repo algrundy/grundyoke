@@ -32,5 +32,6 @@ A plan moves to `completed/`, and its decision's implementation status to **Veri
 3. **Documentation** that matches the implementation: the runbook, ARCHITECTURE's status table, and the decision index's implementation column.
 4. **Invariant checks**: the checks it touched still pass; any new check is added to the map; gaps are recorded.
 5. **Not verified**: an explicit list, even if empty.
+6. **Automation** (invariant 28): what is automated and how to run it, what stays manual and why, and what is still to be automated.
 
 For a research feature, implementation and experimental validation are separate milestones; the plan says which one it completes.

@@ -13,6 +13,7 @@ Grundyoke is a component-oriented environment in which Wallace and human operato
 
 - **First time:** [Installing Grundyoke](docs/runbooks/install.md) sets up the Mac and Smackstation, including the `serve` and power-policy install scripts in `scripts/smackstation/`.
 - **Day to day:** [Live desktop](docs/runbooks/desktop.md), plus [Remote Wallace execution](docs/runbooks/remote.md) for the server, sleep and wake.
+- **Watching the box:** [Network inspection on Smackstation](docs/runbooks/sensor.md) puts Suricata in front of the server.
 
 ## Status
 

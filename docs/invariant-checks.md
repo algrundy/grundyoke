@@ -49,6 +49,7 @@ The first version of this map was compiled on 2026-12-23 from the existing tests
 | 08 Data does not travel through model context | Partial | `rows_bytes_time_and_storage_are_bounded`, `a_saved_result_keeps_every_row_in_order_and_reads_back`, `a_result_over_the_saved_bound_is_not_kept`, MCP suite "a saved result keeps every row as a Parquet artifact and returns only the first rows" | A model retyping values instead of passing IDs is visible in receipts but not detected automatically. |
 | 25 Data is transient; tools are configurable | Partial | `scripts/test_smackstation.py` (launcher default and override), `a_profile_refuses_unknown_fields_and_flag_like_models` (configuration is explicit), `query_rows_and_timeouts_default_bound_and_refuse` and `publication_row_limits_default_bound_and_refuse` (omitted, explicit, invalid and over-limit values are recorded, never silently clamped) | Hard-coded datasets, columns, or step sequences are checked in review (0020's criteria). |
 | 27 Components are built outside Grundyoke | Gap | — | No fitness check yet. The source-name check [0030](decisions/0030-source-capabilities-leave-grundyoke.md) asks for is not built, and the FEC and SEC built-ins remain until [plan 0024](plans/active/0024-source-capabilities-leave.md) moves them. Checked in review. |
+| 28 Repeatable work is automated | Gap | — | Nothing checks that a closed plan has its Automation section ([0047](decisions/0047-repeatable-work-is-automated.md)). Plan [0046](plans/active/0046-watching-the-box.md) slice 8. |
 
 ### III. Human agency and transparency
 

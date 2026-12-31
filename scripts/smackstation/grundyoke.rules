@@ -1,0 +1,8 @@
+// Let the grundyoke service hold a sleep inhibitor while a run is active
+// (decision 0025). A system user has no login session, so polkit refuses the
+// lock without this rule.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.login1.inhibit-block-sleep" && subject.user == "grundyoke") {
+        return polkit.Result.YES;
+    }
+});

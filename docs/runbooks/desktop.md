@@ -16,7 +16,7 @@ Run from the Grundyoke checkout. First-time setup is in [Installing Grundyoke](i
 **Smackstation (default).** It needs Python 3, Node.js 22 or newer with npm, and the SSH key from [install](install.md#mac-desktop-client). The launcher:
 
 1. Sends Wake-on-LAN if Smackstation doesn't answer, unless `--no-wake` is given.
-2. Starts `grundyoke serve` there if nothing answers on port 4810: the systemd user unit if it's installed, otherwise a `grundyoke-remote` tmux session.
+2. Checks that `grundyoke serve` answers there. It is a system service; the launcher does not start it.
 3. Fetches the bearer token and opens an SSH tunnel on an ephemeral local port. The tunnel closes about 30 s after the box sleeps and is reopened when the box is back.
 4. Installs the desktop's locked npm dependencies on first use, builds the renderer, and opens the window. The window requests `qwen3:32b-16k`, or `--model`, for new threads. `--pull --model TAG` pulls the tag on Smackstation first.
 
